@@ -114,6 +114,10 @@ msg = await ctx.radio.recv(timeout_s=5.0)   # waits in mission time
     shared beat share a batch.
   - Measured on an RTX 5090 laptop: one batch of 4 photos takes 1.9 s of wall time, against 1.2 s
     for one photo (`tools/probe_fleet.py`).
+  - With a simulator built with `patches/projectairsim-swarm-hooks.patch`, a batch is one
+    `CaptureBatch` request with binary pixels instead of one `GetImages` per camera: 4 full payload
+    photos take about 0.6 s (docs/swarm.md). The runner uses it whenever the simulator has it;
+    mission time is unchanged.
 - **Thinking takes mission time, as for one drone. Run models through `await ctx.think(fn, ...)`.**
   - While one drone's photo is recorded the clock stands still, but other drones' models keep
     computing in their threads.
