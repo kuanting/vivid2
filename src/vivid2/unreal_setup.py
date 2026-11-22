@@ -147,6 +147,18 @@ def has_pilot_hooks(plugins_dir: Path) -> bool:
     return (Path(plugins_dir) / PILOT_HOOKS_HEADER).exists()
 
 
+# Swarms (docs/swarm.md): one CaptureBatch request for a whole photo batch, answered with binary
+# pixels, and idle camera render targets kept at 1x1 (pas.Camera.ShrinkIdleTargets). Applied after
+# the pilot hooks. Without it, photo batches use one GetImages per camera, which stalls from about
+# 8 cameras a batch.
+SWARM_HOOKS_PATCH = "patches/projectairsim-swarm-hooks.patch"
+SWARM_HOOKS_HEADER = "ProjectAirSim/Source/ProjectAirSim/Private/Swarm/SwarmCapture.h"
+
+
+def has_swarm_hooks(plugins_dir: Path) -> bool:
+    return (Path(plugins_dir) / SWARM_HOOKS_HEADER).exists()
+
+
 # The pilot plugin (manual flight with a radio or gamepad); not part of VIVID 2.
 PILOT_PLUGIN = "FpvPilot"
 
@@ -376,6 +388,14 @@ def setup(
             elif pilot:
                 raise SetupError(f"{root} lacks the pilot hooks the pilot plugin needs. Apply them:\n"
                                  f"  git -C \"{root}\" apply \"{patch}\"\nor rerun with --apply-patch")
+        if has_pilot_hooks(plugins) and not has_swarm_hooks(plugins):
+            patch = REPO / SWARM_HOOKS_PATCH
+            if apply_patch:
+                subprocess.run(["git", "-C", str(root), "apply", str(patch)], check=True)
+                log(f"applied {patch.name} to {root}")
+            else:  # teams of up to four don't need it
+                log(f"note: {root} lacks the swarm hooks; photo batches of 8 or more cameras stall without "
+                    f"them. Apply them: git -C \"{root}\" apply \"{patch}\" (or rerun with --apply-patch)")
         if copy_simlibs_from:
             copy_simlibs(Path(copy_simlibs_from), plugins, log)
         if not (plugins / "ProjectAirSim/SimLibs").exists():
@@ -421,6 +441,7 @@ def setup(
         "simlibs_commit": simlibs_commit(plugins),
         "plugins_dir": str(plugins),
         "pilot_hooks": has_pilot_hooks(plugins),
+        "swarm_hooks": has_swarm_hooks(plugins),
         "pilot_plugin": str(pilot) if pilot else None,
         "source": source,
         "uproject": str(uproject),

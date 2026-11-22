@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import re
 import time
 from typing import Any, Awaitable, Callable, Dict, List, Optional, Tuple
 
@@ -82,15 +83,128 @@ class LockstepFailed(Exception):
     """A batch failed; the photo is fetched with the simulator running instead."""
 
 
+_CAMERA_TOPIC = re.compile(r"^(?P<scene>.+)/robots/(?P<robot>[^/]+)/sensors/(?P<camera>[^/]+)$")
+# Wall time a batch reply may take beyond the batch's own timeout (the server replies at its
+# timeout with whatever it has).
+BATCH_REPLY_EXTRA_S = 10.0
+# A batch goes out as at most BATCH_MAX_REQUESTS CaptureBatch requests of about BATCH_CHUNK
+# cameras, all at once. The server copies a reply several times while it packs it, and keeps its
+# peak memory, so one reply of 24 full payload photos (530 MB) costs gigabytes; each request also
+# holds one server thread while it waits.
+BATCH_CHUNK = 8
+BATCH_MAX_REQUESTS = 4
+
+
+def batch_chunks(n: int) -> List[range]:
+    """How ``n`` cameras are split into CaptureBatch requests (in order)."""
+    if n <= 0:
+        return []
+    k = max(1, min(BATCH_MAX_REQUESTS, -(-n // BATCH_CHUNK)))
+    size = -(-n // k)
+    return [range(i, min(n, i + size)) for i in range(0, n, size)]
+
+
+def unpack_reply(msg) -> Any:
+    """The result of a service reply, with binary values left as bytes.
+
+    The client's ``postprocess_response`` tries to unpack every bytes value it finds as msgpack,
+    which would mangle raw pixels. Raises RuntimeError for an error reply.
+    """
+    import msgpack
+
+    outer = msgpack.unpackb(getattr(msg, "bytes", msg), raw=False)
+    if "result" in outer:
+        return msgpack.unpackb(outer["result"]["data"], raw=False)
+    err = outer.get("error")
+    if isinstance(err, dict) and "data" in err:
+        err = msgpack.unpackb(err["data"], raw=False)
+    if isinstance(err, dict):
+        raise RuntimeError(f"ERROR code: {err.get('code')}, message: {err.get('message')}")
+    raise RuntimeError(f"unexpected reply: {str(outer)[:200]}")
+
+
+def capture_batch_scene(world, requests: List[Tuple[str, List[int]]]) -> Optional[str]:
+    """The scene topic to send one CaptureBatch request to, or None to use GetImages.
+
+    CaptureBatch comes with the swarm hooks (patches/projectairsim-swarm-hooks.patch): one request
+    for every camera of a batch, answered with binary pixels. Whether the simulator has it is asked
+    once per scene (``SwarmInfo``) and remembered on the world.
+    """
+    matches = [_CAMERA_TOPIC.match(t) for t, _ in requests]
+    if not matches or not all(matches):
+        return None
+    scenes = {m["scene"] for m in matches}
+    if len(scenes) != 1:
+        return None
+    scene = scenes.pop()
+    known = getattr(world, "_vivid2_capture_batch", None)
+    if known is None:
+        known = {}
+        try:
+            world._vivid2_capture_batch = known
+        except AttributeError:
+            return None
+    if scene not in known:
+        try:
+            info = world.client.request({"method": f"{scene}/SwarmInfo", "params": {}, "version": 1.0})
+            known[scene] = "capture_batch" in (info or {}).get("features", [])
+        except Exception:  # an older simulator: no such service
+            known[scene] = False
+    return scene if known[scene] else None
+
+
+async def _batch_fetch(world, scene: str, requests: List[Tuple[str, List[int]]], step_ns: int,
+                       register_s: float, timeout_s: float) -> Tuple[int, List[Dict[int, Any]]]:
+    """``lockstep_fetch`` with a few CaptureBatch requests instead of one GetImages per camera."""
+    client = world.client
+    batch = []
+    for topic, types in requests:
+        m = _CAMERA_TOPIC.match(topic)
+        batch.append({"robot": m["robot"], "camera": m["camera"], "image_types": [int(t) for t in types]})
+    socks, replies = [], []
+    try:
+        for chunk in batch_chunks(len(batch)):
+            req = {"method": f"{scene}/CaptureBatch", "version": 1.0,
+                   "params": {"requests": [batch[i] for i in chunk], "timeout_ms": int(timeout_s * 1000)}}
+            sock = client.socket_services.new_context()
+            socks.append(sock)
+            await sock.asend(client.preprocess_request(req))
+            replies.append(asyncio.ensure_future(sock.arecv_msg()))
+        await asyncio.sleep(register_s)
+        t_fetched = int(await asyncio.to_thread(world.continue_for_sim_time, step_ns, True))
+        _, pending = await asyncio.wait(replies, timeout=timeout_s + BATCH_REPLY_EXTRA_S)
+        if pending:
+            raise TimeoutError(f"{len(pending)} of {len(replies)} batch replies ({len(batch)} photos) not "
+                               f"received in {timeout_s + BATCH_REPLY_EXTRA_S} s")
+        results = [unpack_reply(r.result()) for r in replies]
+    finally:
+        for r in replies:
+            if not r.done():
+                r.cancel()
+        for s in socks:
+            s.close()
+    images = [img for res in results for img in res["images"]]
+    errors = [e for res in results for e in res.get("errors", []) if e]
+    if errors:
+        raise RuntimeError(f"{len(errors)} of {len(batch)} photos not received: {errors[0]}")
+    return t_fetched, [{int(k): v for k, v in (img or {}).items()} for img in images]
+
+
 async def lockstep_fetch(world, requests: List[Tuple[str, List[int]]], step_ns: int, register_s: float,
                          timeout_s: float) -> Tuple[int, List[Dict[int, Any]]]:
     """Ask for several cameras' images, run one capture step, receive them all (simulator paused).
 
-    ``requests`` are (camera topic, image types). Each request goes out on its own nng context
+    ``requests`` are (camera topic, image types). With the swarm hooks the whole batch is one
+    CaptureBatch request. Otherwise each camera's GetImages request goes out on its own nng context
     (as ``request_async`` does, but without its done-callback, which disconnects the client when
-    a request fails). The caller pauses before and resumes after. Returns the sim time after the
-    step and the images of each request, by image type. Raises if any reply is missing.
+    a request fails); each holds a server thread while it waits, and from about 8 cameras the
+    capture step stalls behind them (docs/swarm.md). The caller pauses before and resumes after.
+    Returns the sim time after the step and the images of each request, by image type. Raises if
+    any reply is missing.
     """
+    scene = capture_batch_scene(world, requests)
+    if scene is not None:
+        return await _batch_fetch(world, scene, requests, step_ns, register_s, timeout_s)
     client = world.client
     socks, replies = [], []
     try:

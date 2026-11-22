@@ -170,6 +170,23 @@ def test_pilot_hooks_detected_and_their_patch_matches_the_check(tmp_path, root):
     assert "skytwin" not in patch.lower()
 
 
+def test_swarm_hooks_detected_and_their_patch_matches_the_check(tmp_path, root):
+    plugins = _fake_plugins(tmp_path / "Plugins")
+    assert not us.has_swarm_hooks(plugins)
+    patch = (root / us.SWARM_HOOKS_PATCH).read_text(encoding="utf-8")
+    # the file the check looks for is one the patch creates
+    assert f"+++ b/unreal/Blocks/Plugins/{us.SWARM_HOOKS_HEADER}" in patch
+    (plugins / us.SWARM_HOOKS_HEADER).parent.mkdir(parents=True)
+    (plugins / us.SWARM_HOOKS_HEADER).write_text("// hooks")
+    assert us.has_swarm_hooks(plugins)
+    # plugin sources only, and no private project's name
+    files = [line[len("+++ b/"):] for line in patch.splitlines() if line.startswith("+++ b/")]
+    assert files and all(f.startswith("unreal/Blocks/Plugins/ProjectAirSim/Source/") for f in files)
+    assert "skytwin" not in patch.lower()
+    state = us.setup("5.8", plugin_dir=plugins, env_dir=_env_dir(tmp_path, root), log=lambda s: None)
+    assert state["swarm_hooks"]
+
+
 def test_pilot_plugin_linked_enabled_kept_and_unlinked(tmp_path, root):
     plugins = _fake_plugins(tmp_path / "Plugins")
     env = _env_dir(tmp_path, root)
