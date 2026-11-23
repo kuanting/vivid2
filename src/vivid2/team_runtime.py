@@ -240,9 +240,11 @@ class TeamRuntime(ClockState):
     """
 
     def __init__(self, world, recorder, drone_ids: List[str], register_s: float = 0.02,
-                 reply_timeout_s: float = 15.0, reply_extra_s: float = 5.0):
+                 reply_timeout_s: float = 15.0, reply_extra_s: float = 5.0, render=None):
         super().__init__(world.get_sim_time())
         self.world = world
+        # A render split (vivid2.sim.cluster.RenderSplit): photos come from its render workers.
+        self.render = render
         self.recorder = recorder
         self.order = {d: i for i, d in enumerate(drone_ids)}
         self.register_s = register_s
@@ -401,13 +403,20 @@ class TeamRuntime(ClockState):
         from projectairsim.types import ImageType
 
         w = self.world
+        fetch = self.render.fetch if self.render is not None else lockstep_fetch
         try:
             t_request = int(await asyncio.to_thread(w.get_sim_time))
             step = max(ctx._step_ns(cam) for ctx, cam in items)
             timeout = self.reply_timeout_s + self.reply_extra_s * (len(items) - 1)
-            t_fetched, images = await lockstep_fetch(
+            t_fetched, images = await fetch(
                 w, [(ctx._camera_topic(cam), ctx._types(cam)) for ctx, cam in items], step, self.register_s, timeout)
         except Exception as e:
+            if self.render is not None:
+                # Split photos have no fallback (puppets only move in batches): the drones' agents get
+                # the error, and the run ends with it.
+                self.recorder.log("events", {"t": self.last_t_ns, "kind": "render_node_lost", "error": repr(e),
+                                             "batch": [c.drone_id for c, _ in items]})
+                raise
             raise FetchFailed(str(e)) from e
         self.last_t_ns = t_fetched
         wall0 = time.monotonic()
@@ -464,7 +473,8 @@ class TeamRuntime(ClockState):
     def timing(self) -> Dict[str, Any]:
         return {"lockstep": self.lockstep, "capture_step_s": self.capture_step_ns / 1e9,
                 "pause_to_record": self.pause_to_record, "batches": self.batches, "max_batch": self.max_batch,
-                "frames": self.frame_id, "frames_by_camera": dict(self.frames_by_camera)}
+                "frames": self.frame_id, "frames_by_camera": dict(self.frames_by_camera),
+                **({"render_wall_s": self.render.stats()} if self.render is not None else {})}
 
 
 class SimFleetContext(FleetContext):

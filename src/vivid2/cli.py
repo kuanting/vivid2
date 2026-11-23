@@ -40,6 +40,23 @@ def cmd_list(args) -> int:
     return 0
 
 
+def cmd_cluster_check(args) -> int:
+    from vivid2.sim.cluster import ClusterSpec, check_cluster
+
+    try:
+        spec = ClusterSpec.load(args.cluster)
+    except (OSError, ValueError) as e:
+        print(f"error: {args.cluster}: {e}", file=sys.stderr)
+        return 2
+    rows = check_cluster(spec)
+    for r in rows:
+        state = "ok" if r.get("ok") else "FAILED"
+        detail = f"build {r.get('build')}  round trip {r.get('rtt_ms')} ms" if r.get("ok") else r.get("error", "")
+        print(f"{r['role']:9s} {r['node']:12s} {r['address']:24s} {state:6s} {detail}"
+              + (f"  ({r['warning']})" if r.get("warning") else ""))
+    return 0 if all(r.get("ok") for r in rows) else 1
+
+
 def cmd_run(args) -> int:
     from vivid2.registry import AgentFactory
     from vivid2.report import write_report
@@ -62,9 +79,22 @@ def cmd_run(args) -> int:
         print(f"error: {', '.join(teams)} fly teams of drones (fleet.size > 1): add --team central (one agent "
               "commands every drone) or --team dist (one agent per drone, radio only)", file=sys.stderr)
         return 2
+    cluster = None
+    if args.render_cluster:
+        from vivid2.sim.cluster import ClusterSpec
+
+        if factory.team is None:
+            print("error: --render-cluster flies team runs only: add --team central or --team dist (a team "
+                  "of one flies a single-drone scenario)", file=sys.stderr)
+            return 2
+        try:
+            cluster = ClusterSpec.load(args.render_cluster)
+        except (OSError, ValueError) as e:
+            print(f"error: {args.render_cluster}: {e}", file=sys.stderr)
+            return 2
     results = asyncio.run(execute_campaign(campaign, factory, Path(args.out), address=args.address,
                                            resume=not args.no_resume, airsim_root=args.airsim_root,
-                                           frame_bank=args.frame_bank, view=args.view))
+                                           frame_bank=args.frame_bank, view=args.view, render_cluster=cluster))
     ok = sum(r["metrics"]["mission"]["success"] for r in results)
     print(f"{factory.name}: {ok}/{len(results)} runs successful")
     if not results:
@@ -482,7 +512,16 @@ def main(argv=None) -> int:
     s.add_argument("--view", action="store_true",
                    help="live windows: a preview of the payload camera from takeoff (not scored), then the payload "
                         "frames the agent fetches, with ground truth and its decisions; and the chase camera")
+    s.add_argument("--render-cluster", dest="render_cluster", metavar="PATH",
+                   help="render split (docs/swarm.md): fly on the cluster's physics authority and take the photos "
+                        "on its render workers (a jsonc file like sim_config/cluster_local2.jsonc; team runs only)")
     s.set_defaults(fn=cmd_run)
+
+    s = sub.add_parser("cluster", help="render split clusters (docs/swarm.md)")
+    csub = s.add_subparsers(dest="cluster_cmd", required=True)
+    c = csub.add_parser("check", help="ask every node of a cluster for its build and round-trip time")
+    c.add_argument("cluster", help="cluster file (jsonc), e.g. sim_config/cluster_local2.jsonc")
+    c.set_defaults(fn=cmd_cluster_check)
 
     s = sub.add_parser("eval-frames", help="evaluate a VLM (or the YOLO detector) offline on the saved frames of recorded runs")
     s.add_argument("runs", nargs="+", help="run, agent or campaign directories containing frame banks")

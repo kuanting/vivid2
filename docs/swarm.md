@@ -39,7 +39,7 @@ doesn't own.
 |---|---|
 | S0 | Measure one simulator: drones without photos, and photo batches (`tools/bench_swarm.py`). |
 | S1 | Faster photos on one simulator: a batch capture service, idle cameras that hold no memory, batch captures while paused (done 2026-11-22; async readback still open). |
-| S2 | Authority and one render worker on one PC. |
+| S2 | Authority and one render worker on one PC (done 2026-11-22: lockstep, team runs). |
 | S3 | Render workers on LAN PCs, and the real-time mode. |
 | S4 | Swarm scenarios, metrics, and a cheaper "oracle" sensor tier for drones that don't need pixels. |
 
@@ -207,3 +207,119 @@ to 48. The tables are in `runs/_bench_swarm/2026-11-22/photos_batch_idle/`.
 - **About 13 ms per capture remain, even for small images.** Most likely this is the synchronous
   GPU readback, one per image type, which stalls the render thread. Async readback is the next
   candidate, if render workers need more than about 50 photos/s per GPU.
+
+## Authority and render workers (S2)
+
+A team run can fly on one simulator and take its photos on others. In S2 every node runs on one
+PC, so this shows the split works; it doesn't add GPU power yet (S3).
+
+### Running it
+
+1. Start the simulators on the run's map. The authority uses the default ports; each worker needs
+   its own:
+
+   ```
+   VIVID2Env.exe /Game/VIVID2/Maps/ForestSAR -windowed -ResX=320 -ResY=180 -ExecCmds="r.Streaming.PoolSize 400"
+   VIVID2Env.exe /Game/VIVID2/Maps/ForestSAR -windowed -ResX=640 -ResY=360 -topicsport=8999 -servicesport=9000
+   ```
+
+   The authority renders only its own window, so a small texture pool is enough: two default
+   instances on a 32 GB laptop would leave little commit memory.
+2. Describe the nodes in a cluster file (`sim_config/cluster_local2.jsonc`), and check them with
+   `vivid2 cluster check sim_config/cluster_local2.jsonc`. It prints each node's build and request
+   round trip.
+3. Run a campaign with `--render-cluster`:
+
+   ```
+   vivid2 run --campaign campaigns/forest_team_v1.jsonc --agent coverage_gt --team central \
+       --render-cluster sim_config/cluster_local2.jsonc
+   ```
+
+   Team runs only. A single-drone scenario flies as a team of one with `--team central`.
+
+Every node needs a build with `patches/projectairsim-swarm-hooks.patch` (`SwarmInfo` version 2).
+
+### How it works (`vivid2/sim/cluster.py`)
+
+- **The authority** is a normal Project AirSim instance that loads the run's scene with every drone
+  lean and with no cameras. The drones fly there, on the run's only mission clock.
+- **Each worker** loads the same scene with every drone as a non-physics puppet: no controller, no
+  actuators, no collision.
+  - Only the drones of its shard keep their cameras. Shards are planned by pixels per photo batch
+    and the worker's `weight`.
+  - A worker's clock runs on its own; nothing pauses or steps it.
+- **Before the mission**, each worker's world gets the run's environment and segmentation IDs. Every
+  camera settles its exposure on its worker.
+- **A photo batch**, with the authority paused at T0:
+  1. `SwarmSnapshot` returns every drone's pose and velocity at T0, in one request.
+  2. Every worker puts all its puppets there (`SwarmSetPoses`, on the game thread before it
+     replies), so teammates also show in each other's photos.
+  3. Then each worker takes its shard's photos (`CaptureBatch`).
+  4. Meanwhile the authority runs the capture step, T0 to T1. Rendering T0 overlaps the physics
+     after it.
+  5. Every photo shows the drones at T0 and is stamped T0. The worker's own capture time is kept as
+     `worker_time_stamp`.
+- **Gimbal and zoom commands** go to the drone's puppet on its worker. Trajectories and collisions
+  come from the authority.
+- **Failures.** Split photos have no fallback to photos taken with the simulator running, because
+  puppets only move in batches.
+  - A worker that fails a batch logs `render_node_lost`, the drones' agents get the error, and the
+    run ends.
+  - The run's `meta.json` records `render` (nodes, shards), and `frame_timing.render_wall_s` records
+    the snapshot, placement and capture wall times.
+  - A split run's config hash includes the split (mode and version, not the addresses), so it isn't
+    mixed up with single-simulator results.
+
+### A capture-queue fix found on the way
+
+Project AirSim publishes a camera's images in capture order. A publish that waits more than 5 s
+for an earlier capture gives up without leaving the queue, so that camera's queue stays stuck for
+good:
+- every later publish times out;
+- once 24 captures are queued, the camera stops capturing.
+
+On a running worker, a batch could start one capture with a pose time just before the request (a
+capture that served nobody) and then another. After 48 batches, one camera got stuck this way.
+
+The swarm hooks now:
+- capture once per request, at the first pose at or after it;
+- hand a capture that only batches want straight to them, without the publish queue;
+- take another capture if one lacks an image type.
+
+Photos are unchanged.
+
+### Results (2026-11-22)
+
+Same laptop: the authority and one worker on the RTX 5090 Laptop GPU, ForestSAR, 4 drones of
+`forest_team_01`, payload photos (1920×1440 RGB, depth, segmentation).
+
+| Check | Single simulator | Split |
+|---|---|---|
+| Camera position vs the drone's pose at T0 (hover and at 8 m/s) | 0.000 m | 0.000 m |
+| Same, vs its pose after the step (T1), flying at 8 m/s | 1.70 m | 1.70 m |
+| Hiker pixels in segmentation, four drones, three hover batches | 1159–1164, 564–569, 1029–1031, 649–654 | 1152–1156, 565–569, 1036–1037, 656–658 |
+| Mean grey | 117.4–118.0 | 117.5–118.1 |
+| Wall time per batch of 4 photos | 0.68 s | 0.70–0.78 s |
+| Per batch: snapshot / placing 4 puppets | | 1 ms / 10–25 ms |
+
+- **Photos show the T0 pose in both modes.** With the swarm hooks, a single simulator also takes
+  batch photos while paused, before the step.
+- **Hiker pixel counts agree within 1 %.** The hover positions differ by centimetres between the
+  two flights.
+- **On one GPU the split costs a little wall time and saves nothing.** Both instances share the
+  same GPU and CPU. The gain comes in S3, with workers on other GPUs.
+
+**A whole team run agrees.** `forest_team_01` with 4 drones, `coverage_gt --team central`, seed 0,
+was flown once on one simulator and once split. Both runs used the three console variables of S1.
+
+| | Single simulator | Split |
+|---|---|---|
+| Overall score | 86.12 | 86.11 |
+| Mission / control | 63.6 / 76.9 | 63.6 / 76.7 |
+| Photo batches, photos | 203, 712 | 203, 712 |
+| Hikers found | 3 of 4 | 3 of 4 |
+| Photos with a hiker in view | 59 | 59 |
+| Wall time (480 s mission) | 9 min 2 s | 9 min 26 s |
+
+The control score differs by 0.2: the drones' flights aren't bit-identical between runs, on one
+simulator either.

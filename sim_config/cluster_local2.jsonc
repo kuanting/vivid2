@@ -1,0 +1,12 @@
+// Render split on one PC (docs/swarm.md): the physics authority on the default ports and one
+// render worker on 8999/9000. Start both simulators on the run's map first, for example:
+//   VIVID2Env.exe /Game/VIVID2/Maps/ForestSAR -windowed -ResX=640 -ResY=360
+//   VIVID2Env.exe /Game/VIVID2/Maps/ForestSAR -windowed -ResX=640 -ResY=360 -topicsport=8999 -servicesport=9000
+// then: vivid2 run --campaign ... --team central --render-cluster sim_config/cluster_local2.jsonc
+{
+  "authority": {"name": "authority", "address": "127.0.0.1", "topics_port": 8989, "services_port": 8990},
+  "workers": [
+    // weight: relative rendering capacity; the drones' cameras are shared out by pixels per weight
+    {"name": "worker1", "address": "127.0.0.1", "topics_port": 8999, "services_port": 9000, "weight": 1.0}
+  ]
+}
