@@ -159,6 +159,14 @@ def has_swarm_hooks(plugins_dir: Path) -> bool:
     return (Path(plugins_dir) / SWARM_HOOKS_HEADER).exists()
 
 
+def swarm_hooks_version(plugins_dir: Path) -> int:
+    """0 without the swarm hooks; 1 with photo batches only; 2 with the render split services too."""
+    header = Path(plugins_dir) / SWARM_HOOKS_HEADER
+    if not header.exists():
+        return 0
+    return 2 if "SwarmSetPoses" in header.read_text(encoding="utf-8", errors="ignore") else 1
+
+
 # The pilot plugin (manual flight with a radio or gamepad); not part of VIVID 2.
 PILOT_PLUGIN = "FpvPilot"
 
@@ -396,6 +404,10 @@ def setup(
             else:  # teams of up to four don't need it
                 log(f"note: {root} lacks the swarm hooks; photo batches of 8 or more cameras stall without "
                     f"them. Apply them: git -C \"{root}\" apply \"{patch}\" (or rerun with --apply-patch)")
+        elif swarm_hooks_version(plugins) == 1:
+            log(f"note: {root} has an older version of the swarm hooks, without the render split "
+                f"(vivid2 run --render-cluster). Restore the plugin's files ({SWARM_HOOKS_PATCH} lists them) "
+                f"and apply the current patch.")
         if copy_simlibs_from:
             copy_simlibs(Path(copy_simlibs_from), plugins, log)
         if not (plugins / "ProjectAirSim/SimLibs").exists():
@@ -441,7 +453,7 @@ def setup(
         "simlibs_commit": simlibs_commit(plugins),
         "plugins_dir": str(plugins),
         "pilot_hooks": has_pilot_hooks(plugins),
-        "swarm_hooks": has_swarm_hooks(plugins),
+        "swarm_hooks": swarm_hooks_version(plugins),
         "pilot_plugin": str(pilot) if pilot else None,
         "source": source,
         "uproject": str(uproject),
