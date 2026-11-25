@@ -79,6 +79,10 @@ def cmd_run(args) -> int:
         print(f"error: {', '.join(teams)} fly teams of drones (fleet.size > 1): add --team central (one agent "
               "commands every drone) or --team dist (one agent per drone, radio only)", file=sys.stderr)
         return 2
+    if args.timing == "realtime" and factory.team is None:
+        print("error: --timing realtime flies team runs only: add --team central or --team dist (a team of one "
+              "flies a single-drone scenario)", file=sys.stderr)
+        return 2
     cluster = None
     if args.render_cluster:
         from vivid2.sim.cluster import ClusterSpec
@@ -94,7 +98,8 @@ def cmd_run(args) -> int:
             return 2
     results = asyncio.run(execute_campaign(campaign, factory, Path(args.out), address=args.address,
                                            resume=not args.no_resume, airsim_root=args.airsim_root,
-                                           frame_bank=args.frame_bank, view=args.view, render_cluster=cluster))
+                                           frame_bank=args.frame_bank, view=args.view, render_cluster=cluster,
+                                           timing=args.timing))
     ok = sum(r["metrics"]["mission"]["success"] for r in results)
     print(f"{factory.name}: {ok}/{len(results)} runs successful")
     if not results:
@@ -515,6 +520,10 @@ def main(argv=None) -> int:
     s.add_argument("--render-cluster", dest="render_cluster", metavar="PATH",
                    help="render split (docs/swarm.md): fly on the cluster's physics authority and take the photos "
                         "on its render workers (a jsonc file like sim_config/cluster_local2.jsonc; team runs only)")
+    s.add_argument("--timing", choices=["lockstep", "realtime"], default="lockstep",
+                   help="lockstep (default): every photo pauses the clock, so results don't depend on the "
+                        "machine. realtime: nothing pauses; photos arrive late, stamped with their pose's time, "
+                        "and results depend on the machines (team runs only; docs/swarm.md)")
     s.set_defaults(fn=cmd_run)
 
     s = sub.add_parser("cluster", help="render split clusters (docs/swarm.md)")

@@ -1,5 +1,7 @@
 """Render split (vivid2.sim.cluster): cluster files, shards, scenes, and split photo batches."""
 import asyncio
+import threading
+import time
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -25,6 +27,12 @@ def test_the_example_cluster_is_one_authority_and_one_worker():
     assert spec.authority.endpoint == ("127.0.0.1", 8989, 8990)
     assert [w.endpoint for w in spec.workers] == [("127.0.0.1", 8999, 9000)]
     assert spec.record()["workers"][0]["name"] == "worker1"
+
+
+def test_the_lan_example_cluster_loads():
+    spec = cl.ClusterSpec.load(str(ROOT / "sim_config" / "cluster_lan.jsonc"))
+    assert spec.photo_encoding == "jpeg" and len(spec.workers) == 2
+    assert spec.needs_hooks("lockstep") == cl.POSE_TIME_HOOKS_VERSION
 
 
 @pytest.mark.parametrize("d, match", [
@@ -307,5 +315,234 @@ def test_the_config_hash_changes_only_with_a_split():
 
     run = Campaign.load(str(ROOT / "campaigns" / "forest_team_v1.jsonc")).runs()[0]
     agent = {"agent": "coverage_gt-central"}
-    assert run_config_hash(run, agent) == run_config_hash(run, agent, None)
-    assert run_config_hash(run, agent, cl.RenderSplit.hash_record()) != run_config_hash(run, agent)
+    spec = cl.ClusterSpec.load(str(ROOT / "sim_config" / "cluster_local2.jsonc"))
+    assert run_config_hash(run, agent) == run_config_hash(run, agent, cl.render_hash(None, "lockstep"))
+    assert run_config_hash(run, agent, cl.render_hash(spec)) != run_config_hash(run, agent)
+
+
+def test_what_the_config_hash_covers_of_timing_and_encoding():
+    raw = cl.ClusterSpec.load(str(ROOT / "sim_config" / "cluster_local2.jsonc"))
+    # a lockstep split hashes as it did before photos could be compressed (S2 results still resume)
+    assert cl.render_hash(raw) == {"mode": "split", "version": 1, "timing": "lockstep"}
+    moved = cl.ClusterSpec(cl.NodeSpec("a", address="10.0.0.2"), [cl.NodeSpec("w", address="10.0.0.3")])
+    assert cl.render_hash(moved) == cl.render_hash(raw)  # where the nodes are doesn't count
+    lossless = cl.ClusterSpec(raw.authority, raw.workers, photo_encoding="lossless")
+    assert cl.render_hash(lossless) == cl.render_hash(raw)  # the same photos
+    jpeg = cl.ClusterSpec(raw.authority, raw.workers, photo_encoding="jpeg", jpeg_quality=80)
+    assert cl.render_hash(jpeg)["encoding"] == "jpeg:80"
+    assert cl.render_hash(raw, "realtime") == {"mode": "split", "version": 1, "timing": "realtime", "relay_hz": 30.0}
+    assert cl.render_hash(None, "realtime") == {"mode": "single", "timing": "realtime"}
+    with pytest.raises(ValueError):
+        cl.render_hash(None, "fast")
+
+
+# -- compressed photos ---------------------------------------------------------------------------
+def test_cluster_files_choose_how_photos_cross_the_network():
+    d = {"authority": {}, "workers": [{"topics_port": 8999, "services_port": 9000}]}
+    spec = cl.ClusterSpec.from_dict(d)
+    assert (spec.photo_encoding, spec.relay_hz) == ("raw", 30.0)
+    assert spec.encode_for([0, 1, 3]) == {} and spec.needs_hooks("lockstep") == 2
+    spec = cl.ClusterSpec.from_dict({**d, "photo_encoding": "lossless"})
+    assert spec.encode_for([0, 1, 3]) == {"1": "png", "3": "png"} and spec.needs_hooks("lockstep") == 3
+    spec = cl.ClusterSpec.from_dict({**d, "photo_encoding": "jpeg", "jpeg_quality": 85, "relay_hz": 20})
+    assert spec.encode_for([0, 1, 3]) == {"0": "jpeg:85", "1": "png", "3": "png"}  # segmentation stays exact
+    assert spec.record()["jpeg_quality"] == 85 and spec.relay_hz == 20.0
+    assert cl.ClusterSpec.from_dict(d).needs_hooks("realtime") == 3
+    for bad in ({"photo_encoding": "webp"}, {"jpeg_quality": 0}, {"relay_hz": 0}):
+        with pytest.raises(ValueError):
+            cl.ClusterSpec.from_dict({**d, **bad})
+
+
+def _png_msg(arr, encoding):
+    cv2 = pytest.importorskip("cv2")
+    ok, buf = cv2.imencode(".png", arr)
+    assert ok
+    h, w = arr.shape[:2]
+    return {"height": h, "width": w, "encoding": encoding, "compression": "png", "data": buf.tobytes()}
+
+
+def test_png_photos_decode_to_exactly_the_raw_pixels():
+    rng = np.random.default_rng(0)
+    bgr = rng.integers(0, 256, (6, 5, 3), dtype=np.uint8)
+    msg = _png_msg(bgr, "BGR")
+    wire = cl.decompress(msg)
+    assert "compression" not in msg and wire > 0
+    assert msg["data"] == bgr.tobytes()  # Project AirSim's raw layout: B, G, R bytes
+    bgra = np.dstack([bgr, np.full((6, 5), 255, np.uint8)])  # the plugin's PNGs have alpha
+    msg = _png_msg(bgra, "BGR")
+    cl.decompress(msg)
+    assert msg["data"] == bgr.tobytes()
+    depth = rng.integers(0, 65535, (6, 5), dtype=np.uint16)
+    msg = _png_msg(depth, "16UC1")
+    cl.decompress(msg)
+    assert msg["data"] == depth.astype("<u2").tobytes()
+    raw = {"height": 1, "width": 1, "encoding": "BGR", "data": b"abc"}
+    assert cl.decompress(raw) == 3 and raw["data"] == b"abc"  # raw images pass through
+
+
+def test_jpeg_photos_decode_close_to_the_raw_pixels():
+    cv2 = pytest.importorskip("cv2")
+    bgr = np.zeros((16, 16, 3), np.uint8)
+    bgr[:, :, 0], bgr[:, :, 2] = 40, 200  # blue 40, red 200
+    ok, buf = cv2.imencode(".jpg", bgr, [cv2.IMWRITE_JPEG_QUALITY, 95])
+    msg = {"height": 16, "width": 16, "encoding": "BGR", "compression": "jpeg", "data": buf.tobytes()}
+    cl.decompress(msg)
+    got = np.frombuffer(msg["data"], np.uint8).reshape(16, 16, 3).astype(int)
+    assert np.abs(got - bgr).max() <= 3  # channels in the same order
+
+
+def test_a_photo_that_does_not_decode_fails():
+    msg = {"height": 2, "width": 2, "encoding": "BGR", "compression": "png", "data": b"not a png"}
+    pytest.importorskip("cv2")
+    with pytest.raises(cl.RenderSplitError, match="did not decode"):
+        cl.decompress(msg)
+    msg = _png_msg(np.zeros((3, 3, 3), np.uint8), "BGR")
+    msg["width"] = 4
+    with pytest.raises(cl.RenderSplitError, match="decoded to"):
+        cl.decompress(msg)
+
+
+class _EncodingSocket(_Socket):
+    """Answers with PNG images where a request asks for them, stamped with the robot's pose time."""
+
+    async def arecv_msg(self):
+        cv2 = pytest.importorskip("cv2")
+        w = self.worker
+        images = []
+        for r in self.req["params"]["requests"]:
+            px = np.full((2, 2, 3), int(r["robot"][len("Drone"):]), np.uint8)
+            imgs = {}
+            for t in r["image_types"]:
+                img = _image(123, 0)
+                if r.get("encode", {}).get(str(t)) == "png":
+                    img.update(compression="png", data=cv2.imencode(".png", px)[1].tobytes())
+                else:
+                    img["data"] = px.tobytes()
+                if w.pose_time is not None:
+                    img["pose_time_ns"] = w.pose_time
+                imgs[str(t)] = img
+            images.append(imgs)
+        return _reply({"t_request": 123, "images": images, "errors": [None] * len(images)})
+
+
+def _encoding_worker(name, pose_time=None):
+    w = _Worker(name)
+    w.pose_time = pose_time
+    w.client.socket_services = SimpleNamespace(new_context=lambda: _EncodingSocket(w))
+    return w
+
+
+def test_a_lossless_split_batch_asks_for_png_and_hands_over_raw_pixels():
+    from vivid2.runner import _decode
+
+    drones = ["Drone1", "Drone2"]
+    auth = _Authority(drones)
+    w1 = _encoding_worker("w1")
+    split = _split(drones, {"Drone1": "w1", "Drone2": "w1"}, [w1])
+    split.spec.photo_encoding = "lossless"
+    t, images = asyncio.run(split.fetch(auth, [(_topic("Drone1"), [3]), (_topic("Drone2"), [3])], 1, 0.0, 5.0))
+    assert [r["encode"] for s in w1.sent for r in s["params"]["requests"]] == [{"3": "png"}, {"3": "png"}]
+    assert {p["time_ns"] for p in w1.placed} == {7_000_000_000}  # the puppets carry T0 as their pose time
+    assert [int(_decode(i[3], np.uint8, 3)[1, 1, 2]) for i in images] == [1, 2]
+    assert all("compression" not in m for i in images for m in i.values())
+    st = split.stats()
+    assert st["photos"] == 2 and split.wire_bytes > 0 and st["wire_mb_per_photo"] is not None
+
+
+# -- real-time timing ----------------------------------------------------------------------------
+def test_a_real_time_batch_only_asks_the_workers_and_stamps_photos_with_their_pose_time():
+    drones = ["Drone1", "Drone2"]
+    auth = _Authority(drones)
+    auth.get_sim_time = lambda: 9_000_000_000
+    w1 = _encoding_worker("w1", pose_time=8_500_000_000)
+    w1.placed = True  # the relay placed the puppets
+    split = _split(drones, {"Drone1": "w1", "Drone2": "w1"}, [w1])
+    split.relay = SimpleNamespace(error=None, stop=lambda: None, stats=lambda: {})
+    t, images = asyncio.run(split.fetch_realtime(auth, [(_topic("Drone1"), [0]), (_topic("Drone2"), [0])],
+                                                 1, 0.0, 5.0))
+    assert auth.calls == []  # no snapshot, no step: the clock runs and the relay moves the puppets
+    assert t == 9_000_000_000
+    assert {m["time_stamp"] for i in images for m in i.values()} == {8_500_000_000}
+    assert {m["worker_time_stamp"] for i in images for m in i.values()} == {123}
+
+
+def test_a_real_time_batch_fails_without_the_relay_or_a_pose_time():
+    drones = ["Drone1"]
+    auth = _Authority(drones)
+    auth.get_sim_time = lambda: 1
+    w1 = _encoding_worker("w1")
+    w1.placed = True
+    split = _split(drones, {"Drone1": "w1"}, [w1])
+    with pytest.raises(cl.RenderSplitError, match="need the pose relay"):
+        asyncio.run(split.fetch_realtime(auth, [(_topic("Drone1"), [0])], 1, 0.0, 5.0))
+    split.relay = SimpleNamespace(error=None, stop=lambda: None, stats=lambda: {})
+    with pytest.raises(cl.RenderSplitError, match="has no pose time"):
+        asyncio.run(split.fetch_realtime(auth, [(_topic("Drone1"), [0])], 1, 0.0, 5.0))
+    split.relay = SimpleNamespace(error="the pose relay failed for 3 s: boom", stop=lambda: None, stats=lambda: {})
+    with pytest.raises(cl.RenderSplitError, match="boom"):
+        asyncio.run(split.fetch_realtime(auth, [(_topic("Drone1"), [0])], 1, 0.0, 5.0))
+
+
+class _RelayNode:
+    """A node's own connection for the relay: the authority's clock runs 10 ms per snapshot."""
+
+    def __init__(self, name, log, drones, fail=lambda: False):
+        self.name, self.log, self.drones, self.fail = name, log, drones, fail
+        self.t = 0
+
+    def request(self, req):
+        if self.fail():
+            raise ConnectionError(f"{self.name} is gone")
+        self.log.append((self.name, req["method"].rsplit("/", 1)[1]))
+        if req["method"].endswith("SwarmSnapshot"):
+            self.t += 10_000_000
+            return {"time_ns": self.t, "robots": [{"id": d, "pose": [0, 0, -50, 1, 0, 0, 0]} for d in self.drones]}
+        self.placed = req["params"]["robots"]
+        return {"placed": len(self.placed), "missing": [], "not_puppets": []}
+
+    def disconnect(self):
+        self.log.append((self.name, "disconnect"))
+
+
+def _relay(fail=lambda: False, hz=200.0):
+    drones = ["Drone1", "Drone2"]
+    log = []
+    spec = cl.ClusterSpec(cl.NodeSpec("auth"), [cl.NodeSpec("w1", topics_port=1), cl.NodeSpec("w2", topics_port=2)],
+                          relay_hz=hz)
+    nodes = {}
+
+    def connect(node):
+        nodes[node.name] = _RelayNode(node.name, log, drones, fail if node.name == "w2" else (lambda: False))
+        return nodes[node.name]
+
+    return cl.PoseRelay(spec, SCENE, connect=connect), nodes, log
+
+
+def test_the_relay_places_every_worker_s_puppets_with_the_snapshot_s_time():
+    relay, nodes, log = _relay()
+    relay.start()  # places once before it returns
+    assert {n for n, m in log if m == "SwarmSetPoses"} == {"w1", "w2"}
+    assert [p["time_ns"] for p in nodes["w1"].placed] == [10_000_000, 10_000_000]
+    deadline = time.monotonic() + 5.0
+    while relay.cycles < 5 and time.monotonic() < deadline:
+        time.sleep(0.01)
+    relay.stop()
+    st = relay.stats()
+    assert st["cycles"] >= 5 and st["failures"] == 0 and "error" not in st
+    assert nodes["w2"].placed[0]["time_ns"] == relay.last_time_ns
+    assert ("auth", "disconnect") in log and ("w1", "disconnect") in log
+
+
+def test_a_relay_that_keeps_failing_stops_with_an_error(monkeypatch):
+    monkeypatch.setattr(cl, "RELAY_MAX_FAILURE_S", 0.1)
+    broken = threading.Event()
+    relay, nodes, log = _relay(fail=broken.is_set)
+    relay.start()
+    broken.set()
+    deadline = time.monotonic() + 5.0
+    while relay.error is None and time.monotonic() < deadline:
+        time.sleep(0.01)
+    relay.stop()
+    assert relay.error and "w2" in relay.error and relay.failures > 0
+    with pytest.raises(cl.RenderSplitError, match="first placement failed"):
+        cl.PoseRelay(relay.spec, SCENE, connect=lambda n: _RelayNode(n.name, [], ["Drone1"], lambda: True)).start()

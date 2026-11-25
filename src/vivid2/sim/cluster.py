@@ -13,23 +13,51 @@ A photo batch, in lockstep (``RenderSplit.fetch``):
 
 Workers are never paused or stepped: their clocks run on their own, puppets stay where they were
 put, and the authority's clock is the only mission clock. Every node needs a simulator built with
-``patches/projectairsim-swarm-hooks.patch`` (version 2 or later).
+``patches/projectairsim-swarm-hooks.patch`` (version 2 or later; 3 for real-time timing and
+compressed photos).
+
+In real-time timing nothing is paused. A ``PoseRelay`` keeps copying the authority's snapshot to
+every worker (``relay_hz``), and a photo batch is only ``CaptureBatch`` on the workers
+(``RenderSplit.fetch_realtime``). Each photo is stamped with the authority's time of the poses it
+shows, which the worker got with them.
+
+Workers can compress photos before they cross the network (``photo_encoding``): ``lossless`` sends
+depth and segmentation as PNG (decoded, the pixels are the raw ones; colour stays raw, since a
+rendered forest shrinks only 1.4x as PNG and costs 65 ms to decode), ``jpeg`` also sends colour as
+JPEG.
 """
 from __future__ import annotations
 
 import asyncio
+import concurrent.futures
 import copy
+import threading
 import time
 from dataclasses import asdict, dataclass, field
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
+
+import numpy as np
 
 from vivid2.scenario import load_jsonc
 
 # Part of a split run's config hash: bumped when split photos change.
 SPLIT_VERSION = 1
-# The swarm hooks version that has SwarmSnapshot and SwarmSetPoses.
+# Swarm hooks versions: 2 has SwarmSnapshot and SwarmSetPoses; 3 adds compressed photos (CaptureBatch
+# "encode") and pose times (SwarmSetPoses "time_ns" -> "pose_time_ns").
 MIN_HOOKS_VERSION = 2
+POSE_TIME_HOOKS_VERSION = 3
 SET_POSES_TIMEOUT_S = 10.0
+TIMINGS = ("lockstep", "realtime")
+# How render workers send photos (ClusterSpec.photo_encoding): raw pixels; "lossless", PNG for
+# everything but colour (decoded, the pixels are the raw ones); or "jpeg", colour as JPEG too.
+# A 1920x1440 payload photo (colour, depth, segmentation) is 22 MB raw, about 8.7 MB lossless and
+# about 1.3 MB with JPEG 90 colour (ForestSAR, 2026-11-23).
+PHOTO_ENCODINGS = ("raw", "lossless", "jpeg")
+COLOUR_TYPES = (0,)  # scene: stays raw in "lossless", JPEG in "jpeg" (segmentation must stay exact)
+DEFAULT_JPEG_QUALITY = 90
+DEFAULT_RELAY_HZ = 30.0
+# A relay that has not placed the puppets for this long fails the run.
+RELAY_MAX_FAILURE_S = 3.0
 
 
 class RenderSplitError(RuntimeError):
@@ -66,22 +94,37 @@ class NodeSpec:
 
 @dataclass
 class ClusterSpec:
-    """Where the authority and the render workers run (``vivid2 run --render-cluster PATH``)."""
+    """Where the authority and the render workers run (``vivid2 run --render-cluster PATH``).
+
+    ``photo_encoding``: how workers send photos (PHOTO_ENCODINGS). ``relay_hz``: how often the
+    authority's poses are copied to the workers in real-time timing.
+    """
 
     authority: NodeSpec
     workers: List[NodeSpec]
     source: Optional[str] = field(default=None, compare=False)
+    photo_encoding: str = "raw"
+    jpeg_quality: int = DEFAULT_JPEG_QUALITY
+    relay_hz: float = DEFAULT_RELAY_HZ
 
     @classmethod
     def from_dict(cls, d: Dict[str, Any], source: Optional[str] = None) -> "ClusterSpec":
-        unknown = set(d) - {"authority", "workers"}
+        unknown = set(d) - {"authority", "workers", "photo_encoding", "jpeg_quality", "relay_hz"}
         if unknown:
             raise ValueError(f"render cluster: unknown keys {sorted(unknown)}")
         if "authority" not in d or not d.get("workers"):
             raise ValueError("render cluster: needs an 'authority' and at least one entry in 'workers'")
         spec = cls(authority=NodeSpec.from_dict(d["authority"], "authority"),
                    workers=[NodeSpec.from_dict(w, f"worker{i + 1}") for i, w in enumerate(d["workers"])],
-                   source=source)
+                   source=source, photo_encoding=str(d.get("photo_encoding", "raw")),
+                   jpeg_quality=int(d.get("jpeg_quality", DEFAULT_JPEG_QUALITY)),
+                   relay_hz=float(d.get("relay_hz", DEFAULT_RELAY_HZ)))
+        if spec.photo_encoding not in PHOTO_ENCODINGS:
+            raise ValueError(f"render cluster: photo_encoding must be one of {PHOTO_ENCODINGS}")
+        if not 1 <= spec.jpeg_quality <= 100:
+            raise ValueError("render cluster: jpeg_quality must be 1 to 100")
+        if not 1.0 <= spec.relay_hz <= 240.0:
+            raise ValueError("render cluster: relay_hz must be 1 to 240")
         names = [spec.authority.name] + [w.name for w in spec.workers]
         if len(set(names)) != len(names):
             raise ValueError(f"render cluster: node names must differ ({names})")
@@ -95,7 +138,44 @@ class ClusterSpec:
         return cls.from_dict(load_jsonc(path), source=str(path))
 
     def record(self) -> Dict[str, Any]:
-        return {"authority": asdict(self.authority), "workers": [asdict(w) for w in self.workers]}
+        return {"authority": asdict(self.authority), "workers": [asdict(w) for w in self.workers],
+                "photo_encoding": self.photo_encoding,
+                **({"jpeg_quality": self.jpeg_quality} if self.photo_encoding == "jpeg" else {}),
+                "relay_hz": self.relay_hz}
+
+    def encode_for(self, image_types: Sequence[int]) -> Dict[str, str]:
+        """A CaptureBatch request's ``encode`` for these image types (empty: raw)."""
+        if self.photo_encoding == "raw":
+            return {}
+        out = {}
+        for t in map(int, image_types):
+            if t not in COLOUR_TYPES:
+                out[str(t)] = "png"
+            elif self.photo_encoding == "jpeg":
+                out[str(t)] = f"jpeg:{self.jpeg_quality}"
+        return out
+
+    def needs_hooks(self, timing: str) -> int:
+        """The swarm hooks version every node needs for this cluster and timing."""
+        return POSE_TIME_HOOKS_VERSION if (timing == "realtime" or self.photo_encoding != "raw") else MIN_HOOKS_VERSION
+
+
+def render_hash(spec: Optional[ClusterSpec], timing: str = "lockstep") -> Optional[Dict[str, Any]]:
+    """What a run's config hash covers about how its photos are taken (None: one simulator, lockstep).
+
+    Where the nodes are doesn't count, nor lossless compression (the photos are the same).
+    JPEG photos and real-time timing change results, so they do.
+    """
+    if timing not in TIMINGS:
+        raise ValueError(f"timing must be one of {TIMINGS}")
+    if spec is None:
+        return None if timing == "lockstep" else {"mode": "single", "timing": timing}
+    rec: Dict[str, Any] = {"mode": "split", "version": SPLIT_VERSION, "timing": timing}
+    if spec.photo_encoding == "jpeg":
+        rec["encoding"] = f"jpeg:{spec.jpeg_quality}"
+    if timing == "realtime":
+        rec["relay_hz"] = spec.relay_hz
+    return rec
 
 
 def plan_shards(costs: Dict[str, float], workers: Sequence[NodeSpec]) -> Dict[str, str]:
@@ -154,9 +234,181 @@ def puppet_scene(scene: Dict[str, Any], camera_drones: Sequence[str]) -> Dict[st
 
 
 def snapshot_poses(snap: Dict[str, Any]) -> List[Dict[str, Any]]:
-    """The SwarmSetPoses robots of a SwarmSnapshot."""
+    """The SwarmSetPoses robots of a SwarmSnapshot, each with the snapshot's time.
+
+    (Swarm hooks 3 stamp the robots' photos with it; older ones ignore it.)
+    """
+    t = int(snap["time_ns"])
     return [{"id": r["id"], "pose": [float(v) for v in r["pose"]],
-             **({"twist": [float(v) for v in r["twist"]]} if r.get("twist") else {})} for r in snap["robots"]]
+             **({"twist": [float(v) for v in r["twist"]]} if r.get("twist") else {}), "time_ns": t}
+            for r in snap["robots"]]
+
+
+def decompress(msg: Dict[str, Any]) -> int:
+    """Turn a compressed image (its ``compression``) back into raw pixels, in place.
+
+    The raw layout is Project AirSim's: BGR bytes for colour, little-endian uint16 for 16UC1. A PNG
+    decodes to exactly the raw pixels. Returns the image's bytes on the wire.
+    """
+    data = msg["data"]
+    comp = msg.pop("compression", None)
+    if comp is None:
+        return len(data)
+    import cv2
+
+    arr = cv2.imdecode(np.frombuffer(data, np.uint8), cv2.IMREAD_UNCHANGED)
+    if arr is None:
+        raise RenderSplitError(f"a {comp} image ({len(data)} bytes) did not decode")
+    enc = msg.get("encoding")
+    if enc == "BGR":
+        if arr.ndim == 2:  # a grey JPEG
+            arr = cv2.cvtColor(arr, cv2.COLOR_GRAY2BGR)
+        raw = np.ascontiguousarray(arr[:, :, :3], dtype=np.uint8)  # PNG: BGRA
+    elif enc == "16UC1":
+        raw = np.ascontiguousarray(arr, dtype="<u2")
+    else:
+        raise RenderSplitError(f"a {comp} image with pixel encoding {enc!r}")
+    if raw.shape[:2] != (int(msg["height"]), int(msg["width"])):
+        raise RenderSplitError(f"a {comp} image decoded to {raw.shape[:2]}, not {msg['height']}x{msg['width']}")
+    msg["data"] = raw.tobytes()
+    return len(data)
+
+
+def decompress_photos(photos: List[Dict[int, Any]]) -> int:
+    """``decompress`` every image of every photo; their bytes on the wire."""
+    return sum(decompress(m) for imgs in photos for m in imgs.values())
+
+
+def _connect_node(node: NodeSpec):
+    from projectairsim import ProjectAirSimClient
+
+    c = ProjectAirSimClient(address=node.address, port_topics=node.topics_port, port_services=node.services_port)
+    c.connect()
+    return c
+
+
+def _percentiles(xs: Sequence[float], scale: float = 1.0, digits: int = 3) -> Dict[str, float]:
+    if not xs:
+        return {}
+    a = np.asarray(xs, dtype=float) * scale
+    return {"p50": round(float(np.percentile(a, 50)), digits), "p90": round(float(np.percentile(a, 90)), digits),
+            "p99": round(float(np.percentile(a, 99)), digits), "max": round(float(a.max()), digits)}
+
+
+class PoseRelay:
+    """Real-time render split: keeps every worker's puppets where the authority's drones are.
+
+    A thread takes the authority's snapshot ``hz`` times a second and places every worker's puppets
+    there, with the snapshot's time (``SwarmSetPoses``), so each photo is stamped with the time of
+    the poses it shows. It has its own connections (``connect(node)``), so it never waits behind the
+    run's requests. A relay that fails for RELAY_MAX_FAILURE_S stops and sets ``error``.
+    """
+
+    def __init__(self, spec: ClusterSpec, scene_topic: str, hz: Optional[float] = None,
+                 connect: Callable[[NodeSpec], Any] = _connect_node):
+        self.spec = spec
+        self.topic = scene_topic
+        self.hz = float(hz or spec.relay_hz)
+        self._connect = connect
+        self.error: Optional[str] = None
+        self.cycles = 0
+        self.failures = 0
+        self.last_error: Optional[str] = None
+        self.last_time_ns: Optional[int] = None
+        self.cycle_s: List[float] = []
+        self._auth = None
+        self._workers: Dict[str, Any] = {}
+        self._pool: Optional[concurrent.futures.ThreadPoolExecutor] = None
+        self._stop = threading.Event()
+        self._thread: Optional[threading.Thread] = None
+        self._wall0 = 0.0
+        self._wall1: Optional[float] = None
+
+    def start(self) -> None:
+        """Connect, place every puppet once (so every photo has a pose time), then keep relaying."""
+        try:
+            self._auth = self._connect(self.spec.authority)
+            for w in self.spec.workers:
+                self._workers[w.name] = self._connect(w)
+        except Exception as e:
+            self._disconnect()
+            raise RenderSplitError(f"pose relay: cannot connect ({e!r})") from e
+        self._pool = concurrent.futures.ThreadPoolExecutor(max_workers=max(1, len(self._workers)),
+                                                           thread_name_prefix="pose-relay")
+        try:
+            self.step()
+        except Exception as e:
+            self.stop()
+            raise RenderSplitError(f"pose relay: the first placement failed ({e})") from e
+        self._wall0 = time.perf_counter()
+        self._thread = threading.Thread(target=self._loop, name="pose-relay", daemon=True)
+        self._thread.start()
+
+    def step(self) -> None:
+        """One snapshot, placed on every worker (raises if any worker fails)."""
+        w0 = time.perf_counter()
+        snap = self._auth.request({"method": f"{self.topic}/SwarmSnapshot", "params": {}, "version": 1.0})
+        req = {"method": f"{self.topic}/SwarmSetPoses", "version": 1.0,
+               "params": {"robots": snapshot_poses(snap), "timeout_ms": int(SET_POSES_TIMEOUT_S * 1000)}}
+        futures = {name: self._pool.submit(c.request, req) for name, c in self._workers.items()}
+        for name, f in futures.items():
+            try:
+                res = f.result(timeout=SET_POSES_TIMEOUT_S + 2.0)
+            except Exception as e:
+                raise RenderSplitError(f"render worker {name}: placing the drones failed ({e!r})") from e
+            if res.get("missing") or res.get("not_puppets"):
+                raise RenderSplitError(f"render worker {name}: drones missing {res.get('missing')}, not puppets "
+                                       f"{res.get('not_puppets')}: is it running this run's scene?")
+        self.cycles += 1
+        self.last_time_ns = int(snap["time_ns"])
+        self.cycle_s.append(time.perf_counter() - w0)
+
+    def _loop(self) -> None:
+        period = 1.0 / self.hz
+        next_at = time.perf_counter() + period
+        failing_since: Optional[float] = None
+        while not self._stop.is_set():
+            wait = next_at - time.perf_counter()
+            if wait > 0 and self._stop.wait(wait):
+                break
+            now = time.perf_counter()
+            next_at = next_at + period if now - next_at < period else now + period  # behind: don't catch up
+            try:
+                self.step()
+                failing_since = None
+            except Exception as e:
+                self.failures += 1
+                self.last_error = str(e)
+                failing_since = failing_since if failing_since is not None else now
+                if time.perf_counter() - failing_since > RELAY_MAX_FAILURE_S:
+                    self.error = f"the pose relay failed for {RELAY_MAX_FAILURE_S:.0f} s: {e}"
+                    break
+        self._wall1 = time.perf_counter()
+
+    def stop(self) -> None:
+        self._stop.set()
+        if self._thread is not None:
+            self._thread.join(timeout=SET_POSES_TIMEOUT_S + 5.0)
+        if self._pool is not None:
+            self._pool.shutdown(wait=False)
+        self._disconnect()
+
+    def _disconnect(self) -> None:
+        for c in [self._auth] + list(self._workers.values()):
+            if c is None:
+                continue
+            try:
+                c.disconnect()
+            except Exception:
+                pass
+
+    def stats(self) -> Dict[str, Any]:
+        wall = ((self._wall1 or time.perf_counter()) - self._wall0) if self._wall0 else 0.0
+        return {"hz": self.hz, "cycles": self.cycles,
+                "achieved_hz": round(max(0, self.cycles - 1) / wall, 2) if wall > 0 else None,
+                "cycle_ms": _percentiles(self.cycle_s, 1000.0, 1), "failures": self.failures,
+                **({"last_error": self.last_error} if self.last_error else {}),
+                **({"error": self.error} if self.error else {})}
 
 
 class RenderSplit:
@@ -166,16 +418,23 @@ class RenderSplit:
     run's scene on every worker; ``fetch`` takes a lockstep photo batch.
     """
 
-    def __init__(self, spec: ClusterSpec, clients: Dict[str, Any]):
+    def __init__(self, spec: ClusterSpec, clients: Dict[str, Any], timing: str = "lockstep"):
+        if timing not in TIMINGS:
+            raise ValueError(f"timing must be one of {TIMINGS}")
         self.spec = spec
         self.clients = clients
+        self.timing_mode = timing
         self.worlds: Dict[str, Any] = {}
         self.shards: Dict[str, str] = {}  # drone id -> worker name
         self.batches = 0
-        self.timing = {"snapshot_s": 0.0, "set_poses_s": 0.0, "capture_s": 0.0}
+        self.timing = {"snapshot_s": 0.0, "set_poses_s": 0.0, "capture_s": 0.0, "decode_s": 0.0}
+        self.wire_bytes = 0
+        self.photos = 0
+        self.relay: Optional[PoseRelay] = None
 
     @classmethod
-    def connect(cls, spec: ClusterSpec, prepare: Optional[Callable[[Any], None]] = None) -> "RenderSplit":
+    def connect(cls, spec: ClusterSpec, prepare: Optional[Callable[[Any], None]] = None,
+                timing: str = "lockstep") -> "RenderSplit":
         """Connect to every worker (``prepare`` is applied to each client, as to the authority's)."""
         from projectairsim import ProjectAirSimClient
 
@@ -199,9 +458,10 @@ class RenderSplit:
                 except Exception:
                     pass
             raise
-        return cls(spec, clients)
+        return cls(spec, clients, timing)
 
     def disconnect(self) -> None:
+        self.stop_relay()
         for c in self.clients.values():
             try:
                 c.unsubscribe_all()
@@ -224,10 +484,11 @@ class RenderSplit:
             except Exception as e:
                 raise RenderSplitError(f"render worker {w.name}: loading the scene failed ({e!r})") from e
             info = hooks_info(self.worlds[w.name])
-            if not info or int(info.get("version", 0)) < MIN_HOOKS_VERSION:
-                raise RenderSplitError(f"render worker {w.name}: its simulator has no render split services "
-                                       f"(swarm hooks {info.get('version') if info else 'missing'}; needs "
-                                       f"{MIN_HOOKS_VERSION}+, patches/projectairsim-swarm-hooks.patch)")
+            need = self.spec.needs_hooks(self.timing_mode)
+            if not info or int(info.get("version", 0)) < need:
+                raise RenderSplitError(f"render worker {w.name}: its simulator has no render split services for "
+                                       f"this run (swarm hooks {info.get('version') if info else 'missing'}; "
+                                       f"needs {need}+, patches/projectairsim-swarm-hooks.patch)")
 
     def worker_of(self, drone_id: str) -> str:
         try:
@@ -244,16 +505,30 @@ class RenderSplit:
     def record(self) -> Dict[str, Any]:
         """What meta.json says about the split."""
         workers = {w.name: sorted(d for d, n in self.shards.items() if n == w.name) for w in self.spec.workers}
-        return {"mode": "split", "version": SPLIT_VERSION, "timing": "lockstep", "nodes": self.spec.record(),
+        return {"mode": "split", "version": SPLIT_VERSION, "timing": self.timing_mode, "nodes": self.spec.record(),
                 "shards": workers, "source": self.spec.source}
 
-    @staticmethod
-    def hash_record() -> Dict[str, Any]:
-        """What a split run's config hash covers: the mode, not where the nodes are."""
-        return {"mode": "split", "version": SPLIT_VERSION, "timing": "lockstep"}
+    def hash_record(self) -> Dict[str, Any]:
+        """What a split run's config hash covers (``render_hash``)."""
+        return render_hash(self.spec, self.timing_mode)
 
     def stats(self) -> Dict[str, Any]:
-        return {"batches": self.batches, **{k: round(v, 3) for k, v in self.timing.items()}}
+        return {"batches": self.batches, **{k: round(v, 3) for k, v in self.timing.items()},
+                "photos": self.photos,
+                "wire_mb_per_photo": round(self.wire_bytes / self.photos / 1e6, 3) if self.photos else None,
+                **({"relay": self.relay.stats()} if self.relay is not None else {})}
+
+    # -- real-time timing ----------------------------------------------------------------------
+    def start_relay(self, scene_topic: str, connect: Callable[[NodeSpec], Any] = _connect_node) -> None:
+        """Start copying the authority's poses to the workers (real-time timing)."""
+        self.stop_relay()
+        relay = PoseRelay(self.spec, scene_topic, connect=connect)
+        relay.start()
+        self.relay = relay
+
+    def stop_relay(self) -> None:
+        if self.relay is not None:
+            self.relay.stop()
 
     # -- photos --------------------------------------------------------------------------------
     async def fetch(self, world, requests: List[Tuple[str, List[int]]], step_ns: int, register_s: float,
@@ -278,8 +553,9 @@ class RenderSplit:
             if m is None:
                 raise RenderSplitError(f"not a camera topic: {topic}")
             by_worker.setdefault(self.worker_of(m["robot"]), []).append(i)
-            batch.append({"robot": m["robot"], "camera": m["camera"], "image_types": [int(t) for t in types]})
+            batch.append(self._request(m, types))
         placed_at: Dict[str, float] = {}
+        decoded: Dict[str, float] = {}
 
         async def on_worker(name: str, idx: List[int]) -> List[Tuple[int, Dict[int, Any]]]:
             w = self.worlds[name]
@@ -297,6 +573,9 @@ class RenderSplit:
                 images = await capture_batch(w, [batch[i] for i in idx], timeout_s)
             except Exception as e:
                 raise RenderSplitError(f"render worker {name}: {e}") from e
+            d0 = time.perf_counter()
+            await self._decompress(images)
+            decoded[name] = time.perf_counter() - d0
             return list(zip(idx, images))
 
         tasks = [asyncio.ensure_future(on_worker(n, idx)) for n, idx in by_worker.items()]
@@ -322,7 +601,85 @@ class RenderSplit:
         self.timing["snapshot_s"] += w1 - w0
         self.timing["set_poses_s"] += max(placed_at.values(), default=w1) - w1
         self.timing["capture_s"] += w2 - max(placed_at.values(), default=w1)
+        self.timing["decode_s"] += max(decoded.values(), default=0.0)
         return t_fetched, out
+
+    async def fetch_realtime(self, world, requests: List[Tuple[str, List[int]]], step_ns: int, register_s: float,
+                             timeout_s: float) -> Tuple[int, List[Dict[int, Any]]]:
+        """A photo batch with every clock running (real-time timing; ``step_ns`` and ``register_s`` unused).
+
+        The relay keeps the puppets where the authority's drones are; each worker photographs its
+        shard at its next placement. Every photo is stamped with the authority's time of the poses it
+        shows (``pose_time_ns``; the worker's own time is kept as ``worker_time_stamp``). Returns the
+        authority's sim time once every photo is in, and each request's images by type.
+        """
+        from vivid2.team_runtime import _CAMERA_TOPIC
+
+        if self.relay is None:
+            raise RenderSplitError("real-time photos need the pose relay (RenderSplit.start_relay)")
+        if self.relay.error:
+            raise RenderSplitError(self.relay.error)
+        w0 = time.perf_counter()
+        by_worker: Dict[str, List[int]] = {}
+        batch: List[Dict[str, Any]] = []
+        for i, (topic, types) in enumerate(requests):
+            m = _CAMERA_TOPIC.match(topic)
+            if m is None:
+                raise RenderSplitError(f"not a camera topic: {topic}")
+            by_worker.setdefault(self.worker_of(m["robot"]), []).append(i)
+            batch.append(self._request(m, types))
+        decoded: Dict[str, float] = {}
+
+        async def on_worker(name: str, idx: List[int]) -> List[Tuple[int, Dict[int, Any]]]:
+            try:
+                images = await capture_batch(self.worlds[name], [batch[i] for i in idx], timeout_s)
+            except Exception as e:
+                why = f"; the relay: {self.relay.error}" if self.relay is not None and self.relay.error else ""
+                raise RenderSplitError(f"render worker {name}: {e}{why}") from e
+            d0 = time.perf_counter()
+            await self._decompress(images)
+            decoded[name] = time.perf_counter() - d0
+            return list(zip(idx, images))
+
+        tasks = [asyncio.ensure_future(on_worker(n, idx)) for n, idx in by_worker.items()]
+        try:
+            got = await asyncio.wait_for(asyncio.gather(*tasks), timeout=timeout_s + SET_POSES_TIMEOUT_S)
+        except asyncio.TimeoutError:
+            raise RenderSplitError(f"render workers did not deliver {len(requests)} photos in "
+                                   f"{timeout_s + SET_POSES_TIMEOUT_S:.0f} s") from None
+        finally:
+            for t in tasks:
+                if not t.done():
+                    t.cancel()
+        out: List[Dict[int, Any]] = [{} for _ in requests]
+        for pairs in got:
+            for i, imgs in pairs:
+                for msg in imgs.values():
+                    if msg.get("pose_time_ns") is None:
+                        raise RenderSplitError(f"a photo of {batch[i]['robot']} has no pose time: its worker's "
+                                               "simulator needs swarm hooks 3 and the pose relay")
+                    msg["worker_time_stamp"] = msg.get("time_stamp")
+                    msg["time_stamp"] = int(msg["pose_time_ns"])
+                out[i] = imgs
+        t_fetched = int(await asyncio.to_thread(world.get_sim_time))
+        self.batches += 1
+        self.timing["capture_s"] += time.perf_counter() - w0
+        self.timing["decode_s"] += max(decoded.values(), default=0.0)
+        return t_fetched, out
+
+    # -- shared --------------------------------------------------------------------------------
+    def _request(self, m, types: Sequence[int]) -> Dict[str, Any]:
+        req = {"robot": m["robot"], "camera": m["camera"], "image_types": [int(t) for t in types]}
+        encode = self.spec.encode_for(req["image_types"])
+        if encode:
+            req["encode"] = encode
+        return req
+
+    async def _decompress(self, images: List[Dict[int, Any]]) -> None:
+        """Decode a worker's compressed photos, one thread per photo (OpenCV releases the GIL)."""
+        sizes = await asyncio.gather(*(asyncio.to_thread(decompress_photos, [imgs]) for imgs in images))
+        self.wire_bytes += sum(sizes)
+        self.photos += len(images)
 
 
 def hooks_info(world) -> Optional[Dict[str, Any]]:

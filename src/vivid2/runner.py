@@ -260,8 +260,8 @@ def run_config_hash(run: Run, agent_desc: Dict[str, Any], render: Optional[Dict[
     The run id stays (scenario, swept params, seed) so different agents can be
     paired on the same run; this hash also covers the resolved scenario spec, the
     agent's configuration and ``SIM_VERSION``, so changing any of them forces a
-    re-run on resume. ``render``: a render split's ``RenderSplit.hash_record()`` (one
-    simulator, the default, adds nothing).
+    re-run on resume. ``render``: ``vivid2.sim.cluster.render_hash`` of the run's render split
+    and timing (one simulator in lockstep, the default, adds nothing).
     """
     fp: Dict[str, Any] = {"spec": run.spec, "seed": run.seed, "agent": agent_desc, "sim": SIM_VERSION}
     if run.fleet_size > 1:
@@ -967,6 +967,7 @@ async def execute_run(
     frame_bank: str = "off",
     viewer=None,
     render=None,
+    timing: str = "lockstep",
 ) -> Dict[str, Any]:
     from projectairsim import Drone
 
@@ -976,9 +977,11 @@ async def execute_run(
             raise ValueError(f"{run.run_id} flies a team of {run.fleet_size}: it needs a team agent "
                              "(vivid2 run --team central|dist)")
         return await execute_team_run(client, run, agent, sim_config_dir, out_dir, weights, airsim_root,
-                                      frame_bank, viewer, render=render)
+                                      frame_bank, viewer, render=render, timing=timing)
     if render is not None:
         raise ValueError(f"{run.run_id}: a render split flies team runs only (add --team central or --team dist)")
+    if timing != "lockstep":
+        raise ValueError(f"{run.run_id}: real-time timing flies team runs only (add --team central or --team dist)")
     if viewer is not None:
         viewer.start_run(f"{run.run_id}  {agent.name}")
     run_dir = Path(out_dir) / agent.name / run.run_id
@@ -1102,7 +1105,7 @@ async def execute_run(
 
 async def execute_team_run(client, run: Run, agent, sim_config_dir: str, out_dir: Path,
                            weights: Optional[Dict[str, float]] = None, airsim_root: Optional[str] = None,
-                           frame_bank: str = "off", viewer=None, render=None) -> Dict[str, Any]:
+                           frame_bank: str = "off", viewer=None, render=None, timing: str = "lockstep") -> Dict[str, Any]:
     """A run with a team of drones: a FleetAgent (central) or a DistributedTeam (one agent per drone).
 
     Like ``execute_run``, plus: one drone per launch pad, photos taken in shared lockstep batches
@@ -1110,11 +1113,12 @@ async def execute_team_run(client, run: Run, agent, sim_config_dir: str, out_dir
 
     ``render`` (a connected ``vivid2.sim.cluster.RenderSplit``): ``client`` is the physics
     authority, where the drones fly without cameras, and every photo comes from the render workers
-    (docs/swarm.md).
+    (docs/swarm.md). ``timing``: ``lockstep`` (photos pause the clock) or ``realtime`` (nothing
+    pauses; a split relays the drones' poses to its workers all along).
     """
     from projectairsim import Drone
 
-    from vivid2.sim.cluster import RenderSplitError, authority_scene
+    from vivid2.sim.cluster import RenderSplitError, authority_scene, render_hash
 
     if not isinstance(agent, (FleetAgent, DistributedTeam)):
         raise TypeError(f"a team run needs a FleetAgent or a DistributedTeam, not {type(agent).__name__}")
@@ -1202,8 +1206,13 @@ async def execute_team_run(client, run: Run, agent, sim_config_dir: str, out_dir
         exposure[i] = await settle_exposure(cam_drones[i], list(infos[i]), views)
 
     n = len(ids)
+    if render is not None and timing == "realtime":
+        try:  # from now on the workers' puppets follow the authority's drones
+            render.start_relay(world.parent_topic)
+        except RenderSplitError as e:
+            raise PreflightError(str(e)) from e
     team = TeamRuntime(world, rec, ids, register_s=LOCKSTEP_REGISTER_S, reply_timeout_s=LOCKSTEP_TIMEOUT_S,
-                       reply_extra_s=TEAM_REPLY_EXTRA_S, render=render)
+                       reply_extra_s=TEAM_REPLY_EXTRA_S, render=render, timing=timing)
     team.capture_step_ns = infos[ids[0]][camera_id].capture_step_ns
     team_info = [{"id": d["id"], "start_ned": list(d["ned"])} for d in fleet]
     mode = agent.team_mode
@@ -1240,8 +1249,9 @@ async def execute_team_run(client, run: Run, agent, sim_config_dir: str, out_dir
         "projectairsim_commit": projectairsim_commit(airsim_root), "scenario_source": run.source,
         "unreal": unreal_status(), "host": host_info(), "sim_address": getattr(client, "address", None),
         "weights": weights or {},
-        "config_hash": run_config_hash(run, agent.describe(), render.hash_record() if render is not None else None),
-        "map": sc.get("map"), "preflight": preflight,
+        "config_hash": run_config_hash(run, agent.describe(), render_hash(render.spec if render is not None else None,
+                                                                          timing)),
+        "map": sc.get("map"), "preflight": preflight, "timing": timing,
         **({"render": render.record()} if render is not None else {}),
         "mission_spec": team_mission.record(),
         "distractors": distractors, **({"fires": fires} if fires else {}), "segmentation_ids": seg_ids,
@@ -1291,6 +1301,8 @@ async def execute_team_run(client, run: Run, agent, sim_config_dir: str, out_dir
         team.stop = True
         stop.set()
         await poller
+        if render is not None:
+            render.stop_relay()
         client.unsubscribe_all()
         if render is not None:
             for c in render.clients.values():
@@ -1359,10 +1371,11 @@ async def execute_campaign(
     frame_bank: str = "off",
     view: bool = False,
     render_cluster=None,
+    timing: str = "lockstep",
 ) -> List[Dict[str, Any]]:
     """Every run of ``campaign``. ``render_cluster`` (a ``vivid2.sim.cluster.ClusterSpec``): fly
     team runs on its authority and take their photos on its render workers (``address`` is then
-    the authority's)."""
+    the authority's). ``timing``: ``lockstep`` or ``realtime`` (team runs only; docs/swarm.md)."""
     out = Path(out_dir) / campaign.name
     sim_cfg = campaign.sim_config_dir
     if not sim_cfg:
@@ -1373,19 +1386,19 @@ async def execute_campaign(
     viewer = make_viewer(view, log)
     try:
         return await _run_all(runs, campaign, agent_factory, out, sim_cfg, address, resume, airsim_root, log,
-                              frame_bank, viewer, results, blocked_maps, render_cluster)
+                              frame_bank, viewer, results, blocked_maps, render_cluster, timing)
     finally:
         if viewer is not None:
             viewer.close()
 
 
 async def _run_all(runs, campaign, agent_factory, out, sim_cfg, address, resume, airsim_root, log, frame_bank,
-                   viewer, results, blocked_maps, render_cluster=None) -> List[Dict[str, Any]]:
+                   viewer, results, blocked_maps, render_cluster=None, timing="lockstep") -> List[Dict[str, Any]]:
     from projectairsim import ProjectAirSimClient
 
-    from vivid2.sim.cluster import RenderSplit, RenderSplitError
+    from vivid2.sim.cluster import RenderSplit, RenderSplitError, render_hash
 
-    split_hash = RenderSplit.hash_record() if render_cluster is not None else None
+    split_hash = render_hash(render_cluster, timing)
 
     for i, run in enumerate(runs, 1):
         map_name = scenario_map(run.spec)
@@ -1426,7 +1439,8 @@ async def _run_all(runs, campaign, agent_factory, out, sim_cfg, address, resume,
         if render_cluster is not None:
             try:
                 render = RenderSplit.connect(render_cluster,
-                                             prepare=lambda c: (serialize_requests(c), allow_long_async_requests(c)))
+                                             prepare=lambda c: (serialize_requests(c), allow_long_async_requests(c)),
+                                             timing=timing)
             except RenderSplitError as e:
                 log(f"    -> {e} Stopping.")
                 with contextlib.suppress(Exception):
@@ -1434,7 +1448,7 @@ async def _run_all(runs, campaign, agent_factory, out, sim_cfg, address, resume,
                 break
         try:
             r = await execute_run(client, run, agent_factory, sim_cfg, out, campaign.weights, airsim_root, agent=agent,
-                                  frame_bank=frame_bank, viewer=viewer, render=render)
+                                  frame_bank=frame_bank, viewer=viewer, render=render, timing=timing)
         except PreflightError as e:
             log(f"    -> preflight failed: {e}")
             blocked_maps[map_name] = f"map {map_name!r} failed preflight"

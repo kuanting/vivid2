@@ -17,6 +17,10 @@ vivid2 run --campaign campaigns/forest_team_v1.jsonc --agent coverage_gt --team 
 `--render-cluster PATH` flies a team on one simulator and takes its photos on others (render
 workers; [swarm.md](swarm.md)).
 
+`--timing realtime` runs a team without pausing for photos: the drones fly on while their photos are
+rendered, and each arrives stamped with the time of its pose. Results then depend on the machines
+([swarm.md](swarm.md)). The default, `lockstep`, pauses the mission clock for every photo batch.
+
 Teams need a simulator build with the team weather fix (VIVID2Env builds from 2026-11-09, or a
 plugin with `patches/projectairsim-team-weather.patch`): without it every drone's camera also
 sees the other drones' fog, so team photos come out hazier than a lone drone's.
