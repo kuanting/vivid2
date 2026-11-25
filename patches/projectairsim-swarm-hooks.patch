@@ -1,5 +1,5 @@
 diff --git a/unreal/Blocks/Plugins/ProjectAirSim/Source/ProjectAirSim/Private/Robot/UnrealRobot.cpp b/unreal/Blocks/Plugins/ProjectAirSim/Source/ProjectAirSim/Private/Robot/UnrealRobot.cpp
-index 41513ef..6aaff97 100644
+index 41513ef..ada6634 100644
 --- a/unreal/Blocks/Plugins/ProjectAirSim/Source/ProjectAirSim/Private/Robot/UnrealRobot.cpp
 +++ b/unreal/Blocks/Plugins/ProjectAirSim/Source/ProjectAirSim/Private/Robot/UnrealRobot.cpp
 @@ -22,6 +22,7 @@
@@ -21,11 +21,12 @@ index 41513ef..6aaff97 100644
              if (UnrealCamera != nullptr &&
                  UnrealCamera->GetActiveStreamingCapture() != nullptr) {
                StreamingCameras.Add(UnrealCamera);
-@@ -528,6 +533,35 @@ void AUnrealRobot::MoveRobotToUnrealPose(bool bUseCollisionSweep) {
+@@ -528,6 +533,39 @@ void AUnrealRobot::MoveRobotToUnrealPose(bool bUseCollisionSweep) {
    //                   TgtLocNEU.X, TgtLocNEU.Y, TgtLocNEU.Z);
  }
  
-+bool AUnrealRobot::SwarmPlace(const projectairsim::Kinematics& InKin) {
++bool AUnrealRobot::SwarmPlace(const projectairsim::Kinematics& InKin,
++                              int64 PoseTimeNs) {
 +  if (SimRobot.GetPhysicsType() != projectairsim::PhysicsType::kNonPhysics ||
 +      RobotRootLink == nullptr) {
 +    return false;
@@ -49,6 +50,9 @@ index 41513ef..6aaff97 100644
 +    if (Sensor) {
 +      Sensor->SetHasNewState(true);
 +      Sensor->SetSimTimeAtPoseUpdate(Now);
++      if (UUnrealCamera* Camera = Cast<UUnrealCamera>(Sensor)) {
++        Camera->SetSwarmPoseTime(PoseTimeNs);
++      }
 +    }
 +  }
 +  return true;
@@ -57,7 +61,7 @@ index 41513ef..6aaff97 100644
  void AUnrealRobot::ApplyActuatedTransforms() {
    FScopeLock ScopeLock(&UpdateMutex);
  
-@@ -684,6 +718,9 @@ void AUnrealRobot::BeginPlay() {
+@@ -684,6 +722,9 @@ void AUnrealRobot::BeginPlay() {
               TimeNano DeltaSimtime) {
          this->SetActuatedTransforms(InActuatedTransforms, DeltaSimtime);
        });
@@ -67,7 +71,7 @@ index 41513ef..6aaff97 100644
  }
  
  void AUnrealRobot::Tick(float DeltaTime) {
-@@ -811,5 +848,6 @@ void AUnrealRobot::CalcCamera(float DeltaTime, FMinimalViewInfo& OutResult) {
+@@ -811,5 +852,6 @@ void AUnrealRobot::CalcCamera(float DeltaTime, FMinimalViewInfo& OutResult) {
  }
  
  void AUnrealRobot::EndPlay(const EEndPlayReason::Type EndPlayReason) {
@@ -75,23 +79,26 @@ index 41513ef..6aaff97 100644
    Super::EndPlay(EndPlayReason);
  }
 diff --git a/unreal/Blocks/Plugins/ProjectAirSim/Source/ProjectAirSim/Private/Robot/UnrealRobot.h b/unreal/Blocks/Plugins/ProjectAirSim/Source/ProjectAirSim/Private/Robot/UnrealRobot.h
-index f3881c5..9818df0 100644
+index f3881c5..b17b6bf 100644
 --- a/unreal/Blocks/Plugins/ProjectAirSim/Source/ProjectAirSim/Private/Robot/UnrealRobot.h
 +++ b/unreal/Blocks/Plugins/ProjectAirSim/Source/ProjectAirSim/Private/Robot/UnrealRobot.h
-@@ -53,6 +53,11 @@ class AUnrealRobot : public AActor {
+@@ -53,6 +53,14 @@ class AUnrealRobot : public AActor {
  
    const microsoft::projectairsim::Kinematics& GetKinematics() const;
  
 +  // Swarm hooks (render workers): puts this robot at InKin's pose now, as if
 +  // the sim had moved it there, and marks its sensors' state as new. Only for
 +  // non-physics robots (puppets); returns false for any other. Game thread.
-+  bool SwarmPlace(const microsoft::projectairsim::Kinematics& InKin);
++  // PoseTimeNs: the pose's time on the authority's clock, which its cameras'
++  // batch images then carry (-1: none).
++  bool SwarmPlace(const microsoft::projectairsim::Kinematics& InKin,
++                  int64 PoseTimeNs = -1);
 +
    bool SetNextStreamingCapture();
  
    UUnrealCamera* GetActiveStreamingCamera();
 diff --git a/unreal/Blocks/Plugins/ProjectAirSim/Source/ProjectAirSim/Private/Sensors/ImagePackingAsyncTask.cpp b/unreal/Blocks/Plugins/ProjectAirSim/Source/ProjectAirSim/Private/Sensors/ImagePackingAsyncTask.cpp
-index 517e9ac..ebcd20e 100644
+index 517e9ac..522bb23 100644
 --- a/unreal/Blocks/Plugins/ProjectAirSim/Source/ProjectAirSim/Private/Sensors/ImagePackingAsyncTask.cpp
 +++ b/unreal/Blocks/Plugins/ProjectAirSim/Source/ProjectAirSim/Private/Sensors/ImagePackingAsyncTask.cpp
 @@ -8,6 +8,7 @@
@@ -102,7 +109,7 @@ index 517e9ac..ebcd20e 100644
  #include "UnrealLogger.h"
  
  namespace projectairsim = microsoft::projectairsim;
-@@ -145,6 +146,18 @@ void FImagePackingAsyncTask::DoWork() {
+@@ -145,6 +146,19 @@ void FImagePackingAsyncTask::DoWork() {
              Annotations));
    }
  
@@ -115,7 +122,8 @@ index 517e9ac..ebcd20e 100644
 +                          (bPublish && Camera.HasSubscribers(static_cast<int>(Type)));
 +    }
 +    FSwarmCapture::Get().Deliver(SwarmKey, CapturedCameraTransform.timestamp_,
-+                                 ImageMessages, bOthersWantImages);
++                                 SwarmPoseTimeNs, ImageMessages,
++                                 bOthersWantImages);
 +  }
 +
    // Publish the whole pack of image messages
@@ -123,27 +131,29 @@ index 517e9ac..ebcd20e 100644
 +  if (bPublish) Camera.PublishImages(std::move(ImageMessages));
  }
 diff --git a/unreal/Blocks/Plugins/ProjectAirSim/Source/ProjectAirSim/Private/Sensors/ImagePackingAsyncTask.h b/unreal/Blocks/Plugins/ProjectAirSim/Source/ProjectAirSim/Private/Sensors/ImagePackingAsyncTask.h
-index 2043e05..80ac8f3 100644
+index 2043e05..433ebdf 100644
 --- a/unreal/Blocks/Plugins/ProjectAirSim/Source/ProjectAirSim/Private/Sensors/ImagePackingAsyncTask.h
 +++ b/unreal/Blocks/Plugins/ProjectAirSim/Source/ProjectAirSim/Private/Sensors/ImagePackingAsyncTask.h
-@@ -26,11 +26,14 @@ class FImagePackingAsyncTask : public FNonAbandonableTask {
+@@ -26,11 +26,16 @@ class FImagePackingAsyncTask : public FNonAbandonableTask {
            InCaptureResults,
        microsoft::projectairsim::Transform InCapturedCameraTransform,
        microsoft::projectairsim::Camera InCamera,
 -      std::vector<microsoft::projectairsim::Annotation>&& InAnnotations)
 +      std::vector<microsoft::projectairsim::Annotation>&& InAnnotations,
-+      std::string InSwarmKey = std::string(), bool bInPublish = true)
++      std::string InSwarmKey = std::string(), bool bInPublish = true,
++      int64_t InSwarmPoseTimeNs = -1)
        : CaptureResults(std::move(InCaptureResults)),
          CapturedCameraTransform(InCapturedCameraTransform),
          Camera(InCamera),
 -        Annotations(InAnnotations) {}
 +        Annotations(InAnnotations),
 +        SwarmKey(std::move(InSwarmKey)),
-+        bPublish(bInPublish) {}
++        bPublish(bInPublish),
++        SwarmPoseTimeNs(InSwarmPoseTimeNs) {}
  
    void DoWork();  // the method that will execute when thread is started
  
-@@ -44,4 +47,9 @@ class FImagePackingAsyncTask : public FNonAbandonableTask {
+@@ -44,4 +49,12 @@ class FImagePackingAsyncTask : public FNonAbandonableTask {
    microsoft::projectairsim::Transform CapturedCameraTransform;
    microsoft::projectairsim::Camera Camera;
    std::vector<microsoft::projectairsim::Annotation> Annotations;
@@ -152,9 +162,12 @@ index 2043e05..80ac8f3 100644
 +  // Swarm hooks: false for a capture only batch requests want. It was never
 +  // put in the camera's publish queue, so it goes to the batches only.
 +  bool bPublish = true;
++  // Swarm hooks: the authority's time of the pose this capture shows (a
++  // placed puppet's; -1: none).
++  int64_t SwarmPoseTimeNs = -1;
  };
 diff --git a/unreal/Blocks/Plugins/ProjectAirSim/Source/ProjectAirSim/Private/Sensors/UnrealCamera.cpp b/unreal/Blocks/Plugins/ProjectAirSim/Source/ProjectAirSim/Private/Sensors/UnrealCamera.cpp
-index f476a7b..00e2f67 100644
+index f476a7b..6769fb2 100644
 --- a/unreal/Blocks/Plugins/ProjectAirSim/Source/ProjectAirSim/Private/Sensors/UnrealCamera.cpp
 +++ b/unreal/Blocks/Plugins/ProjectAirSim/Source/ProjectAirSim/Private/Sensors/UnrealCamera.cpp
 @@ -36,9 +36,58 @@
@@ -402,16 +415,17 @@ index f476a7b..00e2f67 100644
  
        // Save the current sim time and pose to go with this rendered image data
        projectairsim::Transform CapturedCameraTransform =
-@@ -792,18 +948,30 @@ void UUnrealCamera::TickComponent(
+@@ -792,18 +948,32 @@ void UUnrealCamera::TickComponent(
        // When this render command completes, UUnrealCamera::OnRendered() will be
        // triggered to process and publish the image data
        ENQUEUE_RENDER_COMMAND(SceneDrawCompletion)
 -      ([this, CapturedCameraTransform, Annotations = std::move(Annotations)](
--           FRHICommandListImmediate& RHICmdList) {
--        this->OnRendered(CapturedCameraTransform, Annotations);
 +      ([this, CapturedCameraTransform, Annotations = std::move(Annotations),
-+        bPublish](FRHICommandListImmediate& RHICmdList) {
-+        this->OnRendered(CapturedCameraTransform, Annotations, bPublish);
++        bPublish, PoseTimeNs = SwarmPoseTimeNs](
+            FRHICommandListImmediate& RHICmdList) {
+-        this->OnRendered(CapturedCameraTransform, Annotations);
++        this->OnRendered(CapturedCameraTransform, Annotations, bPublish,
++                         PoseTimeNs);
        });
      }
    }
@@ -436,27 +450,28 @@ index f476a7b..00e2f67 100644
    if (EEndPlayReason::Type::EndPlayInEditor == EndPlayReason ||
        EEndPlayReason::Type::Quit == EndPlayReason) {
      // This will block game thread and physics engine!!!
-@@ -906,7 +1074,7 @@ bool UUnrealCamera::IsReadyForFinishDestroy() {
+@@ -906,7 +1076,8 @@ bool UUnrealCamera::IsReadyForFinishDestroy() {
  
  void UUnrealCamera::OnRendered(
      projectairsim::Transform CapturedCameraTransform,
 -    std::vector<projectairsim::Annotation> Annotations) {
-+    std::vector<projectairsim::Annotation> Annotations, bool bPublish) {
++    std::vector<projectairsim::Annotation> Annotations, bool bPublish,
++    int64 PoseTimeNs) {
    std::vector<std::pair<ImageRequest, UnrealCameraRenderRequest::RenderResult>>
        CaptureResults;
  
-@@ -973,7 +1141,8 @@ void UUnrealCamera::OnRendered(
+@@ -973,7 +1144,8 @@ void UUnrealCamera::OnRendered(
    // message.
    (new FAutoDeleteAsyncTask<FImagePackingAsyncTask>(
            std::move(CaptureResults), CapturedCameraTransform, SimCamera,
 -          std::move(Annotations)))
 +          std::move(Annotations), SwarmSlot ? SwarmKey : std::string(),
-+          bPublish))
++          bPublish, PoseTimeNs))
            ->StartBackgroundTask();
  
    // Reset flag to allow next frame capture to start
 diff --git a/unreal/Blocks/Plugins/ProjectAirSim/Source/ProjectAirSim/Private/Sensors/UnrealCamera.h b/unreal/Blocks/Plugins/ProjectAirSim/Source/ProjectAirSim/Private/Sensors/UnrealCamera.h
-index 3585eef..ec4bcee 100644
+index 3585eef..57a2dd8 100644
 --- a/unreal/Blocks/Plugins/ProjectAirSim/Source/ProjectAirSim/Private/Sensors/UnrealCamera.h
 +++ b/unreal/Blocks/Plugins/ProjectAirSim/Source/ProjectAirSim/Private/Sensors/UnrealCamera.h
 @@ -6,6 +6,7 @@
@@ -475,7 +490,7 @@ index 3585eef..ec4bcee 100644
  
  struct ImageRequest {
    std::string CameraName;
-@@ -116,6 +118,10 @@ class UUnrealCamera : public UUnrealSensor {
+@@ -116,6 +118,15 @@ class UUnrealCamera : public UUnrealSensor {
  
    static int ImageTypeCount();
  
@@ -483,10 +498,15 @@ index 3585eef..ec4bcee 100644
 +  // Set before BeginPlay; a camera without one takes no batch requests.
 +  void SetSwarmKey(const std::string& RobotId, const std::string& CameraId);
 +
++  // Swarm hooks: the authority's time of the pose its robot was last placed
++  // at (SwarmSetPoses "time_ns"; -1: none). Batch images carry it as
++  // "pose_time_ns". Game thread.
++  void SetSwarmPoseTime(int64 PoseTimeNs) { SwarmPoseTimeNs = PoseTimeNs; }
++
   protected:
    void BeginPlay() override;
    void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
-@@ -153,9 +159,11 @@ class UUnrealCamera : public UUnrealSensor {
+@@ -153,9 +164,11 @@ class UUnrealCamera : public UUnrealSensor {
        USceneCaptureComponent2D* TargetCaptureComponent,
        const microsoft::projectairsim::CaptureSettings& CaptureSetting);
  
@@ -495,16 +515,17 @@ index 3585eef..ec4bcee 100644
        microsoft::projectairsim::Transform CapturedCameraTransform,
 -      std::vector<microsoft::projectairsim::Annotation> Annotations);
 +      std::vector<microsoft::projectairsim::Annotation> Annotations,
-+      bool bPublish = true);
++      bool bPublish = true, int64 PoseTimeNs = -1);
  
    // For bounding box calculations
    void CalculateProjectionMatrix();
-@@ -216,6 +224,21 @@ class UUnrealCamera : public UUnrealSensor {
+@@ -216,6 +229,22 @@ class UUnrealCamera : public UUnrealSensor {
  
    std::vector<FrustumInfo> FrustumData;
  
 +  // Swarm hooks.
 +  std::string SwarmKey;
++  int64 SwarmPoseTimeNs = -1;
 +  std::shared_ptr<FSwarmCameraSlot> SwarmSlot;
 +  // While nothing wants this camera's images it can go idle:
 +  // pas.Camera.ShrinkIdleTargets keeps its render targets at 1x1, and
@@ -523,10 +544,10 @@ index 3585eef..ec4bcee 100644
  #endif
 diff --git a/unreal/Blocks/Plugins/ProjectAirSim/Source/ProjectAirSim/Private/Swarm/SwarmCapture.cpp b/unreal/Blocks/Plugins/ProjectAirSim/Source/ProjectAirSim/Private/Swarm/SwarmCapture.cpp
 new file mode 100644
-index 0000000..dd2ac56
+index 0000000..371e6bb
 --- /dev/null
 +++ b/unreal/Blocks/Plugins/ProjectAirSim/Source/ProjectAirSim/Private/Swarm/SwarmCapture.cpp
-@@ -0,0 +1,486 @@
+@@ -0,0 +1,615 @@
 +// Copyright (C) 2026 K. T. Lai
 +//
 +// MIT License.
@@ -541,6 +562,9 @@ index 0000000..dd2ac56
 +#include <future>
 +
 +#include "Async/Async.h"
++#include "IImageWrapperModule.h"
++#include "ImageCore.h"
++#include "Modules/ModuleManager.h"
 +#include "Robot/UnrealRobot.h"
 +#include "UObject/WeakObjectPtrTemplates.h"
 +#include "UnrealLogger.h"
@@ -554,26 +578,84 @@ index 0000000..dd2ac56
 +namespace projectairsim = microsoft::projectairsim;
 +using json = nlohmann::json;
 +
++// How CaptureBatch sends one image type (its "encode").
++struct FSwarmEncode {
++  enum EFormat { kRaw, kPng, kJpeg };
++  EFormat Format = kRaw;
++  int Quality = 0;  // JPEG
++};
++
 +namespace {
 +// Bumped when the services change in a way a client must know about.
 +// 2: SwarmSnapshot and SwarmSetPoses (render split).
-+constexpr int kSwarmHooksVersion = 2;
++// 3: CaptureBatch "encode" (PNG/JPEG on the server) and "pose_time_ns".
++constexpr int kSwarmHooksVersion = 3;
 +// After a batch times out, how long it waits for captures it already claimed
 +// to finish packing (they always do; this only bounds a bug).
 +constexpr int kClaimedGraceMs = 30000;
 +
++// Loaded on the game thread when the services are registered; compression
++// runs on the image packing threads.
++std::atomic<IImageWrapperModule*> GImageWrapper{nullptr};
++
++// Compresses Msg's pixels as Encode asks: PNG for BGR and 16UC1 images, JPEG
++// for BGR ones. False (Out untouched) if it can't.
++bool Compress(projectairsim::ImageMessage& Msg, const FSwarmEncode& Encode,
++              std::vector<uint8_t>& Out, const char*& Name) {
++  IImageWrapperModule* Module = GImageWrapper.load();
++  if (Module == nullptr || Encode.Format == FSwarmEncode::kRaw) return false;
++  const std::vector<uint8_t>& Px = Msg.GetPixelVector();
++  const int64_t W = Msg.GetWidth();
++  const int64_t H = Msg.GetHeight();
++  if (W <= 0 || H <= 0) return false;
++  const std::string& Encoding = Msg.GetEncoding();
++  const bool bPng = Encode.Format == FSwarmEncode::kPng;
++  TArray64<uint8> File;
++  bool bOk = false;
++  if (Encoding == "BGR" && Px.size() == static_cast<size_t>(W * H * 3)) {
++    TArray<FColor> Bgra;  // FColor is B, G, R, A in memory
++    Bgra.SetNumUninitialized(static_cast<int32>(W * H));
++    const uint8_t* Src = Px.data();
++    for (FColor& C : Bgra) {
++      C.B = Src[0];
++      C.G = Src[1];
++      C.R = Src[2];
++      C.A = 255;
++      Src += 3;
++    }
++    const FImageView View(Bgra.GetData(), static_cast<int32>(W),
++                          static_cast<int32>(H));
++    bOk = Module->CompressImage(File, bPng ? EImageFormat::PNG : EImageFormat::JPEG,
++                                View, bPng ? 0 : Encode.Quality);
++  } else if (bPng && Encoding == "16UC1" &&
++             Px.size() == static_cast<size_t>(W * H * 2)) {
++    const FImageView View(const_cast<uint8_t*>(Px.data()), static_cast<int32>(W),
++                          static_cast<int32>(H), ERawImageFormat::G16);
++    bOk = Module->CompressImage(File, EImageFormat::PNG, View, 0);
++  }
++  if (!bOk || File.Num() == 0) return false;
++  Out.assign(File.GetData(), File.GetData() + File.Num());
++  Name = bPng ? "png" : "jpeg";
++  return true;
++}
++
 +// bTake: move the pixels out of Msg instead of copying them (nothing else
-+// wants this capture; Msg is published without pixels).
-+json ImageToJson(projectairsim::ImageMessage& Msg, bool bTake) {
++// wants this capture; Msg is published without pixels). Encode (optional):
++// compress them first.
++json ImageToJson(projectairsim::ImageMessage& Msg, bool bTake,
++                 const FSwarmEncode* Encode, int64_t PoseTimeNs) {
 +  const std::vector<float> P = Msg.GetPositionData();  // x y z, w x y z
 +  std::vector<uint8_t>& Px = Msg.GetPixelVector();
 +  std::vector<std::uint8_t> Data;
-+  if (bTake) {
++  const char* Compression = nullptr;
++  if (Encode != nullptr && Compress(Msg, *Encode, Data, Compression)) {
++    if (bTake) std::vector<uint8_t>().swap(Px);
++  } else if (bTake) {
 +    Data.swap(Px);
 +  } else {
 +    Data.assign(Px.begin(), Px.end());
 +  }
-+  return json{{"time_stamp", Msg.GetTimestamp()},
++  json Out{{"time_stamp", Msg.GetTimestamp()},
 +              {"height", Msg.GetHeight()},
 +              {"width", Msg.GetWidth()},
 +              {"encoding", Msg.GetEncoding()},
@@ -588,6 +670,34 @@ index 0000000..dd2ac56
 +              {"rot_y", P.at(5)},
 +              {"rot_z", P.at(6)},
 +              {"annotations", Msg.GetAnnotations()}};
++  if (Compression != nullptr) Out["compression"] = Compression;
++  if (PoseTimeNs >= 0) Out["pose_time_ns"] = PoseTimeNs;
++  return Out;
++}
++
++// "png", "jpeg", "jpeg:<quality>" or "raw" (CaptureBatch "encode").
++bool ParseEncode(const json& V, FSwarmEncode& Out) {
++  if (!V.is_string()) return false;
++  const std::string S = V.get<std::string>();
++  if (S == "raw") {
++    Out = FSwarmEncode{FSwarmEncode::kRaw, 0};
++  } else if (S == "png") {
++    Out = FSwarmEncode{FSwarmEncode::kPng, 0};
++  } else if (S == "jpeg") {
++    Out = FSwarmEncode{FSwarmEncode::kJpeg, 90};
++  } else if (S.rfind("jpeg:", 0) == 0) {
++    int Quality = 0;
++    try {
++      Quality = std::stoi(S.substr(5));
++    } catch (const std::exception&) {
++      return false;
++    }
++    if (Quality < 1 || Quality > 100) return false;
++    Out = FSwarmEncode{FSwarmEncode::kJpeg, Quality};
++  } else {
++    return false;
++  }
++  return true;
 +}
 +
 +// Robots SwarmSetPoses can place, by id. Game thread only.
@@ -629,6 +739,7 @@ index 0000000..dd2ac56
 +  size_t Index = 0;
 +  std::vector<int> Types;
 +  int64_t NotBefore = 0;
++  std::map<int, FSwarmEncode> Encode;  // by image type; others raw
 +};
 +
 +// ---------------------------------------------------------------------------
@@ -654,6 +765,8 @@ index 0000000..dd2ac56
 +}
 +
 +void FSwarmCapture::RegisterServices(projectairsim::Scene& Scene) {
++  GImageWrapper.store(
++      FModuleManager::LoadModulePtr<IImageWrapperModule>(FName("ImageWrapper")));
 +  auto InfoMethod = projectairsim::ServiceMethod("SwarmInfo", {""});
 +  std::function<json()> InfoFn = []() { return FSwarmCapture::Get().Info(); };
 +  Scene.RegisterServiceMethod(InfoMethod, InfoMethod.CreateMethodHandler(InfoFn));
@@ -730,8 +843,12 @@ index 0000000..dd2ac56
 +    throw projectairsim::Error("SwarmSetPoses: 'robots' must be a list");
 +  }
 +  // Parsed here, so a bad request fails without touching the game thread.
-+  auto Items = std::make_shared<
-+      std::vector<std::pair<std::string, projectairsim::Kinematics>>>();
++  struct FPlacement {
++    std::string Id;
++    projectairsim::Kinematics K;
++    int64_t PoseTimeNs = -1;
++  };
++  auto Items = std::make_shared<std::vector<FPlacement>>();
 +  for (const json& R : Robots) {
 +    if (!R.is_object() || !R.contains("id") || !R["id"].is_string() ||
 +        !R.contains("pose") || !R["pose"].is_array() || R["pose"].size() != 7) {
@@ -749,7 +866,11 @@ index 0000000..dd2ac56
 +      K.twist.linear = projectairsim::Vector3(Num(T[0]), Num(T[1]), Num(T[2]));
 +      K.twist.angular = projectairsim::Vector3(Num(T[3]), Num(T[4]), Num(T[5]));
 +    }
-+    Items->emplace_back(R["id"].get<std::string>(), K);
++    int64_t PoseTimeNs = -1;
++    if (R.contains("time_ns") && R["time_ns"].is_number_integer()) {
++      PoseTimeNs = R["time_ns"].get<int64_t>();
++    }
++    Items->push_back(FPlacement{R["id"].get<std::string>(), K, PoseTimeNs});
 +  }
 +
 +  auto Done = std::make_shared<std::promise<json>>();
@@ -760,16 +881,16 @@ index 0000000..dd2ac56
 +      json NotPuppets = json::array();
 +      int Placed = 0;
 +      auto& Placeable = PlaceableRobots();
-+      for (const auto& [Id, K] : *Items) {
-+        auto It = Placeable.find(Id);
++      for (const FPlacement& Item : *Items) {
++        auto It = Placeable.find(Item.Id);
 +        AUnrealRobot* Robot =
 +            It == Placeable.end() ? nullptr : It->second.Get();
 +        if (Robot == nullptr) {
-+          Missing.push_back(Id);
-+        } else if (Robot->SwarmPlace(K)) {
++          Missing.push_back(Item.Id);
++        } else if (Robot->SwarmPlace(Item.K, Item.PoseTimeNs)) {
 +          ++Placed;
 +        } else {
-+          NotPuppets.push_back(Id);
++          NotPuppets.push_back(Item.Id);
 +        }
 +      }
 +      Done->set_value(
@@ -794,7 +915,8 @@ index 0000000..dd2ac56
 +  std::lock_guard<std::mutex> Lock(Mutex);
 +  return json{{"version", kSwarmHooksVersion},
 +              {"features", json::array({"capture_batch", "binary_images",
-+                                        "snapshot", "set_poses"})},
++                                        "snapshot", "set_poses", "encode",
++                                        "pose_time"})},
 +              {"cameras", Slots.size()}};
 +}
 +
@@ -848,7 +970,7 @@ index 0000000..dd2ac56
 +}
 +
 +void FSwarmCapture::Deliver(
-+    const std::string& Key, int64_t Stamp,
++    const std::string& Key, int64_t Stamp, int64_t PoseTimeNs,
 +    std::map<projectairsim::ImageType, projectairsim::ImageMessage>& Images,
 +    bool bOthersWantImages) {
 +  std::vector<std::shared_ptr<FSwarmWaiter>> Claimed;
@@ -893,8 +1015,10 @@ index 0000000..dd2ac56
 +    std::string Error;
 +    try {
 +      for (int T : W->Types) {
++        const auto Enc = W->Encode.find(T);
 +        Obj[std::to_string(T)] = ImageToJson(
-+            Images.at(static_cast<projectairsim::ImageType>(T)), bTake);
++            Images.at(static_cast<projectairsim::ImageType>(T)), bTake,
++            Enc == W->Encode.end() ? nullptr : &Enc->second, PoseTimeNs);
 +      }
 +    } catch (const std::exception& E) {
 +      Error = std::string("packing failed: ") + E.what();
@@ -964,11 +1088,37 @@ index 0000000..dd2ac56
 +                           std::to_string(*Missing);
 +        continue;
 +      }
++      std::map<int, FSwarmEncode> Encode;
++      std::string BadEncode;
++      const auto EncodeJson = R.find("encode");
++      if (EncodeJson != R.end() && EncodeJson->is_object()) {
++        for (const auto& [TypeKey, Value] : EncodeJson->items()) {
++          FSwarmEncode E;
++          int T = -1;
++          try {
++            T = std::stoi(TypeKey);
++          } catch (const std::exception&) {
++          }
++          if (T < 0 || !ParseEncode(Value, E) ||
++              (E.Format == FSwarmEncode::kJpeg && T != 0 && T != 3 &&
++               T != 4 && T != 5 && T != 6)) {
++            BadEncode = TypeKey + ": " + Value.dump();
++            break;
++          }
++          Encode[T] = E;
++        }
++      }
++      if (!BadEncode.empty()) {
++        Batch->Errors[I] = "camera " + Key + ": bad encode " + BadEncode +
++                           " (\"png\", \"jpeg:<1-100>\" for colour types, \"raw\")";
++        continue;
++      }
 +      auto W = std::make_shared<FSwarmWaiter>();
 +      W->Batch = Batch;
 +      W->Index = I;
 +      W->Types = Types;
 +      W->NotBefore = TRequest;
++      W->Encode = std::move(Encode);
 +      Slot.Waiters.push_back(W);
 +      for (int T : Types) Slot.Forced[T].fetch_add(1);
 +      Slot.ForcedTotal.fetch_add(static_cast<int>(Types.size()));
@@ -1015,10 +1165,10 @@ index 0000000..dd2ac56
 +}
 diff --git a/unreal/Blocks/Plugins/ProjectAirSim/Source/ProjectAirSim/Private/Swarm/SwarmCapture.h b/unreal/Blocks/Plugins/ProjectAirSim/Source/ProjectAirSim/Private/Swarm/SwarmCapture.h
 new file mode 100644
-index 0000000..af77b8b
+index 0000000..3cef01f
 --- /dev/null
 +++ b/unreal/Blocks/Plugins/ProjectAirSim/Source/ProjectAirSim/Private/Swarm/SwarmCapture.h
-@@ -0,0 +1,145 @@
+@@ -0,0 +1,161 @@
 +// Copyright (C) 2026 K. T. Lai
 +//
 +// MIT License.
@@ -1034,12 +1184,21 @@ index 0000000..af77b8b
 +//
 +// Services (on the scene, like Get3DBoundingBox):
 +//   <scene>/SwarmInfo     -> {"version", "features"}
-+//   <scene>/CaptureBatch  requests: [{"robot", "camera", "image_types"}, ...],
++//   <scene>/CaptureBatch  requests: [{"robot", "camera", "image_types",
++//                                     "encode" (optional)}, ...],
 +//                         timeout_ms
 +//     -> {"t_request": sim ns,
 +//         "images": [per request: {"<type>": image, ...} or null],
 +//         "errors": [per request: null or why it has no images]}
 +//   Each image has the fields of GetImages' images; "data" is binary.
++//   "encode" compresses image types on the server, before they cross the
++//   network: {"<type>": "png" | "jpeg:<quality 1-100>" | "raw"}. PNG suits
++//   colour (BGR) and depth (16UC1) images and is lossless: decoded, its pixels
++//   are the raw ones. JPEG is for colour images only. A compressed image has
++//   "compression": "png" | "jpeg" and its file in "data"; the other fields
++//   still describe the raw image. An image that fails to compress is sent raw.
++//   An image of a robot placed by SwarmSetPoses with a "time_ns" also has
++//   "pose_time_ns": that time, the authority's time of the pose it shows.
 +//   A request is served by the camera's first capture stamped at or after
 +//   t_request that holds all of its image types. The camera takes it at its
 +//   first tick whose pose is at or after t_request, without waiting for its
@@ -1060,13 +1219,18 @@ index 0000000..af77b8b
 +//                                          "twist": [vx, vy, vz, wx, wy, wz]}, ...]}
 +//     Every robot's kinematics (NED, metres, radians/s), in scene order. Asked
 +//     of the authority while it is paused, so all of them are at one sim time.
-+//   <scene>/SwarmSetPoses  robots: [{"id", "pose", "twist" (optional)}, ...],
++//   <scene>/SwarmSetPoses  robots: [{"id", "pose", "twist" (optional),
++//                                    "time_ns" (optional)}, ...],
 +//                          timeout_ms
 +//     -> {"time_ns", "placed": n, "missing": [ids], "not_puppets": [ids]}
 +//     A worker moves its puppets there on the game thread before it replies,
 +//     so every capture that starts after the reply shows them there. Robots
-+//     with physics are left alone (not_puppets). Don't combine with
-+//     pas.Robot.PoseInterp, which would draw puppets between poses.
++//     with physics are left alone (not_puppets). "time_ns" is the pose's time
++//     on the authority's clock (the snapshot's): the images of a camera on that
++//     robot carry it as "pose_time_ns" until the robot is placed again. A
++//     relay that keeps placing the puppets (real-time render split) thereby
++//     stamps every photo with the time of the poses it shows. Don't combine
++//     with pas.Robot.PoseInterp, which would draw puppets between poses.
 +
 +#pragma once
 +
@@ -1127,7 +1291,7 @@ index 0000000..af77b8b
 +  static FSwarmCapture& Get();
 +
 +  // Registers the scene's SwarmInfo, CaptureBatch, SwarmSnapshot and
-+  // SwarmSetPoses services.
++  // SwarmSetPoses services (game thread).
 +  static void RegisterServices(microsoft::projectairsim::Scene& Scene);
 +
 +  // Robots SwarmSetPoses can place (game thread: BeginPlay / EndPlay).
@@ -1143,7 +1307,9 @@ index 0000000..af77b8b
 +  // published. Serves the requests waiting for them. Unless
 +  // bOthersWantImages (a topic subscriber or a GetImages request), the
 +  // pixels move into the reply and the images are published empty.
-+  void Deliver(const std::string& Key, int64_t Stamp,
++  // PoseTimeNs: the authority's time of the pose the capture shows (-1: not
++  // a placed puppet).
++  void Deliver(const std::string& Key, int64_t Stamp, int64_t PoseTimeNs,
 +               std::map<microsoft::projectairsim::ImageType,
 +                        microsoft::projectairsim::ImageMessage>& Images,
 +               bool bOthersWantImages);
