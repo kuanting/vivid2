@@ -40,7 +40,7 @@ doesn't own.
 | S0 | Measure one simulator: drones without photos, and photo batches (`tools/bench_swarm.py`). |
 | S1 | Faster photos on one simulator: a batch capture service, idle cameras that hold no memory, batch captures while paused (done 2026-11-22; async readback still open). |
 | S2 | Authority and one render worker on one PC (done 2026-11-22: lockstep, team runs). |
-| S3 | Render workers on LAN PCs, and the real-time mode. |
+| S3 | Render workers on LAN PCs, compressed photos, and real-time timing (done 2026-11-23 on one PC; LAN setup written, not yet run on several PCs). |
 | S4 | Swarm scenarios, metrics, and a cheaper "oracle" sensor tier for drones that don't need pixels. |
 
 ## Measuring one simulator (S0)
@@ -237,7 +237,8 @@ PC, so this shows the split works; it doesn't add GPU power yet (S3).
 
    Team runs only. A single-drone scenario flies as a team of one with `--team central`.
 
-Every node needs a build with `patches/projectairsim-swarm-hooks.patch` (`SwarmInfo` version 2).
+Every node needs a build with `patches/projectairsim-swarm-hooks.patch` (`SwarmInfo` version 2;
+version 3 for real-time timing and compressed photos, S3).
 
 ### How it works (`vivid2/sim/cluster.py`)
 
@@ -323,3 +324,190 @@ was flown once on one simulator and once split. Both runs used the three console
 
 The control score differs by 0.2: the drones' flights aren't bit-identical between runs, on one
 simulator either.
+
+## Render workers on the LAN, and real time (S3)
+
+S3 adds what a split needs once its workers are other PCs:
+
+- **Compressed photos.** Workers can compress photos before they cross the network (`photo_encoding`
+  in the cluster file).
+- **Real-time timing** (`vivid2 run --timing realtime`). Nothing is paused: the drones fly on while
+  their photos are rendered and sent, as on a real drone.
+- **A split benchmark**, `tools/bench_swarm.py split`, to measure a cluster before running on it.
+
+Both need swarm hooks version 3: rebuild every node from the current patch.
+
+### Setting up worker PCs
+
+1. **Build once, on the PC with Unreal.** Apply the current patches and package the map group the
+   runs use:
+
+   ```
+   vivid2 unreal setup --engine 5.8 --airsim-root <ProjectAirSim> --apply-patch
+   powershell -ExecutionPolicy Bypass -File tools\package_env.ps1 -Group forest -Zip
+   ```
+
+   Copy the zip from `dist\` to each worker PC and unzip it there. Every node must run the same build:
+   `vivid2 cluster check` warns when they differ.
+2. **Open the worker's ports** on each worker PC, from an administrator PowerShell, for private
+   networks only:
+
+   ```
+   New-NetFirewallRule -DisplayName "VIVID2 render worker" -Direction Inbound -Protocol TCP -LocalPort 8989,8990 -Action Allow -Profile Private
+   ```
+
+   (Windows also offers this the first time the build listens; allow it on private networks.)
+
+   The simulator's ports take requests from anyone who can reach them, with no password. Keep the
+   workers on a network you trust, never on a public one.
+3. **Start each worker** on the run's map. A PC that runs one worker can use the default ports:
+
+   ```
+   VIVID2Env.exe /Game/VIVID2/Maps/ForestSAR -RenderOffScreen -ExecCmds="pas.Camera.ShrinkIdleTargets 1, pas.Camera.ReleaseIdleViewStates 1, pas.Swarm.MaxCapturesPerFrame 4"
+   ```
+
+   `-RenderOffScreen` runs it without a window; its cameras still render. A second worker on the
+   same PC (a second GPU, or spare capacity) needs its own ports: `-topicsport=8999 -servicesport=9000`.
+4. **Start the authority** on the PC that runs `vivid2`. It renders no photos, so a small window and
+   texture pool are enough:
+
+   ```
+   VIVID2Env.exe /Game/VIVID2/Maps/ForestSAR -windowed -ResX=640 -ResY=360 -ExecCmds="r.Streaming.PoolSize 400"
+   ```
+5. **Describe the cluster:** copy `sim_config/cluster_lan.jsonc` and put in the workers' addresses.
+   Give a faster GPU a larger `weight`.
+6. **Check it, then measure it:**
+
+   ```
+   vivid2 cluster check sim_config/my_cluster.jsonc
+   python tools/bench_swarm.py split --cluster sim_config/my_cluster.jsonc --drones 24 --counts 4 8 16 24 --out runs/_bench_swarm/split
+   ```
+
+   The benchmark loads 24 puppets at survey height and times photo batches for each encoding, in
+   lockstep and in real time. It writes `bench.md` with photos per second, MB per photo on the network,
+   decode time, and in real time each photo's latency.
+7. **Run:** `vivid2 run ... --team central --render-cluster sim_config/my_cluster.jsonc`, adding
+   `--timing realtime` for real time.
+
+### Compressed photos
+
+A worker compresses each image on its own CPU before sending it, as the cluster file's
+`photo_encoding` asks:
+
+| `photo_encoding` | Colour | Depth, segmentation | MB per 1920×1440 payload photo | Photos the same? |
+|---|---|---|---|---|
+| `raw` (default) | raw | raw | 22.1 | yes |
+| `lossless` | raw | PNG | 8.6–9.4 | yes, pixel for pixel |
+| `jpeg` | JPEG (`jpeg_quality`, default 90) | PNG | 1.2–2.3 | colour differs by about 3 grey levels on average |
+
+Measured on ForestSAR at survey height: one capture was sent both raw and compressed in the same
+`CaptureBatch`, then decoded and compared. The sizes vary with the view; denser forest compresses
+less.
+
+- **Depth and segmentation compress very well.** Depth PNG is 13–28 times smaller (0.2–0.4 MB) and
+  segmentation about 150 times smaller (0.05 MB). Both decode to exactly the raw pixels.
+- **Colour doesn't compress losslessly.** A rendered forest shrinks only 1.4 times as PNG, and it costs
+  65 ms to decode, so `lossless` sends colour raw.
+  - JPEG 90 makes colour 8 times smaller (0.95–1.1 MB) and decodes in 12–17 ms.
+  - The cost is a mean difference of 2.9–3.9 grey levels from the raw image, up to about 80 at sharp
+    edges.
+- **Over 1 Gb/s Ethernet** (about 110 MB/s), the network caps a cluster at about:
+  - 5 photos per second raw;
+  - 13 per second lossless;
+  - 80 per second with JPEG.
+
+  One laptop GPU renders about 9 full payload photos per second (S1), so `jpeg` keeps the network
+  from being the limit. `lossless` is fine for a few workers.
+- **`jpeg` changes the photos, so it is part of a run's config hash.** `raw` and `lossless` give the
+  same photos and the same hash.
+
+### Real-time timing
+
+In lockstep, every photo batch pauses the mission clock, so mission time doesn't depend on how fast
+the machines are. In real time, nothing pauses:
+
+- **Taking a photo.** A drone that asks for one gets each camera's next capture while the whole team
+  flies on.
+  - Every photo is stamped with the time of the pose it shows.
+  - Its frame record says how much mission time later its agent got it (`latency_s`).
+- **VIVID 2's own work costs mission time too.** Ground truth, the JPEG for vision models, and
+  logging all happen while the clock runs.
+- **Results depend on the machines.** A run's `meta.json` records its `timing`, and
+  `frame_timing` holds:
+  - `rtf`, mission seconds per wall second;
+  - latency percentiles;
+  - the relay's rate.
+- **Real-time timing is part of the config hash.**
+
+On one simulator, a batch is a `CaptureBatch` sent while the clock runs. With a render split, the
+workers need the drones' poses all along, not only at batch time:
+
+- **The pose relay.** A thread (`PoseRelay`, `relay_hz`, default 30) takes the authority's snapshot
+  and places every worker's puppets there, with the snapshot's time, over its own connections.
+  Workers keep each puppet's pose time.
+- **Stamping.** A photo carries the pose time of the placement it shows (`pose_time_ns`), and VIVID 2
+  stamps it with that.
+  - So a photo shows exactly the poses of one authority time: the drone's own, and those of any
+    teammate in view.
+  - The photo can be up to one relay period (33 ms) older than the request.
+- **Failures.** A relay that can't place the puppets for 3 s stops. The run's next photo batch then
+  fails with `render_node_lost`.
+
+The relay is plain Python and takes two requests per worker per cycle. Copying 100 drones' poses at
+30 Hz is about 0.5 MB/s per worker (16 KB a cycle).
+
+### Results (2026-11-23)
+
+Same laptop as before: the authority and one worker on the RTX 5090 Laptop GPU, ForestSAR, swarm hooks
+3. The tables are in `runs/_swarm_s3/`.
+
+**A photo in real time shows exactly its stamped pose.** The four drones flew north at 8 m/s while
+batches of four payload photos were taken with nothing paused:
+- Every photo's camera position equalled the relayed pose of its stamp (0.000 m).
+- Every image type of a photo had the same stamp.
+- The relay ran at 29.0–29.5 of 30 Hz, each cycle taking 18–24 ms (p50), and the authority kept a
+  real-time factor of 0.99.
+
+**Team runs**: `forest_team_01` with 4 drones, `coverage_gt --team central`, seed 0. The splits
+use `lossless` photos.
+
+| | Lockstep split | Real-time split | Real time, one simulator |
+|---|---|---|---|
+| Overall score | 86.11 (S2: 86.11) | 78.95 | 78.97 |
+| Photo batches, photos | 203, 712 (S2: the same) | 195, 394 | 205, 489 |
+| Hikers found | 3 of 4 | 2 of 4 | 2 of 4 |
+| Mission time (the agent's plan ends) | 366 s | 366 s | 366 s |
+| Real-time factor | 0.64 (paused for photos) | 0.99 | 0.99 |
+| Photo latency, pose to agent (p50 / p90 / max) | 0 (paused) | 1.09 / 1.27 / 1.47 s | 0.97 / 1.17 / 1.46 s |
+| Relay | | 30.0 Hz, no failures | |
+| MB per photo on the network | 9.3 (S2, raw: 22.1) | 9.3 | |
+
+- **The lockstep split is unchanged by S3.**
+  - With `lossless` photos it scored the same as S2, with the same batches and photos.
+  - Its wall time was 9 min 28 s, against 9 min 26 s in S2.
+  - Its config hash differs from S2's only because `SIM_VERSION` changed in between.
+
+- **Real time on one laptop costs a second per photo.** Both simulators share the GPU, so the latency
+  breaks down as:
+  - 0.38 s to render and deliver one photo, plus 0.15 s for each more photo in the batch;
+  - 0.44 s for VIVID 2's own work on the photo (ground truth, JPEG), which lockstep hides by pausing.
+- **The coverage agent then took 45% fewer photos.** That left gaps in its lawnmower, so it found two
+  hikers instead of three.
+- **On one simulator, a lone photo takes 0.21 s to render and deliver** (0.58 s to its agent). The split
+  adds about 0.17 s here, because both simulators share the GPU.
+- **Faster workers shorten the render part.** VIVID 2's own part could be cut by handing the agent its
+  photo before the logging is done.
+
+**An off-screen worker** (`-RenderOffScreen`, no window) renders the same.
+`tools/bench_swarm.py split` was run with 8 puppets on one off-screen worker, sharing the laptop's GPU
+with the authority. Every batch succeeded:
+
+| | 1 photo | 4 photos | 8 photos |
+|---|---|---|---|
+| Lockstep, photos/s (raw / lossless / jpeg) | 2.9 / 2.1 / 2.5 | 3.5 / 3.4 / 4.6 | 4.1 / 5.0 / 5.3 |
+| Real time, photos/s (raw / lossless / jpeg) | 4.1 / 3.0 / 2.9 | 5.1 / 5.3 / 5.9 | 5.0 / 5.8 / 6.5 |
+| Real time, latency (raw / lossless / jpeg) | 0.24 / 0.32 / 0.34 s | 0.77 / 0.78 / 0.67 s | 1.57 / 1.35 / 1.20 s |
+
+On one machine the network costs nothing, so compression only adds its encoding and decoding time,
+which batches of more photos spread over more threads. Its gain is for workers on other PCs. The
+tables are in `runs/_bench_swarm/2026-11-23/split_local_offscreen/`.

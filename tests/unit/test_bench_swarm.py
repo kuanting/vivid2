@@ -210,3 +210,15 @@ def test_memory_check_skips_loads_that_would_eat_the_reserve():
     assert bs.memory_check([], 4, None, 50000, 8192) is None  # nothing to predict from
     assert bs.memory_check(pts, 64, None, None, 8192) is None  # not on Windows / not local
     assert bs.commit_free_mib() is None or bs.commit_free_mib() > 0
+
+
+def test_the_split_sweep_parses_and_reports(tmp_path):
+    args = bs.build_parser().parse_args(["split", "--cluster", "sim_config/cluster_local2.jsonc", "--out", str(tmp_path)])
+    assert args.func is bs.sweep_split and args.encodings == ["raw", "lossless", "jpeg"]
+    assert args.timings == ["lockstep", "realtime"]
+    row = {"encoding": "jpeg", "timing": "realtime", "k": 4, "batches": 2, "batches_ok": 2, "wall_s_mean": 0.5,
+           "wall_s_p95": 0.6, "photos_per_s": 8.0, "mb_per_photo": 1.3, "decode_ms_per_photo": 30.0,
+           "latency_s_p50": 0.55, "latency_s_max": 0.7, "relay_hz": 29.5}
+    md = bs.markdown({"split": [{"res": "1920x1440", "types": [0, 1, 3], "drones": 8, "workers": ["w1", "w2"],
+                                 "load_s": 20.0, "rows": [row]}, {"skipped": "only 100 MiB of commit free"}]})
+    assert "| jpeg | realtime | 4 | 2/2 |" in md and "0.55 / 0.7" in md and "skipped, only 100 MiB" in md

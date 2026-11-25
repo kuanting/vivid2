@@ -16,9 +16,18 @@ the scenario's map (packaged build or editor):
              batch, failures, bytes per photo, decode time, and when each photo arrives after the
              capture step. Sweeps resolution and image types.
 
+  split      The same puppets on a render split (phase S3): an authority holding N lean drones at
+             survey height and the render workers of a cluster file, which share out the cameras.
+             Photo batches of k payload photos for each photo encoding (raw, lossless, jpeg), in
+             lockstep (pause, snapshot, place, capture step) and in real time (pose relay running,
+             nothing paused): wall time, photos/s, MB per photo on the network, decode time, and in
+             real time each photo's latency from its pose and the relay's rate.
+
     python tools/bench_swarm.py authority --sizes 1 4 16 32 64 100 128 --out runs/_bench_swarm/authority
     python tools/bench_swarm.py photos --drones 24 --counts 1 2 4 8 12 16 20 24 \
         --res 1920x1440 960x720 640x480 --types 0,1,3 0 --out runs/_bench_swarm/photos
+    python tools/bench_swarm.py split --cluster sim_config/cluster_lan.jsonc --drones 48 \
+        --counts 4 8 16 32 48 --out runs/_bench_swarm/split
 
 Writes bench.json (every measurement, appended to after each step) and bench.md (tables) to --out.
 """
@@ -476,6 +485,21 @@ def markdown(bench: Dict[str, Any]) -> str:
         if cfg.get("fit"):
             lines.append(f"\nFit: batch wall = {cfg['fit']['fixed_s']} s + {cfg['fit']['per_photo_s']} s x k")
         lines.append("")
+    for cfg in bench.get("split", []):
+        if cfg.get("skipped"):
+            lines += [f"## Render split: skipped, {cfg['skipped']}", ""]
+            continue
+        lines += [f"## Render split: {cfg['res']} types {cfg['types']}, {cfg['drones']} puppets on "
+                  f"{len(cfg['workers'])} worker(s) {', '.join(cfg['workers'])} (load {cfg.get('load_s')} s)", "",
+                  "| encoding | timing | k | ok | wall s mean | p95 | photos/s | MB/photo on the network | decode ms "
+                  "| latency s p50 / max | relay Hz |",
+                  "|---|---|---|---|---|---|---|---|---|---|---|"]
+        for r in cfg["rows"]:
+            lat = (f"{r['latency_s_p50']} / {r['latency_s_max']}" if r.get("latency_s_p50") is not None else "")
+            lines.append(f"| {r['encoding']} | {r['timing']} | {r['k']} | {r['batches_ok']}/{r['batches']} | "
+                         f"{r['wall_s_mean']} | {r['wall_s_p95']} | {r['photos_per_s']} | {r['mb_per_photo']} | "
+                         f"{r['decode_ms_per_photo']} | {lat} | {r.get('relay_hz') or ''} |")
+        lines.append("")
     return "\n".join(lines)
 
 
@@ -499,7 +523,7 @@ class Bench:
         self.out = out
         out.mkdir(parents=True, exist_ok=True)
         self.data: Dict[str, Any] = {"args": {k: v for k, v in vars(args).items() if k != "func"},
-                                     "host": host_record(), "authority": [], "photos": []}
+                                     "host": host_record(), "authority": [], "photos": [], "split": []}
         self.memory_points: List[Tuple[int, int]] = []  # (drones, sim private MiB) of the last sensor set
 
     def save(self) -> None:
@@ -656,6 +680,118 @@ async def sweep_photos(args, bench: Bench) -> None:
         client.disconnect()
 
 
+async def sweep_split(args, bench: Bench) -> None:
+    """Photo batches through a render split (``vivid2.sim.cluster``), per encoding and timing."""
+    from vivid2.runner import allow_long_async_requests, apply_environment, load_world, serialize_requests
+    from vivid2.sim import cluster as cl
+
+    run, sim_cfg, terrain = _load(args)
+    spec = cl.ClusterSpec.load(args.cluster)
+    altitude = args.altitude if args.altitude is not None else float(run.spec["search_area"]["altitude_m"])
+    res, types = parse_res(args.res), parse_types(args.types)
+    counts = sorted(k for k in args.counts if k <= args.drones)
+    # every drone a puppet at survey height (it holds still: the authority's physics doesn't matter here)
+    scene, _ = swarm_scene(run, sim_cfg, terrain, args.drones, sensors="worker", physics="none",
+                           altitude_m=altitude, spacing_m=args.spacing, res=res, types=types)
+    ids = [f"Drone{i + 1}" for i in range(args.drones)]
+
+    def prep(c):
+        serialize_requests(c)
+        allow_long_async_requests(c)
+
+    node = spec.authority
+    from projectairsim import ProjectAirSimClient
+
+    client = ProjectAirSimClient(address=node.address, port_topics=node.topics_port, port_services=node.services_port)
+    client.connect()
+    prep(client)
+    split = cl.RenderSplit.connect(spec, prepare=prep, timing="realtime" if "realtime" in args.timings else "lockstep")
+    cfg: Dict[str, Any] = {"res": args.res, "types": types, "drones": args.drones, "altitude_m": altitude,
+                           "cluster": spec.record(), "workers": [w.name for w in spec.workers], "rows": []}
+    bench.data["split"].append(cfg)
+    free = commit_free_mib()  # this machine's: a worker here shares it (remote workers are not watched)
+    if free is not None and free < args.reserve_mib:
+        cfg["skipped"] = f"only {free} MiB of commit free (--reserve-mib {args.reserve_mib})"
+        print(cfg["skipped"], flush=True)
+        split.disconnect()
+        client.disconnect()
+        return
+    try:
+        w0 = time.perf_counter()
+        world = load_world(client, cl.authority_scene(scene), sim_cfg)
+        split.load(scene, sim_cfg, {i: 1.0 for i in ids}, load_world)
+        cfg["load_s"] = round(time.perf_counter() - w0, 1)
+        cfg["shards"] = {w: sum(1 for n in split.shards.values() if n == w) for w in cfg["workers"]}
+        for w in [world] + list(split.worlds.values()):
+            apply_environment(w, run.spec.get("environment", {}))
+        await asyncio.sleep(args.settle)
+        step_ns = int(round(args.step * 1e9))
+        reqs = [(f"{world.parent_topic}/robots/{i}/sensors/{CAMERA}", types) for i in ids]
+
+        async def lockstep(k):
+            await asyncio.to_thread(world.pause)
+            try:
+                return await split.fetch(world, reqs[:k], step_ns, 0.0, args.reply_timeout)
+            finally:
+                await asyncio.to_thread(world.resume)
+
+        async def realtime(k):
+            t_req = world.get_sim_time()
+            t, images = await split.fetch_realtime(world, reqs[:k], step_ns, 0.0, args.reply_timeout)
+            return t, images, t_req
+
+        for timing in args.timings:
+            if timing == "realtime":
+                split.start_relay(world.parent_topic)
+            try:
+                for enc in args.encodings:
+                    split.spec.photo_encoding = enc
+                    fetch = realtime if timing == "realtime" else lockstep
+                    for _ in range(args.warmup):
+                        await fetch(1)
+                    for k in counts:
+                        batches = []
+                        for _ in range(args.batches):
+                            wire0, photos0, dec0 = split.wire_bytes, split.photos, split.timing["decode_s"]
+                            b: Dict[str, Any] = {"n": k, "ok": [], "errors": [], "bytes": [], "decode_s": []}
+                            w1 = time.perf_counter()
+                            try:
+                                got = await fetch(k)
+                                b["ok"] = [bool(imgs) for imgs in got[1]]
+                                if timing == "realtime":
+                                    b["latency_s"] = [(got[0] - int(m[types[0]]["time_stamp"])) / 1e9 for m in got[1]]
+                            except Exception as e:
+                                b["ok"] = [False] * k
+                                b["errors"].append(repr(e)[:200])
+                            b["wall_s"] = time.perf_counter() - w1
+                            n = split.photos - photos0
+                            if n:
+                                b["bytes"] = [(split.wire_bytes - wire0) / n] * n
+                                b["decode_s"] = [(split.timing["decode_s"] - dec0) / n] * n
+                            batches.append(b)
+                            await asyncio.sleep(args.gap)
+                        row = {"encoding": enc, "timing": timing, **summarise_batches(batches)}
+                        lat = [x for b in batches for x in b.get("latency_s", [])]
+                        if lat:
+                            row["latency_s_p50"] = round(_pct(lat, 0.5), 3)
+                            row["latency_s_max"] = round(max(lat), 3)
+                        if split.relay is not None:
+                            row["relay_hz"] = split.relay.stats().get("achieved_hz")
+                        cfg["rows"].append(row)
+                        print(f"{enc} {timing} k={k}: {row['batches_ok']}/{row['batches']} ok, wall {row['wall_s_mean']} s "
+                              f"({row['photos_per_s']} photos/s), {row['mb_per_photo']} MB/photo, decode "
+                              f"{row['decode_ms_per_photo']} ms, latency {row.get('latency_s_p50')} s, errors "
+                              f"{row['errors'][:1]}", flush=True)
+                        bench.save()
+            finally:
+                if timing == "realtime":
+                    cfg["relay"] = split.relay.stats() if split.relay is not None else None
+                    split.stop_relay()
+    finally:
+        split.disconnect()
+        client.disconnect()
+
+
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = p.add_subparsers(dest="sweep", required=True)
@@ -701,6 +837,28 @@ def build_parser() -> argparse.ArgumentParser:
                     help="the console variables the simulator was started with, recorded with the results "
                          "(e.g. \"pas.Camera.ShrinkIdleTargets 1, pas.Swarm.MaxCapturesPerFrame 4\")")
     ph.set_defaults(func=sweep_photos)
+
+    sp = sub.add_parser("split", help="photo batches through a render split (authority and render workers)")
+    sp.add_argument("--cluster", required=True, help="cluster file (jsonc), e.g. sim_config/cluster_local2.jsonc")
+    sp.add_argument("--scenario", default="scenarios/forest_sar/forest_hiker_01.jsonc")
+    sp.add_argument("--drones", type=int, default=24)
+    sp.add_argument("--counts", type=int, nargs="+", default=[1, 4, 8, 16, 24])
+    sp.add_argument("--res", default="1920x1440", help="payload resolution, WxH")
+    sp.add_argument("--types", default="0,1,3", help="image types, comma separated")
+    sp.add_argument("--encodings", nargs="+", choices=["raw", "lossless", "jpeg"], default=["raw", "lossless", "jpeg"])
+    sp.add_argument("--timings", nargs="+", choices=["lockstep", "realtime"], default=["lockstep", "realtime"])
+    sp.add_argument("--altitude", type=float, default=None, help="m above the start's ground (default: survey altitude)")
+    sp.add_argument("--spacing", type=float, default=10.0, help="grid spacing between drones, m")
+    sp.add_argument("--batches", type=int, default=6)
+    sp.add_argument("--warmup", type=int, default=2)
+    sp.add_argument("--step", type=float, default=0.25, help="lockstep capture step, sim s")
+    sp.add_argument("--gap", type=float, default=0.2, help="wall s between batches")
+    sp.add_argument("--settle", type=float, default=2.0, help="wall seconds after the load before measuring")
+    sp.add_argument("--reply-timeout", type=float, default=30.0)
+    sp.add_argument("--reserve-mib", type=int, default=3072,
+                    help="don't load if this machine has less commit (RAM + page file) free than this")
+    sp.add_argument("--out", required=True)
+    sp.set_defaults(func=sweep_split)
     return p
 
 
