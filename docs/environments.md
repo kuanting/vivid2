@@ -54,7 +54,7 @@ Scenarios spawn targets by **asset name** through `spawn-objects`. Project
 AirSim looks names up in the asset registry: static meshes, skeletal meshes and
 blueprints.
 
-**Built (v3, 2026-11-23):** 28 blueprints in `/Game/VIVID2/Targets`, named
+**Built (v3, 2026-11-23):** 48 blueprints in `/Game/VIVID2/Targets`, named
 `VIVID2_Hiker_<Outfit>_<Pose>`: realistic people in hiking clothes (jacket,
 trousers, boots, a dark backpack with a harness), with faces and hair. In v2
 (2026-11-18, `SIM_VERSION` 8) they replaced the v1 hikers, which were UE5
@@ -90,9 +90,12 @@ get the current one.
   | `LyingSide` | `Lying_on_the_Side_with_One_Arm` at 6 s (Lie Down) | on the side, propped on one arm |
   | `Waving` | `VIVID2_Wave_TwoArms` at 0 s (VIVID 2) | waving for help: both arms overhead, open in a V, head up |
   | `WavingOneArm` | `VIVID2_Wave_OneArm` at 0.25 s (VIVID 2) | right arm raised and waving out to the side, left arm down, head up |
+  | `Unconscious` | `VIVID2_Unconscious` at 0 s (VIVID 2) | collapsed face down, limp: head turned on the ground, right arm flung out, left arm along the body palm up, right leg drawn up |
 
-  `LyingSide` and `Waving` are new in v2, `WavingOneArm` in v3. The hiker faces
-  +X (north at `yaw_deg` 0).
+  `LyingSide` and `Waving` are new in v2, `WavingOneArm` in v3, `Unconscious`
+  on 2026-11-27 (the avalanche's injured people: the pack's lying clips look
+  relaxed, propped on an arm or resting on folded arms). The hiker faces +X
+  (north at `yaw_deg` 0).
 - **Waving clips:** `tools/wave_clips_blender.py` keyframes them in Blender
   (headless) on the Lie Down pack's Manny skeleton: the skeleton's reference
   pose turned to face +X, a two-bone arm solve, forearm twist for a forward
@@ -102,6 +105,16 @@ get the current one.
   committed in `unreal/VIVID2Env/SourceData/Hikers/`; `tools/build_hikers.py`
   imports it into `/Game/VIVID2/Targets/Anims/`. They replace the Body Wave
   Animation Pack's `Both_Arm_Wave`, a dance move that looked like dancing.
+- **Unconscious pose:** `tools/injured_pose_blender.py` (Blender, headless)
+  starts from the Lie Down pack's face-down clip at 5 s, whose body lies flat
+  with the right contact, and re-poses what makes it look like sleep: the head
+  drops off the folded arms and turns onto the cheek, the arms are solved onto
+  the ground (one flung out palm down, one along the body palm up), the hands go
+  limp and one leg is drawn up. It reports how far the posed mesh sinks into
+  the ground (0.9 cm at most). One held frame, committed as
+  `SourceData/Hikers/VIVID2_Unconscious.fbx`; `tools/build_hikers.py` imports it
+  like the waving clips (`--blueprints-only` builds the blueprints without
+  re-saving the outfit materials).
 - **Construction:**
   - **Mesh:** each blueprint is one skeletal mesh component, the pack's
     combined man or woman (body, head, card hair and outfit in one mesh). It

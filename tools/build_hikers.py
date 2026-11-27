@@ -6,6 +6,7 @@ Scenarios spawn hikers by blueprint name (``targets`` in a scenario). This tool 
   /Game/VIVID2/Targets/Materials/M_VIVID2_ClothTint      the clothing tint material
   /Game/VIVID2/Targets/Materials/Hiker/MI_VIVID2_Hiker_<Outfit>_<Jacket|Pants>
   /Game/VIVID2/Targets/Anims/VIVID2_Wave_<OneArm|TwoArms>[_Anim]   the waving clips (imported once)
+  /Game/VIVID2/Targets/Anims/VIVID2_Unconscious[_Anim]              collapsed face down (imported once)
 
 from these Fab packs (installed locally, never committed; see docs/environments.md):
 
@@ -14,8 +15,9 @@ from these Fab packs (installed locally, never committed; see docs/environments.
   Lie Down Animation Pack (Content/Fab/...)        Manny clips: on the back, face down, on the side;
                                                   its Manny skeleton also carries the waving clips
 
-the engine's Third Person template (Content/Characters: the crouch), and VIVID 2's own waving clips
-(unreal/VIVID2Env/SourceData/Hikers/*.fbx, keyframed by tools/wave_clips_blender.py): imported onto
+the engine's Third Person template (Content/Characters: the crouch), and VIVID 2's own clips
+(unreal/VIVID2Env/SourceData/Hikers/*.fbx: waving, keyframed by tools/wave_clips_blender.py; unconscious,
+posed by tools/injured_pose_blender.py from the pack's face-down clip): imported onto
 the Lie Down pack's skeleton when missing (SkeletalMeshTools.import_file, which makes a 1 cm proxy
 mesh <name> and the clip <name>_Anim; it refuses to overwrite, so to update a clip delete both
 assets, restart the editor, and run again). The Fab animation packs import from FBX into unsaved
@@ -37,6 +39,7 @@ It also caps the pack textures the hikers use at 2048 px (a local pack change; t
 
     1. open unreal/VIVID2Env in UE 5.8 with the MCP server on (ModelContextProtocol.StartServer)
     2. stop Play-In-Editor, then: python tools/build_hikers.py [--only RedJacket_LyingBack] [--skip-textures]
+       [--blueprints-only]  (keeps the materials as they are: no re-save of unchanged assets)
 
 Standard library only.
 """
@@ -60,9 +63,10 @@ PACK = "/Game/Hiking_Collection"
 SKELETON = f"{PACK}/Humans/Meshes/SK_Human_Skeleton"
 OUTFIT_TEX = f"{PACK}/Outfits/Textures"
 LIE = "/Game/Fab/Lie_Down_Animation_Pack"
-MANNY_SKELETON = f"{LIE}/Sprawling_Out_on_the_Floor_Skeleton"  # the skeleton the waving clips go on
-WAVE_FBX = Path(__file__).resolve().parents[1] / "unreal" / "VIVID2Env" / "SourceData" / "Hikers"
-WAVES = ["VIVID2_Wave_OneArm", "VIVID2_Wave_TwoArms"]  # tools/wave_clips_blender.py
+MANNY_SKELETON = f"{LIE}/Sprawling_Out_on_the_Floor_Skeleton"  # the skeleton VIVID 2's own clips go on
+OWN_FBX = Path(__file__).resolve().parents[1] / "unreal" / "VIVID2Env" / "SourceData" / "Hikers"
+# tools/wave_clips_blender.py, tools/injured_pose_blender.py
+OWN_CLIPS = ["VIVID2_Wave_OneArm", "VIVID2_Wave_TwoArms", "VIVID2_Unconscious"]
 
 ASSETS = "editor_toolset.toolsets.asset.AssetTools"
 OBJ = "editor_toolset.toolsets.object.ObjectTools"
@@ -117,6 +121,10 @@ POSES: Dict[str, Dict[str, Any]] = {
     "Waving": dict(anim=f"{ANIMS}/VIVID2_Wave_TwoArms_Anim", t=0.0, offset={"man": (0, 0), "woman": (0, 0)}),
     # one arm (the right) raised and waving, at the outer end of the wave; the other arm hangs
     "WavingOneArm": dict(anim=f"{ANIMS}/VIVID2_Wave_OneArm_Anim", t=0.25, offset={"man": (0, 0), "woman": (0, 0)}),
+    # collapsed face down, limp: head turned on the ground, one arm flung out, the other along the body
+    # palm up, one leg drawn up (the pack's lying clips look relaxed); offset from the posed mesh's
+    # bounding box in Blender (tools/injured_pose_blender.py)
+    "Unconscious": dict(anim=f"{ANIMS}/VIVID2_Unconscious_Anim", t=0.0, offset={"man": (19, -21), "woman": (19, -21)}),
 }
 
 # The body collides like any obstacle (drones hit hikers) and is query-enabled, so Project AirSim's
@@ -239,12 +247,12 @@ def build_instances(mcp: Mcp, outfit: str) -> Dict[str, str]:
 
 
 # -------------------------------------------------------------------------------------- the pack
-def import_wave_clips(mcp: Mcp) -> None:
-    """Import VIVID 2's waving clips (SourceData/Hikers) onto the Lie Down pack's Manny skeleton, if missing."""
-    for name in WAVES:
+def import_own_clips(mcp: Mcp) -> None:
+    """Import VIVID 2's own clips (SourceData/Hikers) onto the Lie Down pack's Manny skeleton, if missing."""
+    for name in OWN_CLIPS:
         if _exists(mcp, f"{ANIMS}/{name}_Anim"):
             continue
-        src = WAVE_FBX / f"{name}.fbx"
+        src = OWN_FBX / f"{name}.fbx"
         if not src.exists() or not _exists(mcp, MANNY_SKELETON):
             print(f"{name}: not imported ({src.name} or the Lie Down pack is missing)")
             continue
@@ -371,6 +379,8 @@ def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--only", action="append", help="build only these <Outfit>_<Pose> hikers")
     ap.add_argument("--skip-textures", action="store_true", help="don't cap the pack's texture sizes")
+    ap.add_argument("--blueprints-only", action="store_true",
+                    help="build only the blueprints, with the outfit materials as they are (no textures, no materials)")
     args = ap.parse_args(argv)
     try:
         mcp = Mcp()
@@ -384,15 +394,20 @@ def main(argv=None) -> int:
     if not mcp.tool(ASSETS, "exists", {"path": SKELETON}):
         print(f"the Hiking_Collection pack is not installed ({SKELETON})", file=sys.stderr)
         return 1
-    import_wave_clips(mcp)
+    import_own_clips(mcp)
     poses = available_poses(mcp)
     make_compatible(mcp)
-    if not args.skip_textures:
+    if not args.skip_textures and not args.blueprints_only:
         cap_textures(mcp)
-    build_tint_material(mcp)
+    if not args.blueprints_only:
+        build_tint_material(mcp)
     wanted: List[Tuple[str, str]] = [(o, p) for o in OUTFITS for p in poses
                                      if not args.only or f"{o}_{p}" in args.only]
-    mats = {o: build_instances(mcp, o) for o in sorted({o for o, _ in wanted})}
+    if args.blueprints_only:
+        mats = {o: {part: f"{HIKER_MATS}/MI_VIVID2_Hiker_{o}_{part}" for part in ("Jacket", "Pants")}
+                for o in sorted({o for o, _ in wanted})}
+    else:
+        mats = {o: build_instances(mcp, o) for o in sorted({o for o, _ in wanted})}
     for outfit, pose in wanted:
         print(f"{build_blueprint(mcp, outfit, pose, mats[outfit])}: built")
     return 0

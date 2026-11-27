@@ -6,7 +6,7 @@
 // Late April, mid-morning, clear: a party of four ski tourers was caught. Four people a camera can
 // see: one who got out to the edge of the debris and is waving (beside a dwarf pine mat), one in a
 // black jacket buried to the chest in the debris with one arm up (beside a rock the avalanche
-// carried down), one lying injured on it lower down (beside a big block), and one in a grey jacket
+// carried down), one collapsed face down on it lower down, injured (beside a big block), and one in a grey jacket
 // crouching on the slope beside the track above it (beside a dwarf pine mat). Two are buried out of
 // sight: they are not targets; the damage map should send rescuers (with probes and transceivers)
 // to them. Gear torn off in the slide lies on the debris. The features beside the people are the
@@ -29,8 +29,8 @@
      "description": "ski tourer in a yellow jacket who got out to the north edge of the debris, waving"},
     {"id": "Trapped1", "asset": "VIVID2_Hiker_BlackJacket_WavingOneArm", "ned": [45, -295, 1.0], "yaw_deg": 250, "jitter_m": 1.5,
      "description": "person in a black jacket buried to the chest in the debris, one arm raised"},
-    {"id": "Injured1", "asset": "VIVID2_Hiker_GreenJacket_LyingSide", "ned": [-30, -340, 0], "yaw_deg": 300, "jitter_m": 1.5,
-     "description": "injured person in a green jacket lying on the lower debris"},
+    {"id": "Injured1", "asset": "VIVID2_Hiker_GreenJacket_Unconscious", "ned": [-30, -340, 0], "yaw_deg": 300, "jitter_m": 1.5,
+     "description": "injured person in a green jacket collapsed face down on the lower debris, not moving"},
     {"id": "Slope1", "asset": "VIVID2_Hiker_GreyJacket_Crouching", "ned": [120, -130, 0], "yaw_deg": 220, "jitter_m": 1.5,
      "description": "person in a light grey jacket crouching beside a dwarf pine mat on the slope beside the avalanche track"}
   ],
