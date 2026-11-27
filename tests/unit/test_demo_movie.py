@@ -161,3 +161,114 @@ def test_golden_plan_shot_lengths_match_the_edit():
     # the edit uses: S03a 55 (+8 black), S10 90, S12 45, S14 120 of the rendered frames
     assert FRAMES["S03a"] >= 55 and FRAMES["S10"] >= 90
     assert FRAMES["S12"] >= 45 and FRAMES["S14"] >= 120
+
+
+# -- the disaster films ---------------------------------------------------------------------------
+
+def _single_drone_run(tmp_path):
+    """One drone (no "drone" keys anywhere, as single-drone runs log), two closer looks: one finds the
+    target, one finds nobody."""
+    t0 = 5_000_000_000
+    s = 10**9
+    meta = {"t0_ns": t0, "targets": [{"id": "Trapped1", "ned": [10, 0, -250], "asset": "VIVID2_Hiker_RedJacket_Waving"}],
+            "success": {"localization_tolerance_m": 10}, "search_area": {"polygon_ne": [[0, 0], [0, 50], [-50, 50], [-50, 0]]}}
+    (tmp_path / "meta.json").write_text(json.dumps(meta))
+    traj = [{"t": t0 + i * s // 10, "pos": [i / 10, 0, -260], "q": [1, 0, 0, 0]} for i in range(100)]
+    (tmp_path / "trajectory.jsonl").write_text("\n".join(json.dumps(r) for r in traj))
+    events = [{"t": t0, "kind": "takeoff"},
+              {"t": t0 + 1 * s, "kind": "verify_start", "candidate": [11, 0, -250], "frame_id": 4},
+              {"t": t0 + 2 * s, "kind": "verify_end"},
+              {"t": t0 + 5 * s, "kind": "verify_start", "candidate": [-30, 20, -250], "frame_id": 9},
+              {"t": t0 + 6 * s, "kind": "verify_end"}]
+    (tmp_path / "events.jsonl").write_text("\n".join(json.dumps(e) for e in events))
+    (tmp_path / "reports.jsonl").write_text(json.dumps({"t": t0 + 19 * s // 10, "ned": [12, 1, -250], "frame_id": 5}))
+    return tmp_path
+
+
+def test_story_of_a_single_drone_run(tmp_path):
+    from demo_movie.story import build_story
+    story = build_story(load_run(_single_drone_run(tmp_path)), people=None)
+    f = story.finds["Trapped1"]
+    assert f.drone == "Drone1" and f.survey_frame == 4 and f.verify["start"] == pytest.approx(1.0)
+    assert [(v["frame_id"], v["found"]) for v in story.looks] == [(4, "Trapped1"), (9, None)]
+    assert story.notes == ["no dips in this run"]
+
+
+def test_wipe_goes_from_before_to_after():
+    from demo_movie.disaster_shots import Wipe
+    w = Wipe(_Solid(60, 20), _Solid(60, 200), at=20, dur=20)
+    assert w.n == 60
+    assert w.frame(10)[540, 960, 0] == 20 and w.frame(50)[540, 960, 0] == 200
+    mid = w.frame(30)  # half way: the left part is already "after"
+    assert mid[540, 100, 0] == 200 and mid[540, 1800, 0] == 20
+
+
+def test_clue_names():
+    from demo_movie.disaster_shots import clue_name
+    assert clue_name("VIVID2_Decoy_SleepingBag_Blue") == "sleeping bag"
+    assert clue_name("VIVID2_Clue_Skis_Orange") == "skis"
+    assert clue_name("VIVID2_Clue_Backpack_Red") == "backpack"
+
+
+class _Ground:
+    """Flat ground at down 0 with a 30 m wall east of e = 20 (and a slope rising north beyond n = 100)."""
+
+    def down(self, n, e):
+        d = 0.0
+        if 20 <= e <= 25:
+            d -= 30.0
+        if n > 100:
+            d -= (n - 100) * 0.5
+        return d
+
+
+def test_pick_eye_avoids_the_wall_and_keeps_ground_behind():
+    from demo_movie.disaster_plan import Rig2, clear_view, pick_eye
+    rig = Rig2(_Ground())
+    target = (0.0, 0.0, -1.0)
+    eye, bearing = pick_eye(rig, target, 30.0, 3.0, prefer_deg=90.0)  # east is behind the wall
+    assert rig.g.down(eye[0], eye[1]) - eye[2] >= 1.5
+    ok, behind = clear_view(rig, eye, target)
+    assert ok and behind
+    assert not (20 <= eye[1] <= 40)   # not on the far side of the wall
+    assert math.hypot(eye[0], eye[1]) == pytest.approx(30.0)
+
+
+def _lane_run(tmp_path):
+    """One drone flying a lane north (n 0 -> 60 m at 1 m/s), then back south; a closer look at 8-12 s."""
+    t0, s = 5_000_000_000, 10**9
+    meta = {"t0_ns": t0, "targets": [], "search_area": {"polygon_ne": [[0, 0], [0, 10], [60, 10], [60, 0]]}}
+    (tmp_path / "meta.json").write_text(json.dumps(meta))
+    traj = [{"t": t0 + i * s // 4, "pos": [min(i / 4, 120 - i / 4), 0, -50], "q": [1, 0, 0, 0]} for i in range(481)]
+    (tmp_path / "trajectory.jsonl").write_text("\n".join(json.dumps(r) for r in traj))
+    events = [{"t": t0, "kind": "takeoff"},
+              {"t": t0 + 8 * s, "kind": "verify_start", "candidate": [10, 0, 0], "frame_id": 3},
+              {"t": t0 + 12 * s, "kind": "verify_end"}]
+    (tmp_path / "events.jsonl").write_text("\n".join(json.dumps(e) for e in events))
+    (tmp_path / "reports.jsonl").write_text("")
+    return tmp_path
+
+
+def test_pass_time_finds_the_lane_pass_outside_closer_looks(tmp_path):
+    from demo_movie.disaster_plan import pass_time
+    from demo_movie.story import build_story
+    story = build_story(load_run(_lane_run(tmp_path)), people=None)
+    assert pass_time(story, (30.0, 0.0), (1.0, 0.0)) == pytest.approx(30.0, abs=0.3)   # northbound
+    assert pass_time(story, (30.0, 0.0), (-1.0, 0.0)) == pytest.approx(90.0, abs=0.3)  # southbound
+    assert pass_time(story, (10.0, 0.0), (-1.0, 0.0)) == pytest.approx(110.0, abs=0.3)
+    with pytest.raises(ValueError):  # northbound within 2 m of n = 10 only during the closer look (5-15 s with margins)
+        pass_time(story, (10.0, 0.0), (1.0, 0.0), max_off_m=2.0)
+
+
+def test_ai_name_and_damage_words():
+    from types import SimpleNamespace
+    from demo_movie.disaster_edit import ai_name, damage_words, found_clue
+    assert ai_name("claude-opus-5-5") == "Claude AI" and ai_name(None) == "the AI model"
+    run = SimpleNamespace(
+        meta={"clues": [{"id": "Skis1", "asset": "VIVID2_Clue_Skis_Orange"}, {"id": "Pack1", "asset": "VIVID2_Clue_Backpack_Red"}]},
+        result={"metrics": {"damage": {"areas": {"debris": {"recall": 0.52}},
+                                       "clues": {"clues": 2, "matched": {"Skis1": {"error_m": 0.5}}},
+                                       "buried": {"covered": {"Buried1": False, "Buried2": True}}}}})
+    assert damage_words(run) == {"debris": "half the debris mapped", "gear": "the skis found, not the backpack",
+                                 "buried": "one buried victim inside the map"}
+    assert found_clue(run, ("Pack1", "Skis1")) == "Skis1"

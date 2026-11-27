@@ -483,9 +483,13 @@ class DetectionZoom:
         z = 1.0 + (self.zoom_to - 1.0) * zt
         ih, iw = self.img.shape[:2]
         s0 = max(W / iw, H / ih)
-        # view centre moves from the image centre to the target
-        cx = iw / 2 + (self.center[0] - iw / 2) * zt
-        cy = ih / 2 + (self.center[1] - ih / 2) * zt
+        # view centre moves from the image centre to the target; the 16:9 window of the 4:3 photo starts
+        # slid towards the target as far as the photo allows (a target near the top or bottom edge shows)
+        slack_x, slack_y = (iw - W / s0) / 2, (ih - H / s0) / 2
+        cx0 = iw / 2 + max(-slack_x, min(slack_x, self.center[0] - iw / 2))
+        cy0 = ih / 2 + max(-slack_y, min(slack_y, self.center[1] - ih / 2))
+        cx = cx0 + (self.center[0] - cx0) * zt
+        cy = cy0 + (self.center[1] - cy0) * zt
         out = ty.cover(self.img, W, H, (cx, cy), z)
         s = s0 * z
         cw, ch = W / s, H / s
@@ -517,8 +521,21 @@ class DetectionZoom:
                 cv2.line(over, (u + dx * (r - 10), v + dy * (r - 10)), (u + dx * (r + 14), v + dy * (r + 14)),
                          ty.ACCENT, 3, cv2.LINE_AA)
             cv2.addWeighted(over, a_pt, out, 1 - a_pt, 0, out)
-            ty.text(out, (u + r + 18, v + 8), (self.words.get("model") or "VLM") + "'s point", 24, "semibold",
-                    color=ty.ACCENT, alpha=a_pt)
+            label = (self.words.get("model") or "VLM") + "'s point"
+            lw, lh = ty.text_size(label, 24, "semibold")[:2]
+            avoid = []  # the words panel (see _words) and the ground-truth tag
+            if self.words:
+                x0 = 60 if to_px(*self.center)[0] > W / 2 else W - 760
+                avoid.append((x0, 120, x0 + 700, 120 + 44 * 6 + 200))
+            if self.gt is not None:
+                g0 = to_px(self.gt["bbox"][0], self.gt["bbox"][1])
+                avoid.append((g0[0] - pad, g0[1] - pad - 40, g0[0] - pad + 320, g0[1] - pad + 4))
+            spots = [(u + r + 18, v - lh // 2), (u - r - 18 - lw, v - lh // 2), (u - lw // 2, v - r - 22 - lh),
+                     (u - lw // 2, v + r + 22)]
+            clear = lambda x, y: (0 <= x and x + lw <= W and 0 <= y and y + lh <= H and
+                                  all(x + lw < a0 or x > a2 or y + lh < a1 or y > a3 for a0, a1, a2, a3 in avoid))
+            lx, ly = next((p for p in spots if clear(*p)), spots[0])
+            ty.text(out, (lx, ly), label, 24, "semibold", color=ty.ACCENT, alpha=a_pt)
         if self.words:
             tx, _ = to_px(*self.center)
             self._words(out, i, left=tx > W / 2)
@@ -542,7 +559,8 @@ class DetectionZoom:
         if conf is not None and chars >= len(desc):
             yb = y0 + 120 + 44 * max(3, body.count("\n") + 1)
             found = self.words.get("found", True)
-            verdict = (f"target found · confidence {conf:.2f}" if found else f"not sure · confidence {conf:.2f}")
+            verdict = self.words.get("verdict") or (f"target found · confidence {conf:.2f}" if found
+                                                     else f"not sure · confidence {conf:.2f}")
             ty.text(img, (x0 + 32, yb), verdict, 30, "semibold",
                     color=(120, 255, 140) if found else (60, 200, 255), alpha=a)
 

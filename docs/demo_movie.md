@@ -101,3 +101,68 @@ point the gimbal at the candidate.
 
 Movie Render Queue is enabled for the editor only (`unreal/engines.json`, `TargetAllowList: Editor`),
 so packaged builds are unchanged.
+
+## The disaster films: "The Road Is Cut" and "White Silence"
+
+Two more two-minute films, one per disaster scene, made with the same tools (`--name landslide`,
+`--name avalanche`). Unlike "The Golden Hour" they re-enact **Claude flying**: the runs are live benchmark runs
+of the `vlm` stack with `claude-opus-5-5`, flown for the films on 2026-11-27 with one-run campaigns
+(`runs/films_v2_landslide/...` and `runs/films_v2_avalanche/...`, the defaults in `film.py`'s `FILMS`), after
+closer looks began aiming the search camera at the candidate (so the person is in the middle of the close-ups)
+and the avalanche's injured skier got the `Unconscious` pose. Every word, point, closer look, position and
+damage report on screen is Claude's real answer during that run (`decisions.jsonl`, `reports.jsonl`,
+`damage.jsonl`); nothing is asked offline. On screen the model is "Claude AI" (no version).
+
+Each film has four acts:
+1. the disaster:
+   - landslide: a before/after wipe on the twin maps LandslideBefore and Landslide;
+   - avalanche: the aftermath;
+   - then the people in their benchmark places, waving with VIVID 2's own clips;
+2. the search: one drone, terrain following (logged height profile), the time-lapse map, live search photos,
+   then one of two live captures (the sensor quad over the landslide debris; the gimbal zooming onto the
+   buried skier);
+3. how Claude finds people, following whoever the run found:
+   - a sighting, the closer look, the confirmation with its point and words;
+   - the reported position against the truth (the map crop is 60 m across, the tolerance ring to scale);
+   - the other finds;
+   - landslide: a sighting confirmed but reported outside the 10 m tolerance, if the run has one (both
+     close-ups' points and the averaged position: a false alarm, and the person not found), else a closer
+     look that found nobody; avalanche: the closer look at the skis;
+   - **the person Claude missed**, with its words on the best photo of them;
+4. the damage map:
+   - Claude's reports appearing as they were made;
+   - the map checked against the ground truth product by product, with the buried people;
+   - a reported belonging;
+   - the scorecard with the damage layer.
+
+```powershell
+# from a git worktree, point at the main checkout's editor project and runs (optional otherwise)
+$env:VIVID2_UPROJECT = "C:\UnrealProjects\VIVID2\unreal\VIVID2Env\VIVID2Env.uproject"
+$env:VIVID2_RUNS_DIR = "C:\UnrealProjects\VIVID2\runs"; $env:VIVID2_FILM_DIR = "C:\UnrealProjects\VIVID2\runs\_film"
+
+python tools/demo_movie/film.py editor --level /Game/VIVID2/Maps/Landslide
+python tools/demo_movie/film.py plan --name landslide      # writes landslide/ and landslide_before/ plans
+python tools/demo_movie/film.py ue-build --name landslide
+python tools/demo_movie/film.py ue-render --name landslide --preset final --shots L01 L02 ... L12
+python tools/demo_movie/film.py ue-render --name landslide --preset final --shots MAP --res 3840 2160
+python tools/demo_movie/film.py ue-build --name landslide_before
+python tools/demo_movie/film.py ue-render --name landslide_before --preset final
+# live captures (Play-In-Editor on the benchmark map, as for a run)
+python tools/demo_movie/capture_quad.py --scenario scenarios/landslide/landslide_sar_01.jsonc --at -298 346 --height 55 --out runs/_film/landslide/quad
+python tools/demo_movie/capture_gimbal.py --scenario scenarios/avalanche/avalanche_sar_01.jsonc --target Trapped1 --out runs/_film/avalanche/gimbal
+python tools/demo_movie/film.py compose --name landslide --preset final
+```
+
+How the pieces differ from "The Golden Hour":
+
+| Module | Does |
+|---|---|
+| `disaster_plan.py` | story shots of both films. Cameras that must see a subject search for a clear bearing with ground behind it (`pick_eye`: no sky or map edge behind the subject, which the 1 km maps show past their edge). Closer looks ride behind and above the drone, aimed between it and the person (`drone_follow`). Flight shots are anchored on places, not run times (`pass_time`: closer looks shift a survey's clock from run to run, the lanes stay); the take-off starts at the real lift-off; the last shot is the landing, or, with a link to the rescue team (no flight home), the end of the survey seen from downhill (`finish`). |
+| `disaster_shots.py` | single-drone photo feed, height profile, call map, Claude's damage map and its check against the truth, reported position (one close-up, or two: `TwoPointPosition`), belonging zoom, before/after wipe, 7-layer scorecard, a ring on a point in a render |
+| `disaster_edit.py` | the two cuts (about 125 and 130 s); captions about the damage check, the gear and the finds come from the run's scores |
+
+The map plate is rendered at 3840 × 2160 from 450 m above the highest ground and reprojected through the
+run's terrain model into a north-up orthographic map (`OrthoPlate`). A single low pinhole view of a 200 m slope
+draws the search area as a trapezoid.
+`capture_quad.py` and `capture_gimbal.py` now spawn a run's clues and roof-snapped people (`damage_setup`, as
+a run does), and fly over the terrain (`transit`) instead of straight through a ridge.

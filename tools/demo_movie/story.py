@@ -38,6 +38,9 @@ class Story:
     fire_pass: Optional[Dict[str, Any]]
     chase: Dict[str, Any]
     notes: List[str] = field(default_factory=list)
+    # every closer look of the run, with the person it found (None: nobody, or a report outside the tolerance;
+    # "confirmed": the stack confirmed a sighting and reported it)
+    looks: List[Dict[str, Any]] = field(default_factory=list)
 
     def target(self, tid: str) -> Dict[str, Any]:
         return self.run.target(tid)
@@ -51,14 +54,15 @@ def _visible(rec, tid) -> int:
     return max([g.get("visible_px", 0) for g in rec.get("gt", []) if g.get("object_id") == tid] or [0])
 
 
-def build_story(run: FilmRun) -> Story:
+def build_story(run: FilmRun, people: Optional[Tuple[str, ...]] = (CHEN, LIN)) -> Story:
+    """``people``: the target ids the film follows (a note for each one not found); None = all targets."""
     notes = []
     km = run.key_moments()
     takeoff = min(km["takeoff"].values()) if km["takeoff"] else 0.0
     finds: Dict[str, Find] = {}
     for tid, rep in run.matched_reports().items():
         t = run.target(tid)
-        drone = rep["drone"]
+        drone = rep.get("drone", run.drones[0])
         ver = None
         for v in km["verify"]:
             cand = v.get("candidate") or (v["event"].get("candidate") if v.get("event") else None)
@@ -72,9 +76,13 @@ def build_story(run: FilmRun) -> Story:
                 if ver["start"] <= f["rt"] <= ver["end"] + 0.5 and _visible(f, tid) > best:
                     best, close = _visible(f, tid), f["frame_id"]
         finds[tid] = Find(tid, drone, rep["rt"], rep["error_m"], rep.get("frame_id"), ver, survey, close)
-    for tid in (CHEN, LIN):
+    for tid in (people if people is not None else [t["id"] for t in run.meta["targets"]]):
         if tid not in finds:
             notes.append(f"{tid} was not found in this run")
+    looks = []
+    for v in km["verify"]:
+        found = next((tid for tid, f in finds.items() if f.verify is v), None)
+        looks.append(dict(v, found=found, frame_id=(v.get("event") or {}).get("frame_id")))
 
     dips = run.events("dip_start")
     dip = None
@@ -121,4 +129,4 @@ def build_story(run: FilmRun) -> Story:
         chase = {"drone": p.get("drone", run.drones[0]), "start": p["rt"] + 8.0}
 
     return Story(run=run, finds=finds, takeoff_rt=takeoff, end_rt=run.duration, landed_rt=km["landed"],
-                 dip=dip, fire_pass=fire_pass, chase=chase, notes=notes)
+                 dip=dip, fire_pass=fire_pass, chase=chase, notes=notes, looks=looks)

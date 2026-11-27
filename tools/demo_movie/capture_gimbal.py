@@ -43,8 +43,8 @@ async def capture(args) -> None:
     from vivid2.cameras import camera_infos
     from vivid2.geo import yaw_deg_of
     from vivid2.recorder import Recorder
-    from vivid2.runner import (SimMissionContext, allow_long_async_requests, apply_environment, lifted_pose,
-                               load_world, serialize_requests, settle_exposure)
+    from vivid2.runner import (SimMissionContext, allow_long_async_requests, apply_environment, damage_setup,
+                               lifted_pose, load_world, serialize_requests, settle_exposure)
     from vivid2.scenario import Scenario
     from vivid2.sim.scene_builder import build_scene, camera_config, camera_settings, robot_config
     from vivid2.sim.segmentation import assign_ids
@@ -57,9 +57,10 @@ async def capture(args) -> None:
     run = Scenario.load(ROOT / args.scenario).expand(seeds=[0])[0]
     run.spec.pop("fleet", None)
     terrain, _ = load_for_run(sim_cfg, run.spec)
-    targets, distractors = run.resolved_targets(terrain), run.resolved_distractors(terrain)
-    fires, start = run.resolved_fires(terrain), run.resolved_start(terrain)
-    scene = build_scene(run, sim_cfg, targets, distractors, start, fires=fires)
+    dmg = damage_setup(run, sim_cfg, terrain)  # clues and roof-snapped people, as in a run
+    targets, distractors = run.resolved_targets(terrain, dmg["surface"]), run.resolved_distractors(terrain)
+    fires, start, clues = run.resolved_fires(terrain), run.resolved_start(terrain), dmg["clues"]
+    scene = build_scene(run, sim_cfg, targets, distractors, start, fires=fires, clues=clues)
     hik = next(t for t in targets if t["id"] == args.target)
     hn, he = float(hik["ned"][0]), float(hik["ned"][1])
     client = ProjectAirSimClient(address=args.address)
@@ -68,7 +69,7 @@ async def capture(args) -> None:
     allow_long_async_requests(client)
     try:
         world = load_world(client, scene, sim_cfg)
-        seg_ids = assign_ids(world, targets, distractors, fires)
+        seg_ids = assign_ids(world, targets, distractors, fires, clues)
         drone = Drone(client, world, "Drone1")
         apply_environment(world, run.spec.get("environment", {}))
         infos = camera_infos(robot_config(scene, "Drone1"), "Payload")
@@ -82,13 +83,13 @@ async def capture(args) -> None:
                                 target_ids=[t["id"] for t in targets], start_ned=start, terrain=terrain,
                                 camera={"width": int(cam["width"]), "height": int(cam["height"]),
                                         "fov_deg": float(cam["fov-degrees"])}, cameras=infos,
-                                ground_truth_to_stack=True)
+                                ground_truth_to_stack=True, clue_ids=[c["id"] for c in clues])
         ctx.capture_step_ns = infos["Payload"].capture_step_ns
         ground0 = float(terrain.down_at(start[0], start[1]))
         await ctrl.takeoff(ground0 - 55.0)
         on, oe = hn - args.distance, he
         gd = float(terrain.down_at(on, oe))
-        await asyncio.wait_for(ctrl.goto([on, oe, gd - 55.0], 6.0), 300)
+        await transit(ctrl, terrain, start, [on, oe, gd - 55.0])
         await asyncio.wait_for(ctrl.goto([on, oe, gd - args.height], 3.0), 120)
         await asyncio.sleep(3.0)
         here, _ = ctx.pose()
@@ -114,6 +115,17 @@ async def capture(args) -> None:
         await ctx.point_camera(tilt_deg=-90.0, pan_deg=0.0, fov_deg=80.0)
     finally:
         client.disconnect()
+
+
+async def transit(ctrl, terrain, start_ne, target, clear_m: float = 40.0, speed: float = 6.0) -> None:
+    """Fly to ``target`` (NED) over the terrain: climb to ``clear_m`` above the highest ground along the
+    straight line first (trees reach ~31 m), cross at that height, then go down to the target."""
+    a, b = np.asarray(start_ne[:2], float), np.asarray(target[:2], float)
+    top = min(float(terrain.down_at(*(a + (b - a) * f))) for f in np.linspace(0.0, 1.0, 60)) - clear_m
+    cruise = min(top, float(target[2]))
+    await asyncio.wait_for(ctrl.goto([float(a[0]), float(a[1]), cruise], 3.0), 120)
+    await asyncio.wait_for(ctrl.goto([float(b[0]), float(b[1]), cruise], speed), 300)
+    await asyncio.wait_for(ctrl.goto(list(map(float, target)), 3.0), 120)
 
 
 def main() -> None:

@@ -1,4 +1,5 @@
-"""The demo movie "The Golden Hour": one command per production step (docs/demo_movie.md).
+"""The demo movies ("The Golden Hour"; the disaster films "landslide" and "avalanche"): one command per
+production step (docs/demo_movie.md). Pick a film with --name (default golden_hour).
 
     python tools/demo_movie/film.py editor                      # start the editor for filming
     python tools/demo_movie/film.py probe                       # P0: what the editor side has
@@ -14,6 +15,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -24,9 +26,24 @@ sys.path.insert(0, str(ROOT / "tools"))
 
 from demo_movie import ue_exec  # noqa: E402
 
-PROJECT = ROOT / "unreal" / "VIVID2Env" / "VIVID2Env.uproject"
+# the editor project (from a git worktree, point this at the main checkout: its Content has the untracked packs)
+PROJECT = Path(os.environ.get("VIVID2_UPROJECT") or ROOT / "unreal" / "VIVID2Env" / "VIVID2Env.uproject")
 UE_DIR = Path(__file__).resolve().parent / "ue"
-FILM_DIR = ROOT / "runs" / "_film"
+FILM_DIR = Path(os.environ.get("VIVID2_FILM_DIR") or ROOT / "runs" / "_film")
+RUNS = Path(os.environ.get("VIVID2_RUNS_DIR") or ROOT / "runs")
+
+# the films: the run each one re-enacts by default, and the map the editor opens for it. The disaster films
+# re-enact Claude's runs of 2026-11-27 (closer looks aimed at the candidate; the avalanche's injured skier in
+# the Unconscious pose), flown for the films with campaigns of one run each (films_v2_<disaster>).
+FILMS = {
+    "golden_hour": {"level": "/Game/VIVID2/Maps/ForestFire"},
+    "landslide": {"level": "/Game/VIVID2/Maps/Landslide",
+                  "run": "films_v2_landslide/films_v2_landslide/vlm-claude-opus-5-5/landslide_sar_01-10a3b3e0"},
+    "landslide_before": {"level": "/Game/VIVID2/Maps/LandslideBefore"},
+    "avalanche": {"level": "/Game/VIVID2/Maps/Avalanche",
+                  "run": "films_v2_avalanche/films_v2_avalanche/vlm-claude-opus-5-5/avalanche_sar_01-018c61f1"},
+}
+DISASTERS = ("landslide", "avalanche")
 
 HIKER_BPS = ["/Game/VIVID2/Targets/VIVID2_Hiker_RedJacket_LyingSide", "/Game/VIVID2/Targets/VIVID2_Hiker_YellowJacket_Waving"]
 DRONE_MESHES = ["/Drone/Quadrotor1", "/Drone/PropellerRed", "/Drone/PropellerWhite"]
@@ -69,15 +86,26 @@ def cmd_probe_plan(a) -> None:
     write_plan(probe_plan(load_run(a.run), a.frame))
 
 
-def _story(run_dir):
+def default_run(name: str) -> str:
+    run = FILMS.get(name, {}).get("run")
+    if not run:
+        sys.exit(f"--run is needed for {name}")
+    return str(RUNS / run)
+
+
+def _story(run_dir, name: str = "golden_hour"):
     from demo_movie.run_data import load_run
     from demo_movie.story import build_story
+    if name in DISASTERS:
+        return build_story(load_run(run_dir), people=None)
     return build_story(load_run(run_dir))
 
 
 def cmd_plan(a) -> None:
+    if a.name in DISASTERS:
+        return plan_disaster(a)
     from demo_movie.golden_plan import golden_plan
-    story = _story(a.run)
+    story = _story(a.run or default_run(a.name))
     for note in story.notes:
         print(f"  note: {note}")
     for tid, f in story.finds.items():
@@ -88,20 +116,42 @@ def cmd_plan(a) -> None:
     write_plan(plan)
 
 
+def plan_disaster(a) -> None:
+    from demo_movie import disaster_plan as dp
+    run = a.run or default_run(a.name)
+    story = _story(run, a.name)
+    for note in story.notes:
+        print(f"  note: {note}")
+    for tid, f in story.finds.items():
+        print(f"  {tid}: found at {f.report_rt:.1f} s, {f.error_m:.1f} m off, frame {f.frame_id}, "
+              f"closer look {'yes' if f.verify else 'no'} (from frame {f.survey_frame}, best close-up {f.closeup_frame})")
+    for v in story.looks:
+        print(f"  closer look {v['start']:.1f}-{(v['end'] or 0):.1f} s from frame {v['frame_id']}: {v['found'] or 'nobody'}")
+    plans = dp.landslide_plans(story) if a.name == "landslide" else (dp.avalanche_plan(story),)
+    for plan in plans:
+        plan["run_dir"] = str(Path(run).resolve())
+        write_plan(plan)
+
+
 def cmd_compose(a) -> None:
     import time
     from demo_movie import compose as cp
     from demo_movie.edit import timeline
     from demo_movie.encode import VideoOut
     plan = json.loads((film_dir(a.name) / "plan.json").read_text(encoding="utf-8"))
-    story = _story(a.run or plan["run_dir"])
+    story = _story(a.run or plan["run_dir"], a.name)
     root = film_dir(a.name) / "ue" / a.preset
     quad, gimbal = film_dir(a.name) / "quad", film_dir(a.name) / "gimbal"
     from demo_movie import claude_frames
     from demo_movie.run_data import load_run
     contrast = load_run(a.contrast_run) if a.contrast_run else None
-    items = timeline(story, plan, root, quad if quad.exists() else None, claude_frames.load(film_dir(a.name)),
-                     gimbal if gimbal.exists() else None, contrast)
+    if a.name in DISASTERS:
+        from demo_movie import disaster_edit
+        items = disaster_edit.timeline(a.name, story, plan, root, film_dir(a.name),
+                                       before_root=film_dir(f"{a.name}_before") / "ue" / a.preset)
+    else:
+        items = timeline(story, plan, root, quad if quad.exists() else None, claude_frames.load(film_dir(a.name)),
+                         gimbal if gimbal.exists() else None, contrast)
     print(f"cut: {len(items)} shots, {sum(it.n for it in items)} frames ({sum(it.n for it in items) / 30:.1f} s)")
     out = Path(a.out) if a.out else film_dir(a.name) / f"{a.name}{'' if a.preset == 'final' else '_' + a.preset}.mp4"
     w, h = (1920, 1080) if not a.half else (960, 540)
@@ -169,7 +219,8 @@ def main(argv=None) -> None:
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = p.add_subparsers(dest="cmd", required=True)
     s = sub.add_parser("editor", help="start the Unreal editor with MCP + Python remote execution")
-    s.add_argument("--level", default="/Game/VIVID2/Maps/ForestFire")
+    s.add_argument("--level", default="/Game/VIVID2/Maps/ForestFire",
+                   help="map to open (landslide: /Game/VIVID2/Maps/Landslide; avalanche: /Game/VIVID2/Maps/Avalanche)")
     s.set_defaults(fn=cmd_editor)
     s = sub.add_parser("probe", help="P0: check the editor has what the film needs")
     s.set_defaults(fn=cmd_probe)
@@ -178,7 +229,8 @@ def main(argv=None) -> None:
     s.add_argument("--frame", type=int, default=67)
     s.set_defaults(fn=cmd_probe_plan)
     s = sub.add_parser("plan", help="plan the story shots from the real run (plan.json)")
-    s.add_argument("--run", required=True)
+    s.add_argument("--name", default="golden_hour", choices=[k for k in FILMS if k != "landslide_before"])
+    s.add_argument("--run", help="run directory (default: the film's run, see FILMS)")
     s.set_defaults(fn=cmd_plan)
     s = sub.add_parser("compose", help="data shots + edit + encode (placeholders for unrendered shots)")
     s.add_argument("--name", default="golden_hour")

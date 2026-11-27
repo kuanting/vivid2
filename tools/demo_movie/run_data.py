@@ -174,7 +174,8 @@ class FilmRun:
             d = s.get("drone", self.drones[0])
             e = next((x for x in ends if x.get("drone", self.drones[0]) == d and x["rt"] >= s["rt"]), None)
             km["verify"].append({"drone": d, "start": s["rt"], "end": e["rt"] if e else None,
-                                 "candidate": s.get("candidate"), "event": s})
+                                 "candidate": s.get("candidate"), "event": s,
+                                 "confirmed": bool(e and e.get("confirmed"))})
         for r in self.reports():
             km["reports"].append({"drone": r.get("drone", self.drones[0]), "rt": r["rt"], "ned": r["ned"],
                                   "frame_id": r.get("frame_id")})

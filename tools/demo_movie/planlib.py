@@ -13,6 +13,7 @@ from vivid2 import terrain as terrain_mod
 
 TARGETS = "/Game/VIVID2/Targets"
 FIRES = "/Game/VIVID2/Fire"
+CLUES = "/Game/VIVID2/Clues"
 FILM_LEVEL = "/Game/VIVID2/Demo/Maps/ForestFire_Film"
 BASE_LEVEL = "/Game/VIVID2/Maps/ForestFire"
 FPS = 30
@@ -43,6 +44,16 @@ def scene_actors(meta: Dict[str, Any], hikers: bool = True, decoys: bool = True,
     if fires:
         out += [placed(f, FIRES) for f in meta.get("fires", [])]
     return out
+
+
+def clue_actors(meta: Dict[str, Any]) -> List[Dict[str, Any]]:
+    """The damage task's clues where the run placed them (decoy blueprints live with the targets)."""
+    return [placed(c, CLUES if c["asset"].startswith("VIVID2_Clue_") else TARGETS) for c in meta.get("clues") or []]
+
+
+def film_levels(base_map: str) -> Dict[str, str]:
+    """The film level (persistent, never cooked) that streams a benchmark map in."""
+    return {"film": f"/Game/VIVID2/Demo/Maps/{base_map}_Film", "base": f"/Game/VIVID2/Maps/{base_map}"}
 
 
 class Ground:
@@ -149,5 +160,6 @@ def plan_doc(name: str, actors: List[Dict[str, Any]], shots: List[Dict[str, Any]
                 raise ValueError(f"shot {s['id']}: unknown actor {tr['actor']}")
         if s["camera"]["actor"] not in names:
             raise ValueError(f"shot {s['id']}: unknown camera {s['camera']['actor']}")
-    return dict({"name": name, "fps": FPS, "level": {"film": FILM_LEVEL, "base": BASE_LEVEL},
+    level = extra.pop("level", None) or {"film": FILM_LEVEL, "base": BASE_LEVEL}
+    return dict({"name": name, "fps": FPS, "level": level,
                  "seq_dir": f"/Game/VIVID2/Demo/Sequences/{name}", "actors": actors, "shots": shots}, **extra)
