@@ -404,6 +404,15 @@ and a null control (nothing damaged).
   fog), campaign `campaigns/landslide_v1.jsonc`. The slide falls 185 m from the scar to its toe,
   so they fly a terrain-following survey (`search_area.altitude_ref: "terrain"`, see
   [missions.md](missions.md)).
+- **Harder scenarios (landslide v2):** `landslide_sar_03` (morning, low sun) and `_04` (midday
+  haze), campaign `campaigns/landslide_v2.jsonc`.
+  - **People:** buried to the chest or shoulders, in grey, black and olive, beside boulders and
+    logs; one lies in black on the dark debris.
+  - **Decoys:** a tarp, a barrel and a tent on the debris.
+  - **Buried victims:** 3–6 m inside the debris edge, so the debris map has to reach the edge.
+  - **Placement:** every spot is 1–2 m from the boulder or log beside it and clear of all the
+    debris. The spots were found by replaying the debris step offline
+    (`tools/build_landslide.debris_actors` is seeded); people have no jitter, so they stay there.
 
 ### Avalanche
 

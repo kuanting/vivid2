@@ -3,5 +3,5 @@
 {
   "name": "landslide_v1",
   "sim_config_dir": "../sim_config",
-  "scenarios": ["../scenarios/landslide/landslide_*.jsonc"]
+  "scenarios": ["../scenarios/landslide/landslide_sar_01.jsonc", "../scenarios/landslide/landslide_sar_02.jsonc"]
 }

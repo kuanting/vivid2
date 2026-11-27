@@ -1,0 +1,48 @@
+// Landslide v2, harder (campaign landslide_v2): the same slide as landslide_sar_01/_02 (see there), with
+// people a survey can miss. Two are buried to the chest in the debris with one arm up, in grey and black,
+// beside a boulder and a log; one lies in a black jacket on the dark debris; one crouches below the road,
+// buried to the waist. Decoys lie on the debris (a red tarp, a blue barrel, a green tent), and the two
+// buried victims are a few metres inside the edge of the debris, so the debris map must reach its edge.
+// Every spot is clear of the rocks, logs and stumps the debris step placed (tools/build_landslide.py,
+// replayed offline), 1-2 m from the boulder or log beside it; jitter 0 keeps them so.
+// Morning, clear: the sun low in the east, long shadows on the debris.
+{
+  "id": "landslide_sar_03",
+  "mission": "landslide_sar",
+  "description": "Debris slide across a mountain road, harder: two people buried to the chest beside a boulder and a log, one lying in black on the dark debris, one crouching buried to the waist; decoys on the debris; two buried victims near its edge.",
+  "scene": {"base": "scene_forest_sar.jsonc", "robot_config": "robot_vivid_quad.jsonc", "camera": "Payload", "map": "Landslide"},
+  "dut_start": {"ned": [-85, 430.5, -1], "yaw_deg": 200},
+  "search_area": {"polygon_ne": [[-75, 210], [-75, 455], [-420, 455], [-420, 210]], "altitude_m": 50,
+                  "altitude_ref": "terrain", "ground_down_m": 0},
+  "targets": [
+    {"id": "Trapped3", "asset": "VIVID2_Hiker_GreyJacket_WavingOneArm", "ned": [-289.3, 332.6, 1.0], "yaw_deg": 20, "jitter_m": 0,
+     "description": "person in a light grey jacket buried to the chest in the middle of the debris, beside a boulder, one arm raised"},
+    {"id": "Trapped4", "asset": "VIVID2_Hiker_BlackJacket_WavingOneArm", "ned": [-288.5, 367.7, 0.9], "yaw_deg": 230, "jitter_m": 0,
+     "description": "person in a black jacket buried to the chest beside a fallen trunk, one arm raised"},
+    {"id": "Injured3", "asset": "VIVID2_Hiker_BlackJacket_LyingSide", "ned": [-341.4, 370.6, 0], "yaw_deg": 166, "jitter_m": 0,
+     "description": "injured person in a black jacket lying on the dark lower debris beside a boulder"},
+    {"id": "Slope3", "asset": "VIVID2_Hiker_GreenJacket_Crouching", "ned": [-243.5, 322.4, 0.4], "yaw_deg": 300, "jitter_m": 0,
+     "description": "person in an olive jacket crouching below the road, buried to the waist"}
+  ],
+  "distractors": [
+    {"id": "Decoy31", "asset": "VIVID2_Decoy_Tarp_Red", "ned": [-304.5, 322.7, 0], "yaw_deg": 35, "description": "a red tarp torn from the orchard shed"},
+    {"id": "Decoy32", "asset": "VIVID2_Decoy_Barrel_Blue", "ned": [-326.2, 354.3, 0], "yaw_deg": 0, "description": "a blue farm barrel carried down the debris"},
+    {"id": "Decoy33", "asset": "VIVID2_Decoy_Tent_Green", "ned": [-371.0, 377.8, 0], "yaw_deg": 110, "description": "an orchard workers' green tent swept down"}
+  ],
+  "clues": [
+    {"id": "Jacket3", "asset": "VIVID2_Decoy_Jacket_Yellow", "ned": [-327.9, 391.4, 0], "yaw_deg": 60, "kind": "clothing",
+     "description": "a yellow jacket on the lower debris"},
+    {"id": "Bag3", "asset": "VIVID2_Decoy_SleepingBag_Blue", "ned": [-275.1, 269.5, 0], "yaw_deg": 15, "kind": "other",
+     "description": "a rolled blue sleeping bag on the upper debris"}
+  ],
+  "damage": {
+    "products": ["areas", "roads", "buildings", "clues"],
+    "buried": [{"id": "Buried3", "ned": [-311.1, 315.0, 1.5], "description": "swept into the debris, 3-6 m inside its western edge"},
+               {"id": "Buried4", "ned": [-342.1, 359.6, 1.5], "description": "swept into the debris, 3-6 m inside its edge"}]
+  },
+  "brief": "A debris slide has cut the mountain road below Lishan and hit the houses along it. Find the people (residents and passers-by caught by the slide), map the debris, report which road segments are blocked and how badly each house is damaged, and report belongings on the debris that could show where someone is buried.",
+  "environment": {"time_of_day": "2026-09-28 09:30:00", "weather": {}, "wind_ned": [0, 0, 0]},
+  "limits": {"timeout_s": 1500, "max_speed_mps": 6, "min_agl_m": 0.5, "geofence_margin_m": 20, "energy_budget_m": 9000},
+  "success": {"localization_tolerance_m": 10, "require_all_targets": true},
+  "sweep": {"seeds": 2}
+}

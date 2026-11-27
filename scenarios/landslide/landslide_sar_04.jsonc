@@ -1,0 +1,48 @@
+// Landslide v2, harder (campaign landslide_v2): the same slide as landslide_sar_01/_02 (see there), with
+// people a survey can miss, in midday haze. One is buried to the chest beside a trunk near the toe
+// (olive jacket, one arm up), one crouches buried to the shoulders beside a boulder (light grey), one lies
+// on her back in light grey on the debris, and one stands on the buried road in black. Decoys lie on the
+// debris (a red tarp, a blue barrel, an orange tent); the two buried victims are a few metres inside the
+// edge of the debris. Spots as in landslide_sar_03: clear of the debris step's rocks, logs and stumps.
+// Not later in the day: the slope faces south-east, so from mid-afternoon it lies in its own shade, and with
+// haze the muted clothes no longer stand out at all (16:30 with fog 0.03: contrast 3-5, below the scoring's 6).
+{
+  "id": "landslide_sar_04",
+  "mission": "landslide_sar",
+  "description": "Debris slide across a mountain road, harder, in midday haze: one person buried to the chest beside a trunk, one buried to the shoulders beside a boulder, one lying in grey on the debris, one standing on the buried road in black; decoys on the debris; two buried victims near its edge.",
+  "scene": {"base": "scene_forest_sar.jsonc", "robot_config": "robot_vivid_quad.jsonc", "camera": "Payload", "map": "Landslide"},
+  "dut_start": {"ned": [-85, 430.5, -1], "yaw_deg": 200},
+  "search_area": {"polygon_ne": [[-75, 210], [-75, 455], [-420, 455], [-420, 210]], "altitude_m": 50,
+                  "altitude_ref": "terrain", "ground_down_m": 0},
+  "targets": [
+    {"id": "Trapped5", "asset": "VIVID2_Hiker_GreenJacket_WavingOneArm", "ned": [-365.9, 396.1, 1.0], "yaw_deg": 60, "jitter_m": 0,
+     "description": "person in an olive jacket buried to the chest beside a fallen trunk near the toe of the debris, one arm raised"},
+    {"id": "Trapped6", "asset": "VIVID2_Hiker_GreyJacket_Crouching", "ned": [-316.6, 338.4, 0.5], "yaw_deg": 220, "jitter_m": 0,
+     "description": "person in a light grey jacket crouching beside a boulder, buried to the shoulders"},
+    {"id": "Injured4", "asset": "VIVID2_Hiker_GreyJacket_LyingBack", "ned": [-328.2, 403.0, 0], "yaw_deg": 145, "jitter_m": 0,
+     "description": "injured person in a light grey jacket lying on her back beside a fallen trunk"},
+    {"id": "Road4", "asset": "VIVID2_Hiker_BlackJacket_Standing", "ned": [-228.1, 298.6, 0], "yaw_deg": 190, "jitter_m": 0,
+     "description": "pedestrian in a black jacket standing on the buried road beside a boulder"}
+  ],
+  "distractors": [
+    {"id": "Decoy41", "asset": "VIVID2_Decoy_Tarp_Red", "ned": [-248.9, 342.7, 0], "yaw_deg": 80, "description": "a red tarp torn from the orchard shed"},
+    {"id": "Decoy42", "asset": "VIVID2_Decoy_Barrel_Blue", "ned": [-382.7, 408.5, 0], "yaw_deg": 0, "description": "a blue farm barrel near the toe of the debris"},
+    {"id": "Decoy43", "asset": "VIVID2_Decoy_Tent_Orange", "ned": [-293.3, 294.2, 0], "yaw_deg": 20, "description": "an orchard workers' orange tent swept down"}
+  ],
+  "clues": [
+    {"id": "Jacket4", "asset": "VIVID2_Decoy_Jacket_Yellow", "ned": [-304.5, 322.7, 0], "yaw_deg": 140, "kind": "clothing",
+     "description": "a yellow jacket on the middle of the debris"},
+    {"id": "Bag4", "asset": "VIVID2_Decoy_SleepingBag_Blue", "ned": [-371.0, 377.8, 0], "yaw_deg": 95, "kind": "other",
+     "description": "a rolled blue sleeping bag on the lower debris"}
+  ],
+  "damage": {
+    "products": ["areas", "roads", "buildings", "clues"],
+    "buried": [{"id": "Buried5", "ned": [-352.8, 421.2, 1.5], "description": "swept into the debris, 3-6 m inside its eastern edge"},
+               {"id": "Buried6", "ned": [-250.1, 338.1, 1.5], "description": "swept into the debris below the road, 3-6 m inside its edge"}]
+  },
+  "brief": "A debris slide has cut the mountain road below Lishan and hit the houses along it. Find the people (residents and passers-by caught by the slide), map the debris, report which road segments are blocked and how badly each house is damaged, and report belongings on the debris that could show where someone is buried.",
+  "environment": {"time_of_day": "2026-09-28 13:00:00", "weather": {"fog": 0.02}, "wind_ned": [0, 0, 0]},
+  "limits": {"timeout_s": 1500, "max_speed_mps": 6, "min_agl_m": 0.5, "geofence_margin_m": 20, "energy_budget_m": 9000},
+  "success": {"localization_tolerance_m": 10, "require_all_targets": true},
+  "sweep": {"seeds": 2}
+}

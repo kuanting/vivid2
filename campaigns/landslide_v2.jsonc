@@ -1,0 +1,8 @@
+// Landslide v2: the Landslide map's slide with harder people to find (buried to the chest or shoulders
+// in muted colours beside boulders and logs, a dark figure lying on dark debris), decoys on the debris,
+// and buried victims near the debris edge. Same map, search area and scoring as landslide_v1.
+{
+  "name": "landslide_v2",
+  "sim_config_dir": "../sim_config",
+  "scenarios": ["../scenarios/landslide/landslide_sar_03.jsonc", "../scenarios/landslide/landslide_sar_04.jsonc"]
+}
