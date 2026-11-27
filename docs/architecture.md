@@ -255,6 +255,14 @@ and `hybrid` agents; `vivid2 run --verify on|off` overrides it), the reference
    depth image), never below its own floor of 8 m above the ground
    (`LOOK_MIN_AGL_M`; stacks under test may fly down to the scenario's
    `min_agl_m`, 0.5 m), and never above the survey altitude.
+   It comes down the line of sight of the photo that saw the candidate, so it
+   sees it past the same obstacles. There it points the search camera's
+   gimbal at the candidate, and points it straight down again afterwards.
+   Until 2026-11-26 the camera stayed pointing down. A person first seen at
+   the edge of a survey photo, which is where a lawnmower survey usually
+   first sees people, then stayed at the edge of the close-ups, cut off. In
+   the avalanche Claude runs the VLM then missed a person it had seen six
+   times. Runs since then have `"aim": "candidate"` in their `verify` settings.
 3. It takes up to three close-ups. For each one the VLM gets a full-resolution
    960 x 720 crop around the candidate (a digital zoom). It reports only if a
    majority confirm the target at 0.6 or more, located as the mean of those
