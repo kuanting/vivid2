@@ -117,10 +117,12 @@ def test_close_up_frames_carry_the_candidate_as_focus(tmp_path, blocks_run):
             return a, u
 
     r = FocusRecorder()
-    _fly(tmp_path, blocks_run, r)
+    _, world, _ = _fly(tmp_path, blocks_run, r)
     assert r.focus, "no close-up frame had a focus"
-    # coming closer along the line of sight keeps the candidate where it was in the image
-    assert all(abs(u - r.seen[0]) < 5 and abs(v - r.seen[1]) < 5 for u, v in r.focus)
+    # the survey photo saw the candidate off-centre; the close-ups are aimed at it: in the middle
+    assert np.hypot(r.seen[0] - world.W / 2, r.seen[1] - world.H / 2) > 100
+    assert all(abs(u - world.W / 2) < 10 and abs(v - world.H / 2) < 10 for u, v in r.focus)
+    assert world.gimbal.is_default()  # pointed back down for the survey
 
 
 def test_the_closer_look_comes_down_the_line_of_sight(tmp_path, blocks_run):

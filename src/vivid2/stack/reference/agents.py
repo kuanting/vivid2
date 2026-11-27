@@ -7,12 +7,12 @@ from typing import Any, Awaitable, Callable, Dict, List, Optional
 
 import numpy as np
 
-from vivid2.geo import nadir_footprint, pixel_ray_to_ground, pixel_to_world, world_to_pixel
+from vivid2.geo import nadir_footprint, pixel_ray_to_ground, pixel_to_world, world_to_pixel, yaw_deg_of
 from vivid2.hazards.fire import no_fly_ceiling_agl
 from vivid2.stack.base import (Agent, Assessment, DamageMapper, Frame, MissionContext, Perception, Planner, Reasoner,
                                TargetReport, UsageStats)
 from vivid2.stack.reference.controllers import DESCENT_MPS
-from vivid2.cameras import GIMBAL_SETTLE_S, GIMBAL_SLEW_DPS
+from vivid2.cameras import GIMBAL_SETTLE_S, GIMBAL_SLEW_DPS, wrap_deg
 from vivid2.stack.reference.lowflight import CanopyMap, Clearing, DipSettings, LookAround
 from vivid2.stack.reference.planners import FOLLOW_STEP_M, follow_down_at, follows_terrain
 from vivid2.terrain import TerrainModel
@@ -27,6 +27,7 @@ VERIFY_CLEARANCE_M = 10.0   # stay this far above the highest obstacle around th
 LOOK_MIN_AGL_M = 8.0
 VERIFY_RADIUS_M = 8.0       # ground radius checked for obstacles, and how far a confirmation may be from the candidate
 VERIFY_DESCENT_MPS = 3.0
+AIM_MIN_OFF_NADIR_DEG = 2.0  # a candidate closer than this to straight down is looked at without moving the camera
 
 # Dips into clearings (see lowflight.py)
 DIP_DESCENT_MPS = 3.0
@@ -482,7 +483,7 @@ class SearchAgent(LowFlightMixin, Agent):
             "dedup_radius_m": self.dedup_radius_m,
             "geolocate": "depth_or_terrain_ray",
             "verify": ({"candidate_confidence": self.candidate_confidence, "frames": self.verify_frames,
-                        "max": self.max_verifications, "approach": "line_of_sight",
+                        "max": self.max_verifications, "approach": "line_of_sight", "aim": "candidate",
                         "min_height_m": LOOK_MIN_AGL_M} if self.verify else False),
             **({"dip": self._lf_describe()} if self.low is not None else {}),  # old run hashes stay valid
             **({"look_around": self.look.describe()} if self.look is not None else {}),
@@ -722,6 +723,22 @@ class SearchAgent(LowFlightMixin, Agent):
                                                note=last[1].description))
         self._lf_event(ctx, "look_around", at=[spot.n, spot.e], looks=la.steps, votes=len(best), confirmed=confirmed)
 
+    async def _aim_at(self, ctx: MissionContext, ned: np.ndarray) -> bool:
+        """Point the search camera at ``ned`` from where the drone is; True if it moved (the caller
+        points it back down), False if the candidate is about straight below or there is no gimbal."""
+        pos, q = ctx.pose()
+        v = np.asarray(ned, float)[:3] - np.asarray(pos, float)[:3]
+        h = float(np.hypot(v[0], v[1]))
+        tilt = -math.degrees(math.atan2(float(v[2]), h))  # NED: v[2] > 0 is below the drone
+        if tilt <= -90.0 + AIM_MIN_OFF_NADIR_DEG:
+            return False  # (nearly) straight down already
+        pan = wrap_deg(math.degrees(math.atan2(v[1], v[0])) - yaw_deg_of(q))  # the gimbal pans around the drone
+        try:
+            await ctx.point_camera(tilt_deg=tilt, pan_deg=pan)
+        except NotImplementedError:
+            return False  # a context without a gimbal: look straight down, as before
+        return True
+
     def _is_new(self, ned: np.ndarray, known: List[np.ndarray]) -> bool:
         return all(np.linalg.norm(ned[:2] - k[:2]) > self.dedup_radius_m for k in known)
 
@@ -745,11 +762,13 @@ class SearchAgent(LowFlightMixin, Agent):
                       survey_down: float) -> Optional[TargetReport]:
         """Come closer along the line of sight and look again; a confirmed report, or None.
 
-        The look point lies on the line from the candidate to the camera that saw it,
-        so the candidate stays where it was in the image, unobstructed as it was, only
-        larger. (Straight overhead, a person seen at an angle under a crown's edge is
-        hidden by the crown.) Its height keeps VERIFY_CLEARANCE_M above the highest
-        obstacle around the candidate and under the look point, and LOOK_MIN_AGL_M.
+        The look point lies on the line from the candidate to the camera that saw it, so the
+        candidate is seen along the same line, unobstructed as it was, only larger. (Straight
+        overhead, a person seen at an angle under a crown's edge is hidden by the crown.) Its
+        height keeps VERIFY_CLEARANCE_M above the highest obstacle around the candidate and
+        under the look point, and LOOK_MIN_AGL_M. There the search camera is pointed at the
+        candidate (``_aim_at``), so it is in the middle of the close-ups, not where the survey
+        photo saw it: a person at the edge of that photo would stay at the edge, cut off.
         """
         m = ctx.mission
         ground = float(ned[2])  # the candidate sits on the ground
@@ -788,25 +807,30 @@ class SearchAgent(LowFlightMixin, Agent):
         looks = 0
         best_conf = 0.0
         last_t = frame.t_ns
-        while looks < self.verify_frames and len(yes) < need and (looks - len(yes)) <= self.verify_frames - need:
-            if ctx.should_stop():
-                break
-            close = await ctx.get_frame()
-            if close is None:
-                await ctx.sleep(NO_FRAME_RETRY_S)
-                continue
-            self._lf_observe(close)
-            looks += 1
-            last_t = close.t_ns
-            px = world_to_pixel(ned, close.cam_pos, close.cam_q, close.width, close.height, close.fov_deg)
-            inside = px is not None and 0 <= px[0] < close.width and 0 <= px[1] < close.height
-            close.focus = (px[0], px[1]) if inside else (close.width / 2.0, close.height / 2.0)
-            a, _ = await self._assess(ctx, close, phase="verify")
-            best_conf = max(best_conf, a.confidence if a.target_found else 0.0)
-            if a.target_found and a.pixel and a.confidence >= self.min_confidence:
-                at = geolocate(close, a.pixel[0], a.pixel[1], m.ground_down_m, m.terrain)
-                if at is not None and np.linalg.norm(at[:2] - ned[:2]) <= 2 * VERIFY_RADIUS_M + self.dedup_radius_m:
-                    yes.append((at, a, close))
+        aimed = await self._aim_at(ctx, ned)
+        try:
+            while looks < self.verify_frames and len(yes) < need and (looks - len(yes)) <= self.verify_frames - need:
+                if ctx.should_stop():
+                    break
+                close = await ctx.get_frame()
+                if close is None:
+                    await ctx.sleep(NO_FRAME_RETRY_S)
+                    continue
+                self._lf_observe(close)
+                looks += 1
+                last_t = close.t_ns
+                px = world_to_pixel(ned, close.cam_pos, close.cam_q, close.width, close.height, close.fov_deg)
+                inside = px is not None and 0 <= px[0] < close.width and 0 <= px[1] < close.height
+                close.focus = (px[0], px[1]) if inside else (close.width / 2.0, close.height / 2.0)
+                a, _ = await self._assess(ctx, close, phase="verify")
+                best_conf = max(best_conf, a.confidence if a.target_found else 0.0)
+                if a.target_found and a.pixel and a.confidence >= self.min_confidence:
+                    at = geolocate(close, a.pixel[0], a.pixel[1], m.ground_down_m, m.terrain)
+                    if at is not None and np.linalg.norm(at[:2] - ned[:2]) <= 2 * VERIFY_RADIUS_M + self.dedup_radius_m:
+                        yes.append((at, a, close))
+        finally:
+            if aimed:
+                await ctx.point_camera(tilt_deg=-90.0, pan_deg=0.0)  # back to straight down for the survey
         found: Optional[TargetReport] = None
         if len(yes) >= need:
             at = np.mean([y[0] for y in yes], axis=0)
