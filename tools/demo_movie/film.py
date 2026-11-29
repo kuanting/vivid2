@@ -33,12 +33,14 @@ FILM_DIR = Path(os.environ.get("VIVID2_FILM_DIR") or ROOT / "runs" / "_film")
 RUNS = Path(os.environ.get("VIVID2_RUNS_DIR") or ROOT / "runs")
 
 # the films: the run each one re-enacts by default, and the map the editor opens for it. The disaster films
-# re-enact Claude's runs of 2026-11-27 (closer looks aimed at the candidate; the avalanche's injured skier in
-# the Unconscious pose), flown for the films with campaigns of one run each (films_v2_<disaster>).
+# re-enact runs of the vlm stack with claude-opus-5-5, flown for the films with campaigns of one run each,
+# after closer looks began aiming at the candidate: the avalanche on 2026-11-27 (films_v2_avalanche; the
+# injured skier in the Unconscious pose: today's avalanche_sar_03), the landslide on 2026-11-29 on its mud
+# look (films_v3_landslide).
 FILMS = {
     "golden_hour": {"level": "/Game/VIVID2/Maps/ForestFire"},
     "landslide": {"level": "/Game/VIVID2/Maps/Landslide",
-                  "run": "films_v2_landslide/films_v2_landslide/vlm-claude-opus-5-5/landslide_sar_01-10a3b3e0"},
+                  "run": "films_v3_landslide/films_v3_landslide/vlm-claude-opus-5-5/landslide_sar_01-10a3b3e0"},
     "landslide_before": {"level": "/Game/VIVID2/Maps/LandslideBefore"},
     "avalanche": {"level": "/Game/VIVID2/Maps/Avalanche",
                   "run": "films_v2_avalanche/films_v2_avalanche/vlm-claude-opus-5-5/avalanche_sar_01-018c61f1"},

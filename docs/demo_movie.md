@@ -32,8 +32,9 @@ photo and AI sentence on screen comes from that run or from real model answers:
 * the counter-example: a false alarm of another stack (`coverage_yolo`) in another run of the same
   scenario (`--contrast-run`);
 * green boxes: the simulator's ground truth;
-* the AI's words and point: Claude's real answer to a recorded photo, through the benchmark's own
-  VLM reasoner (same prompt, schema and image bytes as a live run). A VLM answers with a verdict, a
+* the AI's words and point: a VLM's real answer to a recorded photo (Claude Opus 5.5's, offline),
+  through the benchmark's own VLM reasoner (same prompt, schema and image bytes as a live run). On
+  screen it is "the AI model", never named, as in the disaster films. A VLM answers with a verdict, a
   confidence, **one point** and its reasons, not a bounding box;
 * captions with numbers (time to find, localisation error, collisions, no-fly time) and the
   scorecard: the run's `result.json`.
@@ -106,12 +107,18 @@ so packaged builds are unchanged.
 
 Two more two-minute films, one per disaster scene, made with the same tools (`--name landslide`,
 `--name avalanche`). Unlike "The Golden Hour" they re-enact **Claude flying**: the runs are live benchmark runs
-of the `vlm` stack with `claude-opus-5-5`, flown for the films on 2026-11-27 with one-run campaigns
-(`runs/films_v2_landslide/...` and `runs/films_v2_avalanche/...`, the defaults in `film.py`'s `FILMS`), after
-closer looks began aiming the search camera at the candidate (so the person is in the middle of the close-ups)
-and the avalanche's injured skier got the `Unconscious` pose. Every word, point, closer look, position and
+of the `vlm` stack with `claude-opus-5-5`, flown for the films with one-run campaigns (the defaults in
+`film.py`'s `FILMS`), after closer looks began aiming the search camera at the candidate (so the person is in
+the middle of the close-ups):
+- avalanche: `runs/films_v2_avalanche/...`, flown on 2026-11-27 with the injured skier in the `Unconscious`
+  pose (it flew `avalanche_sar_01` edited that way; that setup is now `avalanche_sar_03`, and `_01` is back
+  as `avalanche_v1` flew it);
+- landslide: `runs/films_v3_landslide/...`, flown again on 2026-11-29 on the landslide's mud look (2026-11-28,
+  see environments.md), so the photos on screen match the rendered scenery. The 2026-11-27 run
+  (`runs/films_v2_landslide/...`) saw the pale debris. Every word, point, closer look, position and
 damage report on screen is Claude's real answer during that run (`decisions.jsonl`, `reports.jsonl`,
-`damage.jsonl`); nothing is asked offline. On screen the model is "Claude AI" (no version).
+`damage.jsonl`); nothing is asked offline. On screen the films call it "the AI model", never by name:
+VIVID 2 is made to compare AI models, and these runs flew one of them.
 
 Each film has four acts:
 1. the disaster:
@@ -121,16 +128,16 @@ Each film has four acts:
 2. the search: one drone, terrain following (logged height profile), the time-lapse map, live search photos,
    then one of two live captures (the sensor quad over the landslide debris; the gimbal zooming onto the
    buried skier);
-3. how Claude finds people, following whoever the run found:
+3. how the AI model finds people, following whoever the run found:
    - a sighting, the closer look, the confirmation with its point and words;
    - the reported position against the truth (the map crop is 60 m across, the tolerance ring to scale);
    - the other finds;
    - landslide: a sighting confirmed but reported outside the 10 m tolerance, if the run has one (both
      close-ups' points and the averaged position: a false alarm, and the person not found), else a closer
      look that found nobody; avalanche: the closer look at the skis;
-   - **the person Claude missed**, with its words on the best photo of them;
+   - **the person the AI model missed**, with its words on the best photo of them;
 4. the damage map:
-   - Claude's reports appearing as they were made;
+   - the AI model's reports appearing as they were made;
    - the map checked against the ground truth product by product, with the buried people;
    - a reported belonging;
    - the scorecard with the damage layer.
@@ -148,8 +155,8 @@ python tools/demo_movie/film.py ue-render --name landslide --preset final --shot
 python tools/demo_movie/film.py ue-build --name landslide_before
 python tools/demo_movie/film.py ue-render --name landslide_before --preset final
 # live captures (Play-In-Editor on the benchmark map, as for a run)
-python tools/demo_movie/capture_quad.py --scenario scenarios/landslide/landslide_sar_01.jsonc --at -298 346 --height 55 --out runs/_film/landslide/quad
-python tools/demo_movie/capture_gimbal.py --scenario scenarios/avalanche/avalanche_sar_01.jsonc --target Trapped1 --out runs/_film/avalanche/gimbal
+python tools/demo_movie/capture_quad.py --scenario scenarios/landslide/landslide_sar_01.jsonc --at -286 332 --height 36 --yaw 45 --out runs/_film/landslide/quad
+python tools/demo_movie/capture_gimbal.py --scenario scenarios/avalanche/avalanche_sar_03.jsonc --target Trapped1 --out runs/_film/avalanche/gimbal
 python tools/demo_movie/film.py compose --name landslide --preset final
 ```
 
@@ -158,7 +165,7 @@ How the pieces differ from "The Golden Hour":
 | Module | Does |
 |---|---|
 | `disaster_plan.py` | story shots of both films. Cameras that must see a subject search for a clear bearing with ground behind it (`pick_eye`: no sky or map edge behind the subject, which the 1 km maps show past their edge). Closer looks ride behind and above the drone, aimed between it and the person (`drone_follow`). Flight shots are anchored on places, not run times (`pass_time`: closer looks shift a survey's clock from run to run, the lanes stay); the take-off starts at the real lift-off; the last shot is the landing, or, with a link to the rescue team (no flight home), the end of the survey seen from downhill (`finish`). |
-| `disaster_shots.py` | single-drone photo feed, height profile, call map, Claude's damage map and its check against the truth, reported position (one close-up, or two: `TwoPointPosition`), belonging zoom, before/after wipe, 7-layer scorecard, a ring on a point in a render |
+| `disaster_shots.py` | single-drone photo feed, height profile, call map, the AI model's damage map and its check against the truth, reported position (one close-up, or two: `TwoPointPosition`), belonging zoom, before/after wipe, 7-layer scorecard, a ring on a point in a render |
 | `disaster_edit.py` | the two cuts (about 125 and 130 s); captions about the damage check, the gear and the finds come from the run's scores |
 
 The map plate is rendered at 3840 × 2160 from 450 m above the highest ground and reprojected through the

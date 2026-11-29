@@ -201,11 +201,11 @@ class CallMap(ds.MapShot):
 
 
 class DamageMap:
-    """Claude's damage map on the map plate, as it was reported over the run (time-lapse t0..t1):
+    """The AI model's damage map on the map plate, as it was reported over the run (time-lapse t0..t1):
     road segments (open / blocked), house grades, belongings, and the debris areas (reported at the end)."""
 
     def __init__(self, run: FilmRun, plate: ds.MapPlate, n: int, t0: float, t1: float, hold: int = 45,
-                 legend: str = "CLAUDE'S DAMAGE MAP"):
+                 legend: str = "THE AI MODEL'S DAMAGE MAP"):
         from vivid2.metrics.damage import check_reports
         self.run, self.plate, self.n, self.t0, self.t1, self.hold, self.legend = run, plate, n, t0, t1, hold, legend
         self.task = damage_task(run)
@@ -339,7 +339,7 @@ class DamageMap:
 
 
 class DamageCheck(DamageMap):
-    """Claude's final damage map, then the ground truth over it, product by product, with the run's scores."""
+    """The AI model's final damage map, then the ground truth over it, product by product, with the run's scores."""
 
     def __init__(self, run: FilmRun, plate: ds.MapPlate, n: int, buried_words: Optional[Dict[str, str]] = None):
         super().__init__(run, plate, n, run.duration, run.duration, hold=0)
@@ -459,7 +459,7 @@ class ReportedPosition:
     the point into a position with the depth at that pixel and the camera's pose), next to the truth."""
 
     def __init__(self, run: FilmRun, plate: ds.MapPlate, report: Dict[str, Any], target: str, point: Sequence[float],
-                 n: int, who: str = "Claude", name: str = "the person", averaged: int = 1):
+                 n: int, who: str = "the AI model", name: str = "the person", averaged: int = 1):
         self.run, self.plate, self.n, self.who, self.name = run, plate, n, who, name
         self.averaged = averaged  # the report is the mean of this many close-ups' positions
         self.rec = run.frame(report["frame_id"])
@@ -529,7 +529,7 @@ class TwoPointPosition(ReportedPosition):
     the run reported (the two geolocated points averaged) against the truth and the tolerance ring."""
 
     def __init__(self, run: FilmRun, plate: ds.MapPlate, report: Dict[str, Any], target: str,
-                 points: Sequence[Tuple[int, Sequence[float]]], n: int, who: str = "Claude", name: str = "the person"):
+                 points: Sequence[Tuple[int, Sequence[float]]], n: int, who: str = "the AI model", name: str = "the person"):
         super().__init__(run, plate, report, target, points[-1][1], n, who=who, name=name)
         self.looks = []
         for fid, px in points:
@@ -571,7 +571,7 @@ class TwoPointPosition(ReportedPosition):
                 cv2.drawMarker(out, (int(x0 + pu), int(y0 + pv)), CLAUDE, cv2.MARKER_CROSS, 14, 2, cv2.LINE_AA)
             ty.text(out, (x0, 40), f"CLOSE-UP {k + 1} · photo {lk['fid']}", 26, "semibold", alpha=a)
             words = "on " + ("her" if "she" in self.name else "him") if lk["off"] < 1 else f"{lk['off']:.0f} px off"
-            ty.text(out, (x0, y0 + ch + 14), f"{self.who}'s point: {words}", 26, "semibold",
+            ty.text(out, (x0, y0 + ch + 14), f"{self.who[:1].upper() + self.who[1:]}'s point: {words}", 26, "semibold",
                     color=(120, 255, 140) if lk["off"] < 1 else OUTSIDE_TOL, alpha=a)
         zw, zh = 900, 506
         a2 = ty.ease((i - 0.3 * n) / (0.12 * n))
@@ -610,7 +610,7 @@ class ClueZoom:
     projected into the photo) and the AI's note."""
 
     def __init__(self, run: FilmRun, report: Dict[str, Any], clue: Dict[str, Any], n: int, zoom_to: float = 4.0,
-                 who: str = "Claude"):
+                 who: str = "the AI model"):
         self.run, self.n, self.zoom_to, self.who = run, n, zoom_to, who
         self.rec = run.frame(report["frame_id"])
         self.img = cv2.imread(str(run.run_dir / self.rec["rgb"]))

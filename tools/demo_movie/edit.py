@@ -24,11 +24,15 @@ def _mmss(t: float) -> str:
     return f"{m}:{s:02d}"
 
 
-MODEL_NAMES = {"claude-opus-5-5": "Claude Opus 5.5", "claude-sonnet-5-5": "Claude Sonnet 5.5"}
+AI = "the AI model"  # the films name no model: VIVID 2 is made to compare AI models
+
+
+def cap(s: str) -> str:
+    return s[:1].upper() + s[1:]
 
 
 def _decisions(story: Story, claude: Dict[int, Dict[str, Any]]) -> List[Dict[str, Any]]:
-    """VLM assessments with words: Claude's offline answers (claude.jsonl) first, then the run's own."""
+    """VLM assessments with words: the offline answers (claude.jsonl) first, then the run's own."""
     return list(claude.values()) + [d for d in story.run.log["decisions"] if (d.get("output") or {}).get("description")
                                      and d.get("model") not in (None, "", "threshold")]
 
@@ -42,7 +46,7 @@ def _words(story: Story, frame_id: Optional[int], claude: Dict[int, Dict[str, An
             out = d.get("output") or {}
             return {"description": out.get("description", ""), "confidence": out.get("confidence"),
                     "pixel": out.get("pixel"), "found": out.get("target_found"),
-                    "model": MODEL_NAMES.get(d.get("model") or "", d.get("model") or "")}
+                    "model": ""}  # the panel says "AI ASSESSMENT", no model
     return None
 
 
@@ -70,12 +74,12 @@ def agent_label(story: Story) -> str:
     if cfg.get("perception") == "gt_perception":
         who = "reference team (ground-truth eyes)"
     else:
-        who = MODEL_NAMES.get(model, model or cfg.get("agent", story.run.meta.get("agent", "")))
+        who = "AI model under test" if model else cfg.get("agent", story.run.meta.get("agent", ""))
     return f"{who} · {team.get('mode', 'single')} · {team.get('size', 1)} drones"
 
 
 def _find_words(story: Story, tid: str, claude: Dict[int, Dict[str, Any]], found: bool) -> Optional[int]:
-    """The photo of a hiker whose Claude assessment is found (or not found), the most confident first."""
+    """The photo of a hiker whose offline assessment is found (or not found), the most confident first."""
     best, best_c = None, -1.0
     for fid, d in claude.items():
         out = d.get("output") or {}
@@ -158,11 +162,11 @@ def timeline(story: Story, plan: Dict[str, Any], render_root: Path, quad_dir: Op
         f_unsure = _find_words(story, CHEN, claude, False) or fc.survey_frame
         f_found = _find_words(story, CHEN, claude, True) or fc.closeup_frame or fc.frame_id
         w_unsure, w_found = _words(story, f_unsure, claude), _words(story, f_found, claude)
-        who = (w_found or w_unsure or {}).get("model") or "the AI"
+        who = AI
         s12 = cp.Concat([seq("S12", 45, label="the search camera's view"),
                          ds.DetectionZoom(run, f_unsure, CHEN, 180, words=w_unsure, zoom_to=3.0)], dissolve=15)
         items.append(cp.Item("S12", s12, [cp.Caption("How the AI finds a hiker", "", 8, 50),
-                                          cp.Caption(f"1 · {who} checks every search photo",
+                                          cp.Caption(f"1 · {cap(who)} checks every search photo",
                                                      "from 55 m: a speck of red — not sure", 56)], "dissolve:10"))
         items.append(cp.Item("S13", seq("S13", 180, label="the closer look at Chen"),
                              [cp.Caption("2 · Not sure? Fly closer",
@@ -208,13 +212,13 @@ def timeline(story: Story, plan: Dict[str, Any], render_root: Path, quad_dir: Op
 
     # Act IV - scored
     items.append(cp.Item("S16", ds.Scorecard(run, 180, agent_label(story)),
-                         [cp.Caption("Same mission, any AI stack", "YOLO · Claude · yours", 100)], "dissolve:10", grade=False))
+                         [cp.Caption("Same mission, any AI stack", "detectors · vision-language models · yours", 100)], "dissolve:10", grade=False))
     end = ty.card([("VIVID 2", 120, "display"), ("Virtual Validation for AI Drones", 44, "light"),
                    ("open benchmark · MIT · github.com/kuanting/vivid2", 30, "regular")])
     ty.text(end, (ty.W // 2, ty.H - 92),
             f"Flights re-enacted from VIVID 2 run {run.meta.get('run_id', '')} ({agent_label(story)}); the search-camera demo is a live capture.",
             22, "light", color=(170, 170, 170), anchor="ma", shadow=False)
-    ty.text(end, (ty.W // 2, ty.H - 58), "Claude's words are its real answers on the recorded photos. All on-screen data is real.",
+    ty.text(end, (ty.W // 2, ty.H - 58), "The AI model's words are its real answers on the recorded photos. All on-screen data is real.",
             22, "light", color=(170, 170, 170), anchor="ma", shadow=False)
     items.append(cp.Item("S17", cp.Fn(120, lambda i: end), [], "dissolve:12", grade=False))
     return items

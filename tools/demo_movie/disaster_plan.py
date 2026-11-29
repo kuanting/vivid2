@@ -1,5 +1,5 @@
 """The story shots of the disaster films ("The Road Is Cut": Landslide; "White Silence": Avalanche),
-planned from Claude's real runs (vlm-claude-opus-5-5 in landslide_v1 / avalanche_v1).
+planned from real runs of the vlm stack (film.FILMS: one-run campaigns flown for the films).
 
 Like ``golden_plan.py``: the drone flies its logged path (one key per film frame), people and clues
 stand where the run placed them, and a shot that re-enacts part of the run maps run time [t0, t1]

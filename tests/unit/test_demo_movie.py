@@ -260,10 +260,16 @@ def test_pass_time_finds_the_lane_pass_outside_closer_looks(tmp_path):
         pass_time(story, (10.0, 0.0), (1.0, 0.0), max_off_m=2.0)
 
 
-def test_ai_name_and_damage_words():
+def test_films_name_no_model_and_damage_words():
     from types import SimpleNamespace
-    from demo_movie.disaster_edit import ai_name, damage_words, found_clue
-    assert ai_name("claude-opus-5-5") == "Claude AI" and ai_name(None) == "the AI model"
+    from demo_movie import disaster_edit, disaster_shots, edit
+    from demo_movie.disaster_edit import damage_words, found_clue
+    # VIVID 2 compares AI models: the films call the one that flew "the AI model", never by name
+    assert disaster_edit.AI == "the AI model" and disaster_edit.cap(disaster_edit.AI) == "The AI model"
+    for mod in (disaster_edit, disaster_shots, edit):
+        code = [l.split("#")[0] for l in Path(mod.__file__).read_text(encoding="utf-8").splitlines()]
+        strings = [l for l in code if '"' in l and '"""' not in l]
+        assert not [l for l in strings if "Claude" in l or "CLAUDE'S" in l or "Opus" in l]
     run = SimpleNamespace(
         meta={"clues": [{"id": "Skis1", "asset": "VIVID2_Clue_Skis_Orange"}, {"id": "Pack1", "asset": "VIVID2_Clue_Backpack_Red"}]},
         result={"metrics": {"damage": {"areas": {"debris": {"recall": 0.52}},

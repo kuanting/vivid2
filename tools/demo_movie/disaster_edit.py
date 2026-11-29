@@ -21,7 +21,7 @@ from demo_movie import data_shots as ds
 from demo_movie import disaster_shots as dz
 from demo_movie import typo as ty
 from demo_movie.disaster_plan import FRAMES, landslide_subjects
-from demo_movie.edit import _mmss
+from demo_movie.edit import AI, _mmss, cap
 from demo_movie.story import Story
 
 FPS = 30
@@ -29,12 +29,6 @@ GREEN = (120, 255, 140)
 
 
 # -- the run's own words ------------------------------------------------------------------------
-
-def ai_name(model: Optional[str]) -> str:
-    """How the films name the run's model: the maker and "AI", no version ("Claude AI")."""
-    m = (model or "").lower()
-    return "Claude AI" if m.startswith("claude") else "the AI model"
-
 
 def decision(story: Story, frame_id: Optional[int]) -> Optional[Dict[str, Any]]:
     """Claude's assessment of a photo during the run: its words, confidence, point, verdict."""
@@ -45,7 +39,7 @@ def decision(story: Story, frame_id: Optional[int]) -> Optional[Dict[str, Any]]:
         return None
     out = d["output"]
     return {"description": out.get("description", ""), "confidence": out.get("confidence"), "pixel": out.get("pixel"),
-            "found": out.get("target_found"), "model": ai_name(d.get("model"))}
+            "found": out.get("target_found"), "model": ""}  # the panel says "AI ASSESSMENT", no model
 
 
 def best_found_frame(story: Story, tid: str, lo: float, hi: float) -> Optional[int]:
@@ -78,7 +72,7 @@ def missed_frame(story: Story, tid: str) -> Optional[int]:
 
 def agent_label(story: Story) -> str:
     cfg = story.run.result.get("agent_config") or {}
-    return f"{ai_name(cfg.get('reasoner_model'))} · one drone · run {story.run.meta.get('run_id', '')}"
+    return f"AI model under test · one drone · run {story.run.meta.get('run_id', '')}"
 
 
 def claude_report(story: Story, tid: str) -> Optional[Dict[str, Any]]:
@@ -88,12 +82,11 @@ def claude_report(story: Story, tid: str) -> Optional[Dict[str, Any]]:
 def end_card(story: Story, title: str, live: str) -> np.ndarray:
     end = ty.card([("VIVID 2", 120, "display"), ("Virtual Validation for AI Drones", 44, "light"),
                    (title, 36, "regular"), ("open benchmark · MIT · github.com/kuanting/vivid2", 30, "regular")])
-    model = (story.run.result.get("agent_config") or {}).get("reasoner_model")
     ty.text(end, (ty.W // 2, ty.H - 92),
-            f"The flight re-enacts VIVID 2 run {story.run.meta.get('run_id', '')} ({ai_name(model)} flying one drone); "
+            f"The flight re-enacts VIVID 2 run {story.run.meta.get('run_id', '')} (an AI model flying one drone); "
             f"the {live} is a live capture.", 22, "light",
             color=(170, 170, 170), anchor="ma", shadow=False)
-    ty.text(end, (ty.W // 2, ty.H - 58), "Claude's words, points and damage reports are its real answers during that run. "
+    ty.text(end, (ty.W // 2, ty.H - 58), "The AI model's words, points and damage reports are its real answers during that run. "
             "All on-screen data is real.", 22, "light", color=(170, 170, 170), anchor="ma", shadow=False)
     return end
 
@@ -111,8 +104,7 @@ class Common:
         self.plate = dz.OrthoPlate(self.run, self.shots.get("MAP", {}).get("map_plate"), map_png if map_png.exists() else None)
         res = self.run.result.get("metrics", {})
         self.mission, self.safety = res.get("mission", {}), res.get("safety", {})
-        self.who = ai_name((self.run.result.get("agent_config") or {}).get("reasoner_model") or "claude")
-        self.short = self.who.split(" ")[0]  # "Claude"
+        self.who = AI
 
     def seq(self, sid: str, n: Optional[int] = None, offset: int = 0, label: str = "", root: Optional[Path] = None):
         return cp.Seq(root or self.root, sid, n or self.F[sid], offset, label or sid)
@@ -155,7 +147,7 @@ class Common:
             return cp.Fn(n, lambda i: ty.card([("(no point to locate)", 40, "regular")]))
         f = self.story.finds.get(tid)
         k = len(verify_points(self.story, f.verify)) if f is not None and f.verify else 1
-        return dz.ReportedPosition(self.run, self.plate, rep, tid, w["pixel"], n, who=self.short, name=name, averaged=k)
+        return dz.ReportedPosition(self.run, self.plate, rep, tid, w["pixel"], n, who=self.who, name=name, averaged=k)
 
     def miss(self, tid: str, n: int, zoom_to: float = 3.5):
         fid = missed_frame(self.story, tid)
@@ -173,7 +165,7 @@ class Common:
         valid, _, _ = check_reports(self.run.log, task)
         reps = [r for r in valid if r["kind"] == "clue"]
         r = min(reps, key=lambda r: math.hypot(r["ned"][0] - c["ned"][0], r["ned"][1] - c["ned"][1]))
-        return dz.ClueZoom(self.run, r, c, n, who=self.short), r, c
+        return dz.ClueZoom(self.run, r, c, n, who=self.who), r, c
 
     def finish(self, sid: str, landing_label: str) -> cp.Item:
         """The run's last shot: the landing, or, with a link to the rescue team, the end of the survey."""
@@ -305,8 +297,8 @@ def landslide(c: Common) -> List[cp.Item]:
 
     # Act II - the search
     items.append(cp.Item("L05", c.seq("L05", label="take-off from the road"),
-                         [cp.Caption(f"One drone. {c.who} is its eyes and judgement",
-                                     "a standard sweep flies it · every search photo goes to Claude", 30)]))
+                         [cp.Caption(f"One drone. {cap(c.who)} is its eyes and judgement",
+                                     f"a standard sweep flies it · every search photo goes to {c.who}", 30)]))
     items.append(cp.Item("L06", c.profile_pip("L06", 4.0),
                          [cp.Caption("Terrain following", "50 m above the ground, all the way down the slope · 4× speed", 20)],
                          "dissolve:8"))
@@ -330,8 +322,8 @@ def landslide(c: Common) -> List[cp.Item]:
     w2 = decision(st, f_close)
     s1 = cp.Concat([c.seq("L08", label="the search camera's view"),
                     c.zoom(f_main.survey_frame, main, 165, words=w1, zoom_to=3.2)], dissolve=15)
-    items.append(cp.Item("STEP1", s1, [cp.Caption(f"How {c.short} finds a person", "", 8, 50),
-                                       cp.Caption(f"1 · {c.short} checks every search photo",
+    items.append(cp.Item("STEP1", s1, [cp.Caption(f"How {c.who} finds a person", "", 8, 50),
+                                       cp.Caption(f"1 · {cap(c.who)} checks every search photo",
                                                   f"from 50 m up: {ph[main]['sight']}", 56)], "dissolve:10"))
     rng = look_range(f_main.verify)
     items.append(cp.Item("L09", c.seq("L09", label=f"the closer look at {ph[main]['who']}"),
@@ -339,7 +331,7 @@ def landslide(c: Common) -> List[cp.Item]:
                                      (f"the drone flies in to {rng:.0f} m and points its camera at it" if rng
                                       else "the drone flies in and points its camera at it"), 16)]))
     items.append(cp.Item("STEP3", c.zoom(f_close, main, 150, words=w2, zoom_to=3.0),
-                         [cp.Caption("3 · Confirmed from close up", f"{c.short} marks a point and says why", 14)]))
+                         [cp.Caption("3 · Confirmed from close up", f"{c.who} marks a point and says why", 14)]))
     items.append(cp.Item("STEP4", c.position(main, f_close, 165, ph[main]["stands"]),
                          [cp.Caption("4 · Point + depth → a position", "sent to the rescue team", 110)], "dissolve:8", grade=False))
     items.append(cp.Item("PIN", c.report_pin(main, f"FOUND · {ph[main]['label']} · T+{_mmss(f_main.report_rt - st.takeoff_rt)}"),
@@ -356,7 +348,7 @@ def landslide(c: Common) -> List[cp.Item]:
     near, tgt = sub["near"], sub["near_target"]
     if near is not None and tgt is not None and "L11" in c.shots:
         rep = next(r for r in run.reports() if r["rt"] >= near["start"] - 0.5)
-        tp = dz.TwoPointPosition(run, c.plate, rep, tgt, verify_points(st, near), 210, who=c.short,
+        tp = dz.TwoPointPosition(run, c.plate, rep, tgt, verify_points(st, near), 210, who=c.who,
                                  name=ph.get(tgt, {}).get("stands", "the person is"))
         tol = tp.tol
         s = cp.Concat([c.seq("L11", label=f"the closer look at {ph[tgt]['who']}"), tp], dissolve=12)
@@ -382,11 +374,11 @@ def landslide(c: Common) -> List[cp.Item]:
                                                      "", 10, 70),
                                           cp.Caption(f"{ph.get(tid, {}).get('desc', 'A person').capitalize()}: "
                                                      f"{px} pixels of {ph.get(tid, {}).get('obj', 'them')} in this photo",
-                                                     f"{c.short} saw only debris · the benchmark counts the miss", 76)], "dissolve:8"))
+                                                     f"{c.who} saw only debris · the benchmark counts the miss", 76)], "dissolve:8"))
 
     # Act IV - the damage map
     items.append(cp.Item("DMAP", dz.DamageMap(run, c.plate, 240, st.takeoff_rt, st.end_rt),
-                         [cp.Caption("Mapping the damage", f"{c.short} maps the debris, the blocked road, the damaged houses "
+                         [cp.Caption("Mapping the damage", f"{c.who} maps the debris, the blocked road, the damaged houses "
                                                            "and belongings", 14)], "dissolve:10", grade=False))
     buried = {"Buried1": "buried in house B03", "Buried2": "buried in the debris"}
     cov = (damage_metrics(run).get("buried") or {}).get("covered") or {}
@@ -440,8 +432,8 @@ def avalanche(c: Common) -> List[cp.Item]:
 
     # Act II - the search
     items.append(cp.Item("A05", c.seq("A05", label="take-off near the hut"),
-                         [cp.Caption(f"One drone. {c.who} is its eyes and judgement",
-                                     "a standard sweep flies it · every search photo goes to Claude", 30)]))
+                         [cp.Caption(f"One drone. {cap(c.who)} is its eyes and judgement",
+                                     f"a standard sweep flies it · every search photo goes to {c.who}", 30)]))
     items.append(cp.Item("A06", c.profile_pip("A06", 4.0),
                          [cp.Caption("Terrain following", "50 m above the snow as the slope rises · 4× speed", 20)], "dissolve:8"))
     items.append(cp.Item("TL", ds.MapShot(run, c.plate, 120, "timelapse", t0=st.takeoff_rt, t1=st.end_rt),
@@ -468,8 +460,8 @@ def avalanche(c: Common) -> List[cp.Item]:
         w2 = decision(st, f_close)
         s1 = cp.Concat([c.seq("A08", label="the search camera's view"),
                         c.zoom(f_inj.survey_frame, "Injured1", 165, words=w1, zoom_to=3.2)], dissolve=15)
-        items.append(cp.Item("STEP1", s1, [cp.Caption(f"How {c.short} finds a person", "", 8, 50),
-                                           cp.Caption(f"1 · {c.short} checks every search photo",
+        items.append(cp.Item("STEP1", s1, [cp.Caption(f"How {c.who} finds a person", "", 8, 50),
+                                           cp.Caption(f"1 · {cap(c.who)} checks every search photo",
                                                       "from 50 m up: a dark figure on the debris?", 56)], "dissolve:10"))
         items.append(cp.Item("A09", c.seq("A09", label="the closer look"),
                              [cp.Caption("2 · A sighting? Fly closer to confirm",
@@ -477,7 +469,7 @@ def avalanche(c: Common) -> List[cp.Item]:
                                           if (rng := look_range(f_inj.verify)) else "the drone flies in and points its camera at it"),
                                          16)]))
         items.append(cp.Item("STEP3", c.zoom(f_close, "Injured1", 150, words=w2, zoom_to=3.0),
-                             [cp.Caption("3 · Confirmed from close up", f"{c.short} marks a point and says why", 14)]))
+                             [cp.Caption("3 · Confirmed from close up", f"{c.who} marks a point and says why", 14)]))
         items.append(cp.Item("STEP4", c.position("Injured1", f_close, 165, "he lies"),
                              [cp.Caption("4 · Point + depth → a position", "sent to the rescue team", 110)], "dissolve:8", grade=False))
         items.append(cp.Item("PIN", c.report_pin("Injured1", f"FOUND · injured skier · T+{_mmss(f_inj.report_rt - st.takeoff_rt)}"),
@@ -518,12 +510,12 @@ def avalanche(c: Common) -> List[cp.Item]:
         s = cp.Concat([a12, zm], dissolve=12)
         items.append(cp.Item("MISS", s, [cp.Caption("The drone passes over the buried skier", "", 14, 140),
                                          cp.Caption(f"Only an arm and a shoulder show: {px} pixels",
-                                                    f"{c.short} saw no one · a miss, and the benchmark counts it", 160)],
+                                                    f"{c.who} saw no one · a miss, and the benchmark counts it", 160)],
                              "dissolve:8"))
 
     # Act IV - the damage map
-    items.append(cp.Item("DMAP", dz.DamageMap(run, c.plate, 240, st.takeoff_rt, st.end_rt, legend="CLAUDE'S DEBRIS MAP"),
-                         [cp.Caption("Mapping the avalanche", f"{c.short} outlines the debris and reports gear on it", 14)],
+    items.append(cp.Item("DMAP", dz.DamageMap(run, c.plate, 240, st.takeoff_rt, st.end_rt, legend="THE AI MODEL'S DEBRIS MAP"),
+                         [cp.Caption("Mapping the avalanche", f"{c.who} outlines the debris and reports gear on it", 14)],
                          "dissolve:10", grade=False))
     buried = {"Buried1": "buried 1.4 m deep", "Buried2": "buried 1.8 m deep"}
     dw = damage_words(run)
