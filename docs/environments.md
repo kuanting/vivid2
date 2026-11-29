@@ -93,8 +93,8 @@ get the current one.
   | `Unconscious` | `VIVID2_Unconscious` at 0 s (VIVID 2) | collapsed face down, limp: head turned on the ground, right arm flung out, left arm along the body palm up, right leg drawn up |
 
   `LyingSide` and `Waving` are new in v2, `WavingOneArm` in v3, `Unconscious`
-  on 2026-11-27 (the avalanche's injured people: the pack's lying clips look
-  relaxed, propped on an arm or resting on folded arms). The hiker faces +X
+  on 2026-11-27 (the avalanche's injured people in `avalanche_v2`: the pack's
+  lying clips look relaxed, propped on an arm or resting on folded arms). The hiker faces +X
   (north at `yaw_deg` 0).
 - **Waving clips:** `tools/wave_clips_blender.py` keyframes them in Blender
   (headless) on the Lie Down pack's Manny skeleton: the skeleton's reference
@@ -509,5 +509,7 @@ pre-event DEM comes from the same layout (`--stage post` also writes `pre_event_
   `_02` (afternoon, light snowfall and haze), campaign `campaigns/avalanche_v1.jsonc`: four people
   a camera can see (one buried to the chest with one arm up; black and light grey jackets as well as
   bright ones; some beside rocks, blocks or dwarf pine), two buried out of sight, two or three pieces
-  of gear.
+  of gear. `avalanche_sar_03` and `_04` (campaign `avalanche_v2`, 2026-11-27) are `_01` and `_02`
+  with the person lying on the debris in the `Unconscious` pose instead of `LyingSide` / `LyingBack`;
+  `_01` and `_02` stay unchanged, so their saved runs stay valid.
   The debris and the lower track fall 140 m, so they fly a terrain-following survey.

@@ -3,5 +3,5 @@
 {
   "name": "avalanche_v1",
   "sim_config_dir": "../sim_config",
-  "scenarios": ["../scenarios/avalanche/avalanche_*.jsonc"]
+  "scenarios": ["../scenarios/avalanche/avalanche_sar_01.jsonc", "../scenarios/avalanche/avalanche_sar_02.jsonc"]
 }

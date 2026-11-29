@@ -1,0 +1,8 @@
+// Avalanche S&R and damage mapping on the Avalanche map, v2: avalanche_sar_03 and _04 are v1's _01 and _02
+// with the injured people in the Unconscious pose (collapsed face down) instead of the Lie Down pack's
+// relaxed lying poses (v1's scenarios stay unchanged, so their saved runs stay valid).
+{
+  "name": "avalanche_v2",
+  "sim_config_dir": "../sim_config",
+  "scenarios": ["../scenarios/avalanche/avalanche_sar_03.jsonc", "../scenarios/avalanche/avalanche_sar_04.jsonc"]
+}
