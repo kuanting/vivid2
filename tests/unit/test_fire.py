@@ -51,6 +51,9 @@ def test_a_scenario_with_fires_validates_and_resolves(fire_spec):
     (lambda s: s["fires"].append({"id": "Fire03", "asset": "A", "ned": [-35, 45, 0]}), "within 15 m"),
     # 20 m upwind (west) of the hiker, so the hiker sits in its smoke
     (lambda s: s["fires"].append({"id": "Fire03", "asset": "A", "ned": [-35, -20, 0]}), "downwind smoke"),
+    # 12 m upwind and 17 m to the side: the plume spreads that far aloft
+    (lambda s: (s.update(target_jitter_m=0), s["fires"].append({"id": "Fire03", "asset": "A", "ned": [-52, 13, 0]})),
+     "downwind smoke"),
     (lambda s: s["limits"]["no_fly"][0].update(ceiling_agl_m=35), "not below the survey height"),
     (lambda s: s["limits"]["no_fly"].append({"polygon_ne": [[-20, -5], [0, -5], [0, 5], [-20, 5]],
                                              "ceiling_agl_m": 10}), "start"),

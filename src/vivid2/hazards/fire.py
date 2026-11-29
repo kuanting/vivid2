@@ -30,9 +30,11 @@ import numpy as np
 # A target (with its jitter) must be at least this far from every fire, horizontally.
 MIN_TARGET_FIRE_DISTANCE_M = 15.0
 # Ground footprint of a plume drifting downwind, seen from survey height: a wedge this long,
-# this wide at the fire, widening by SMOKE_PATH_SPREAD per metre downwind.
+# this wide at the fire, widening by SMOKE_PATH_SPREAD per metre downwind. The plume spreads aloft:
+# on 2026-11-27 a person 17 m to the side of a fire, 12 m downwind, was under its smoke in every survey
+# photo that had them near the image centre (half-width 8 m until then).
 SMOKE_PATH_LENGTH_M = 60.0
-SMOKE_PATH_HALF_WIDTH_M = 8.0
+SMOKE_PATH_HALF_WIDTH_M = 18.0
 SMOKE_PATH_SPREAD = 0.3
 CALM_WIND_MPS = 0.5  # below this the smoke rises straight up and the fires keep their authored yaw
 

@@ -333,6 +333,30 @@ lighting, with the east side burnt. It is the map of the Wildfire S&R mission
   with a survey recorded with `--frame-bank rgbd`: in colour alone, `tools/count_holes.py` takes the pale
   ash for holes. The same run twice: same frames, camera 0.7 m apart (median), no hiker switched
   between visible and don't-care, overall 96.61 vs 96.65.
+- **Hiker1 hard to see in `wildfire_hiker_01` (found 2026-11-27):** Hiker1 stands under the charred
+  crowns at (-60, 165), where a full survey showed them at 160 px or more in only one photo (none at
+  dusk). `wildfire_hiker_01` stays unchanged, so its saved runs stay valid (a changed scenario is flown
+  again on resume). `wildfire_hiker_03` (campaign `wildfire_v2`, one seed) is the same scenario with
+  Hiker1 in a gap in the crowns at (58, 182): 324-331 px, about 10 photos. The ground-truth agent
+  scores 97.6 at noon and at dusk on the packaged build.
+- **Harder scenario (wildfire v2):** `wildfire_hiker_02`, campaign `campaigns/wildfire_v2.jsonc`: the
+  same fires in smoke haze (fog 0.02), at 08:30 and 15:30.
+  - **People:** a forestry crew of three in light grey: one lies injured just behind the front, inside
+    the no-fly area (a closer look must stay above its 30 m ceiling), and two shelter under the charred
+    crowns (one inside the no-fly area); a hiker in olive stands under the green canopy.
+  - **Decoys:** a backpack, a jacket, a sleeping bag, a tarp and a tent in the open gaps.
+  - **Placement:** measured live, not from the canopy map, which takes sparse birch crowns for solid
+    cover. A probe scenario put 22 candidate people over the area and one survey per light measured
+    them all. Each person shows in 3-10 survey photos at 160 px or more (230-491 px at most); the
+    hardest, under the crowns, at contrast 6-8 in the afternoon haze.
+  - **Not black in the burn:** in the haze black clothes on charred ground fall to contrast 2-5,
+    below the scoring's 6.
+  - **Not downwind of a fire:** the first spot for the injured worker, 12 m downwind and 17 m to
+    the side of a fire, was under its smoke in every photo with them near the image centre. The
+    placement rule's smoke wedge was widened for it ([map_authoring.md](map_authoring.md#fires-and-smoke)).
+  - **Checked live** (packaged build, 2026-11-27): `check_targets` passes in both lights; the
+    ground-truth agent finds all four (97.1 in both), with no false alarms, no time in the no-fly
+    area and no collisions.
 - **Not done yet:** a spreading fire front (`vivid2.hazards`), Megascans burnt
   snags and logs (free on Fab: Burnt Tree Trunk, Burnt Log, Burnt Tree Stump,
   Military Trenches Tree Burnt; Coal Ash for the ground), and fire crackle

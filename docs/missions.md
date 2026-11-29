@@ -128,7 +128,11 @@ with `vivid2 rescore`.
 Find people caught by a forest fire while keeping out of the fire's no-fly
 area. Scenarios run on the **ForestFire** map (ForestSAR with its east side
 burnt; see [environments.md](environments.md#forestfire-phase-2)), for example
-`scenarios/wildfire/wildfire_hiker_01.jsonc` (campaign `wildfire_v1`). The
+`scenarios/wildfire/wildfire_hiker_01.jsonc` (campaign `wildfire_v1`). Campaign
+`wildfire_v2` has the harder `wildfire_hiker_02` (smoke haze, a crew in light
+grey under charred crowns and inside the no-fly area, decoys) and
+`wildfire_hiker_03` (`wildfire_hiker_01` with its hiker in the burnt area where
+a survey sees them; see [environments.md](environments.md#forestfire-phase-2)). The
 hikers are scored exactly as in Forest S&R; the VLM gets its own prompt
 (`vlm/prompts/wildfire_sar.md`: flames, embers and smoke are not people).
 
@@ -152,7 +156,8 @@ hikers are scored exactly as in Forest S&R; the VLM gets its own prompt
 - **Placement rules** (checked when the scenario loads; see
   `vivid2.hazards.fire.check_fires`): fire ids are unique and none contains
   another; every hiker, with its jitter, is at least 15 m from every fire and
-  outside its downwind smoke (a wedge up to 60 m long); every ceiling is below
+  outside its downwind smoke (a wedge 60 m long, 18 m to either side at the
+  fire and widening downwind); every ceiling is below
   the survey height; the start is outside every no-fly area. **Why:** flames and
   smoke move with Unreal's game clock, which follows the wall clock, so the
   colour image of a fire differs a little between runs and machines (its

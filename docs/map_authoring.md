@@ -140,7 +140,12 @@ Fires are scenario objects (`fires`), not scenery. They are the blueprints in
 - **Flame and smoke motion is not repeatable.** Unreal's game clock follows the
   wall clock, so particles differ a little between runs and machines; the
   segmentation proxy doesn't. Scenarios keep hikers 15 m from every fire and
-  out of its downwind smoke path (`vivid2.hazards.fire.check_fires`).
+  out of its downwind smoke path (`vivid2.hazards.fire.check_fires`): a wedge
+  60 m long, 18 m to either side at the fire and widening by 0.3 m per metre.
+  The plume spreads aloft much wider than its flames. Until 2026-11-27 the
+  wedge was 8 m to either side, and a person 17 m to the side of a fire,
+  12 m downwind, was under its smoke in every survey photo with them near the
+  centre.
 - **Name fires with zero-padded ids** (`Fire01`, not `Fire1`): Project AirSim
   renames a spawned actor whose id another actor's name contains, and
   `Fire1` is contained in `Fire10`.

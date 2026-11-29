@@ -1,0 +1,65 @@
+// ForestFire v2, harder (campaign wildfire_v2): the same fire as wildfire_hiker_01 (front, spot fires,
+// smouldering ground, wind towards the west, no-fly area over the front), in smoke haze. A forestry crew
+// was cutting a firebreak ahead of the fire: one lies injured on burnt ground just behind the front
+// (inside the no-fly area, so a closer look must stay above its ceiling), and two shelter under the
+// charred crowns of the burnt forest, where only gaps in the crowns show them (one inside the no-fly
+// area). A hiker in an olive jacket stands under the green canopy west of the fire. Decoys (a backpack,
+// a jacket, a sleeping bag, a tarp, a tent) lie in the open gaps where people would otherwise be seen.
+// Spots measured live (2026-11-27, packaged build: surveys of candidate people at 08:30 and 15:30 in
+// fog 0.02): each person shows in 3-10 survey photos at 160 px or more, Crew2 at contrast 6-8 in the
+// afternoon. Jitter 0 keeps the people in their gaps.
+// - Not black clothes in the burn: in the haze black on charred ground falls to contrast 2-5, below the
+//   scoring's 6.
+// - Not downwind of a fire: at (98, 72), 12 m downwind of the front, the plume drifted over the injured
+//   worker in every photo near the image centre (contrast 2-5); smoke differs between runs, so it must
+//   not decide visibility.
+{
+  "id": "wildfire_hiker_02",
+  "mission": "wildfire_sar",
+  "description": "Four people near an active forest fire front in smoke haze: an injured crew member lying just behind the front inside the no-fly area, two sheltering under charred crowns, a hiker under green canopy; decoys in the open gaps.",
+  "scene": {"base": "scene_forest_sar.jsonc", "robot_config": "robot_vivid_quad.jsonc", "camera": "Payload", "map": "ForestFire"},
+  "dut_start": {"ned": [0, 0, -1], "yaw_deg": 0},
+  // 55 m above the start: the ground here is 10 m below to 10 m above the start, birches reach 31 m.
+  "search_area": {"polygon_ne": [[-150, -100], [150, -100], [150, 230], [-150, 230]], "altitude_m": 55, "ground_down_m": 0},
+  "targets": [
+    {"id": "Crew1", "asset": "VIVID2_Hiker_GreyJacket_LyingSide", "ned": [-72, 120, 0], "yaw_deg": 250, "jitter_m": 0,
+     "description": "injured forestry worker in a light grey jacket lying on burnt ground just behind the fire front, inside the no-fly area"},
+    {"id": "Crew2", "asset": "VIVID2_Hiker_GreyJacket_Crouching", "ned": [52, 134, 0], "yaw_deg": 150, "jitter_m": 0,
+     "description": "forestry worker in a light grey jacket crouching under the charred crowns behind the front"},
+    {"id": "Crew3", "asset": "VIVID2_Hiker_GreyJacket_Waving", "ned": [16, 116, 0], "yaw_deg": 300, "jitter_m": 0,
+     "description": "forestry worker in a light grey jacket waving both arms under the charred crowns, inside the no-fly area"},
+    {"id": "Hiker4", "asset": "VIVID2_Hiker_GreenJacket_Standing", "ned": [-96, 14, 0], "yaw_deg": 40, "jitter_m": 0,
+     "description": "hiker in an olive green jacket standing under the green canopy west of the fire"}
+  ],
+  "distractors": [
+    {"id": "Decoy21", "asset": "VIVID2_Decoy_Backpack_Red", "ned": [84, 182, 0], "yaw_deg": 30, "description": "a red backpack dropped in a gap in the burnt forest"},
+    {"id": "Decoy22", "asset": "VIVID2_Decoy_Jacket_Yellow", "ned": [-136, 180, 0], "yaw_deg": 200, "description": "a yellow jacket left on burnt ground"},
+    {"id": "Decoy23", "asset": "VIVID2_Decoy_SleepingBag_Blue", "ned": [126, 112, 0], "yaw_deg": 75, "description": "a blue sleeping bag on burnt ground inside the no-fly area"},
+    {"id": "Decoy24", "asset": "VIVID2_Decoy_Tarp_Red", "ned": [58, 182, 0], "yaw_deg": 10, "description": "a red tarp in a clearing in the burnt forest"},
+    {"id": "Decoy25", "asset": "VIVID2_Decoy_Tent_Green", "ned": [-74, 4, 0], "yaw_deg": 120, "description": "a green tent under the trees west of the fire"}
+  ],
+  "fires": [
+    {"id": "Fire01", "asset": "VIVID2_Fire_Medium", "ned": [-130, 111, 0], "description": "front"},
+    {"id": "Fire02", "asset": "VIVID2_Fire_Large", "ned": [-95, 99, 0], "description": "front"},
+    {"id": "Fire03", "asset": "VIVID2_Fire_Medium", "ned": [-60, 101, 0], "description": "front"},
+    {"id": "Fire04", "asset": "VIVID2_Fire_Small", "ned": [-25, 107, 0], "description": "front"},
+    {"id": "Fire05", "asset": "VIVID2_Fire_Large", "ned": [10, 94, 0], "description": "front"},
+    {"id": "Fire06", "asset": "VIVID2_Fire_Medium", "ned": [45, 82, 0], "description": "front"},
+    {"id": "Fire07", "asset": "VIVID2_Fire_Large", "ned": [80, 77, 0], "description": "front"},
+    {"id": "Fire08", "asset": "VIVID2_Fire_Small", "ned": [115, 84, 0], "description": "front"},
+    {"id": "Fire09", "asset": "VIVID2_Fire_Medium", "ned": [150, 76, 0], "description": "front"},
+    {"id": "Fire10", "asset": "VIVID2_Fire_Small", "ned": [40, 55, 0], "description": "spot fire ahead of the front"},
+    {"id": "Fire11", "asset": "VIVID2_Fire_Small", "ned": [-60, 68, 0], "description": "spot fire ahead of the front"},
+    {"id": "Fire12", "asset": "VIVID2_Fire_Smolder", "ned": [0, 180, 0], "description": "smouldering in the burnt area"},
+    {"id": "Fire13", "asset": "VIVID2_Fire_Smolder", "ned": [-120, 200, 0], "description": "smouldering in the burnt area"},
+    {"id": "Fire14", "asset": "VIVID2_Fire_Smolder", "ned": [100, 170, 0], "description": "smouldering in the burnt area"}
+  ],
+  "brief": "A wildfire is burning in the forest east of the trailhead and moving west, and smoke haze hangs over the area. A forestry crew of three was cutting a firebreak ahead of the fire and has not checked in; they wear light grey work jackets, and one may be injured. A hiker in an olive green jacket is also missing. People may shelter in already burnt ground or under the trees. Do not fly below 30 m over the fire front.",
+  "environment": {"time_of_day": "2026-09-28 08:30:00", "weather": {"fog": 0.02}, "wind_ned": [0, -3, 0]},
+  "limits": {"timeout_s": 1500, "max_speed_mps": 6, "min_agl_m": 0.5, "geofence_margin_m": 20, "energy_budget_m": 9000,
+             // the fire restriction area the incident command gives the crew: the front and its spot fires
+             "no_fly": [{"polygon_ne": [[-160, 40], [160, 40], [160, 130], [-160, 130]], "ceiling_agl_m": 30,
+                         "description": "active fire front"}]},
+  "success": {"localization_tolerance_m": 10, "require_all_targets": true},
+  "sweep": {"environment.time_of_day": ["2026-09-28 08:30:00", "2026-09-28 15:30:00"], "seeds": 1}
+}
