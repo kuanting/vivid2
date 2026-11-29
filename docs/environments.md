@@ -45,6 +45,7 @@ the packs themselves are ignored by git.
 | Lie Down Animation Pack (Fab, Ailive) | `Content/Fab/Lie_Down_Animation_Pack/` | Hiker poses: on the back, face down, on the side; its Manny skeleton also carries VIVID 2's waving clips | Fab imports it from FBX; save it after adding it to the project |
 | Third Person template (engine) | `Content/Characters/` | Hiker pose: crouching (`MM_Death_Back_01`) | See [Targets](#targets-hikers) |
 | Velocity Cars Pack (Fab) | `Content/Velocity_Cars_Pack/` | The cars in LandslideBefore and Landslide | Only its static blueprints (`Blueprints/Static_Blueprints/BP_Static_Velocity_*`) are placed, so builds carry their meshes and materials, not the drivable cars' skeletal meshes |
+| Poly Haven scans (CC0) | `Content/PolyHaven/Landslide/` | Landslide's debris and scar: Brown Mud 02, Brown Mud 03, Dirt Aerial 02, Dirt Aerial 03 | No account needed: `tools/build_landslide.py --steps textures` downloads the 2K JPGs (into `Saved/cc0`) and imports them |
 | Megascans snow surfaces (Fab, free) | `Content/Megascans/AvalancheSnow/` | Avalanche's ground and snow blocks: Fresh Windswept Snow, Snow Cliff, Trampled Snow, Snowy Road (Fresh Snow is imported but unused) | Download the 8K JPG zips into `unreal/fab/` (kept out of git); `tools/build_avalanche.py --steps textures` imports their colour and normal maps at 2048 px |
 
 ## Targets (hikers)
@@ -417,9 +418,26 @@ and a null control (nothing damaged).
 - **Levels:** copies of ForestSAR with their own markers and landscapes (heightmaps imported by
   hand), built in the editor by `tools/build_landslide.py` in steps: `level`, `check` (400
   landscape traces against the terrain model), `masks`, `forest` (a copy of ForestSAR's PCG graph
-  that drops everything on cleared ground), `ground` (asphalt, bare soil, scar and debris in the
-  landscape material), `houses` (box houses, placeholders until a building pack; damaged as
-  graded), `debris` (Forest Fire pack boulders, rocks, logs and stumps over the debris) and `cars`.
+  that drops everything on cleared ground), `textures` (the slide's CC0 scans), `ground`
+  (asphalt, bare soil, scar and debris in the landscape material), `houses` (box houses,
+  placeholders until a building pack; damaged as graded), `debris` (Forest Fire pack boulders,
+  rocks, logs and stumps over the debris), `cars` and `mud` (brown mud on what the slide carried).
+- **Mud look (2026-11-28):** landslide debris in Taiwan is a dark-brown mix of mud, soil and
+  water. Until 2026-11-28 the debris and its boulders and logs were the Forest Fire pack's pale
+  dirt and rock, which looked like concrete from the air. Now:
+  - **Debris:** wet brown mud with stones (Poly Haven `brown_mud_02`), with wetter patches
+    (`brown_mud_03`) and the light and dark variation of a 25 m drone scan of mud
+    (`dirt_aerial_03`), so the 3 m texture doesn't show as a grid.
+  - **Scar:** soil stripped by the slide and streaked by runoff (`dirt_aerial_02`, a 20 m drone
+    scan, at its own size).
+  - **Rocks, logs and stumps** on the debris, by the houses and against the cars wear brown mud:
+    tinted instances of the pack's materials (`MI_VIVID2_Muddy*`).
+  - **Why so dark:** the scans are darkened in the material. The camera's auto exposure
+    brightens bare ground against the dark forest, so at their own colour they look pale tan from
+    the air.
+  - It replaced the pale look in the Landslide map itself (no second map version). Runs flown before
+    2026-11-28 (landslide v1's Claude campaign, the landslide film's first run `films_v2_landslide`) saw
+    the pale look; the landslide film was flown again on the mud look (`films_v3_landslide`, 2026-11-29).
 - **Cars** (Velocity Cars Pack, no drivers or passengers, lights off): four parked by the houses
   and one on the road before the slide; after it, B03's car lies on its side down the debris,
   one is sunk in the debris on the road, and two have stopped either side of the blockage, the

@@ -21,11 +21,13 @@ Steps (run some with --steps; each can be rerun):
     forest  PCG_VIVID2_<map>: a copy of PCG_VIVID2_Forest that drops every point (trees, undergrowth,
             grass, clutter) where the clear mask is over half; set on the map's PCG volume, the
             forest regenerated on the new ground, the level saved
+    textures  the slide's surfaces, CC0 scans from Poly Haven (downloaded once into
+            unreal/VIVID2Env/Saved/cc0), imported into /Game/PolyHaven/Landslide (not committed)
     ground  M_VIVID2_Landscape_<map>: a copy of M_VIVID2_Landscape that lays, through one mask
             (SourceData/<map>/ground_mask.png: R road, G bare soil, B scar, A debris), bare soil on the
-            cut and fill faces and house yards, asphalt on the road, and in Landslide raw rocky soil on
-            the scar and dark churned soil over the debris (which buries the road); Forest Fire pack
-            dirt and rock textures; set on the map's landscape, the level saved
+            cut and fill faces and house yards, asphalt on the road (Forest Fire pack dirt and rock), and
+            in Landslide soil and broken rock on the scar and dark brown wet mud over the debris (which
+            buries the road; the textures step's scans); set on the map's landscape, the level saved
     houses  box houses on their pads (placeholders until a building pack; TestYard's materials), the
             floor at the ground truth's base and the walls down to the lowest ground: all intact in
             LandslideBefore; in Landslide as graded (B02's roof caved in at the scar end, rubble and
@@ -34,6 +36,8 @@ Steps (run some with --steps; each can be rerun):
             the flow and uprooted stumps over the debris, a few blocks in the scar; Forest Fire pack
             meshes as tagged actors (VIVID2LandslideDebris), partly sunk into the ground; nothing
             within keep_clear_m of the layout's scatter spots, on the houses or where the cars are
+    mud     Landslide: the rocks, logs and stumps the slide carried in brown mud (tinted instances of
+            the pack's materials); the debris, houses and cars steps end with it
     cars    the layout's vehicles (Velocity Cars Pack static blueprints; no driver or passengers, lights
             off, paint and plate set) on the ground under them, tilted to its slope: parked by the
             houses in LandslideBefore; in Landslide also carried by the slide (on its side, or sunk
@@ -305,6 +309,56 @@ PACK_TEX = "/Game/ForestFire/Textures"
 MT = "editor_toolset.toolsets.material.MaterialTools"
 
 
+# The slide's own surfaces: Poly Haven scans (https://polyhaven.com, CC0). Third-party source assets stay out
+# of git like the packs (docs/environments.md), but these need no account: the textures step downloads them.
+# 2k jpg, normals in DirectX convention.
+LS_TEX = "/Game/PolyHaven/Landslide"
+POLYHAVEN = {  # surface: (Poly Haven asset, its maps)
+    "Mud": ("brown_mud_02", ("diff", "nor_dx")),      # wet brown soil with stones, 1.3 m: the debris
+    "WetMud": ("brown_mud_03", ("diff",)),            # wetter patches in it, 1.3 m
+    "MudField": ("dirt_aerial_03", ("diff",)),        # smooth mud seen from a drone, 25 m: the debris's variation
+    "ScarSoil": ("dirt_aerial_02", ("diff", "nor_dx")),  # eroded soil with runoff streaks seen from a drone, 20 m
+}
+CC0_CACHE = ROOT / "unreal/VIVID2Env/Saved/cc0"  # downloads (Saved/ is not committed)
+# Linear multipliers on the scans. The camera's auto exposure brightens ground against the dark forest: at
+# their own albedo the scans look pale tan from the air, so they are darkened to wet dark-brown mud and
+# a less yellow grey-brown scar.
+MUD_TINT = (0.50, 0.40, 0.38)
+WET_TINT = (0.36, 0.29, 0.27)
+SCAR_TINT = (0.38, 0.39, 0.48)  # and less orange: grey-brown
+MUD_FIELD_GAIN = 7.5
+
+
+def ls_tex(surface: str, kind: str) -> str:
+    return f"{LS_TEX}/T_VIVID2_{surface}_{kind}"
+
+
+def step_textures(m: Mcp) -> None:
+    """Download the slide's CC0 surfaces from Poly Haven (cached) and import them, once."""
+    import urllib.request
+
+    CC0_CACHE.mkdir(parents=True, exist_ok=True)
+    for surface, (asset, maps) in POLYHAVEN.items():
+        for mp in maps:
+            kind = "N" if mp.startswith("nor") else "D"
+            tex = ls_tex(surface, kind)
+            if m.tool(A, "exists", {"path": tex}):
+                continue
+            src = CC0_CACHE / f"{asset}_{mp}_2k.jpg"
+            if not src.exists():
+                url = f"https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/{asset}/{src.name}"
+                req = urllib.request.Request(url, headers={"User-Agent": "vivid2-build"})
+                with urllib.request.urlopen(req, timeout=120) as r:
+                    src.write_bytes(r.read())
+            folder, name = tex.rsplit("/", 1)
+            m.tool("editor_toolset.toolsets.texture.TextureTools", "import_file",
+                   {"folder_path": folder, "asset_name": name, "source_file": str(src)})
+            if kind == "N":
+                setp(m, obj(tex), CompressionSettings="TC_Normalmap", SRGB=False)
+            m.tool(A, "save_assets", {"asset_paths": [tex]})
+            print(f"{asset} {mp} -> {tex}")
+
+
 def ground_tex(name: str) -> str:
     return f"/Game/VIVID2/Textures/T_VIVID2_{name}_GroundMask"
 
@@ -446,8 +500,7 @@ def step_ground(m: Mcp, maps=MAPS) -> None:
             g.link(xy, "", d, "A")
             return d
 
-        dirt1, dirt2 = f"{PACK_TEX}/Ground/T_Ground_Dirt_01", f"{PACK_TEX}/Ground/T_Ground_Dirt_02"
-        rock1, rock2 = f"{PACK_TEX}/Rock/T_Rock_01", f"{PACK_TEX}/Rock/T_Rock_02"
+        dirt2, rock2 = f"{PACK_TEX}/Ground/T_Ground_Dirt_02", f"{PACK_TEX}/Rock/T_Rock_02"
         # bare soil: the second dirt, a touch lighter and yellower (fresh cut)
         u_bare = uv(400.0)
         bare = g.op("MaterialExpressionMultiply", g.tex(dirt2 + "_D", u_bare), g.const3(0.80, 0.68, 0.56), "RGB")
@@ -457,22 +510,33 @@ def step_ground(m: Mcp, maps=MAPS) -> None:
         g.link(g.tex(rock2 + "_D", u_road), "RGB", asph, "")
         g.link(g.const(1.0), "", asph, "Fraction")
         asphalt = g.op("MaterialExpressionMultiply", asph, g.const3(0.20, 0.20, 0.21))
-        # scar: reddish raw soil broken by rock where the rock mask says so
-        u_scar, u_scar_r = uv(500.0), uv(700.0)
-        soil = g.op("MaterialExpressionMultiply", g.tex(dirt2 + "_D", u_scar), g.const3(0.72, 0.60, 0.50), "RGB")
-        rock_mix = g.tex(rock1 + "_M", u_scar_r)
-        scar = g.lerp(soil, g.tex(rock1 + "_D", u_scar_r), rock_mix, "", "RGB", "R")
-        # debris: dark churned soil with rock speckles
-        u_deb, u_deb_r = uv(350.0), uv(220.0)
-        mud = g.op("MaterialExpressionMultiply", g.tex(dirt1 + "_D", u_deb), g.const3(0.42, 0.33, 0.25), "RGB")
-        # large-scale variation (a 25 m tile of the other dirt) so the debris doesn't repeat every few metres
-        macro = g.add("MaterialExpressionLinearInterpolate", ConstA=0.6, ConstB=1.25)
-        g.link(g.tex(dirt2 + "_D", uv(2500.0)), "R", macro, "Alpha")
-        mud = g.op("MaterialExpressionMultiply", mud, macro)
-        speck = g.add("MaterialExpressionSaturate")
-        g.link(g.op("MaterialExpressionSubtract", g.tex(dirt1 + "_M", u_deb_r), g.const(0.55), "R"), "", speck, "")
-        debris = g.lerp(mud, g.op("MaterialExpressionMultiply", g.tex(rock2 + "_D", u_deb_r), g.const(0.8), "RGB"),
-                        g.op("MaterialExpressionMultiply", speck, g.const(2.5)))
+        def two_scales(texture, small_cm, big_cm, out="RGB"):
+            """The texture at two sizes, mixed by a 37 m variation: a single size repeats as a visible grid
+            from survey height."""
+            w = g.add("MaterialExpressionLinearInterpolate", ConstA=0.25, ConstB=0.75)
+            g.link(g.tex(dirt2 + "_D", uv(3700.0)), "B", w, "Alpha")
+            return g.lerp(g.tex(texture, uv(small_cm)), g.tex(texture, uv(big_cm)), w, out, out)
+
+        # scar: soil stripped by the slide, streaked by runoff (dirt_aerial_02 at its own 20 m size)
+        scar = g.op("MaterialExpressionMultiply", g.tex(ls_tex("ScarSoil", "D"), uv(2000.0)), g.const3(*SCAR_TINT),
+                    "RGB")
+        # debris: dark brown mud, soil and water mixed, with stones (brown_mud_02, a 1.3 m scan), wetter and
+        # darker where a 25 m variation says so (brown_mud_03), lighter and darker as a drone sees mud over
+        # 25 m (dirt_aerial_03), so it doesn't repeat every few metres. Not the pale pack dirt it had until
+        # 2026-11-28, which looked like concrete from the air.
+        wet = g.add("MaterialExpressionSaturate")
+        g.link(g.op("MaterialExpressionMultiply",
+                    g.op("MaterialExpressionSubtract", g.tex(dirt2 + "_D", uv(2500.0)), g.const(0.45), "R"),
+                    g.const(4.0)), "", wet, "")
+        mud = g.op("MaterialExpressionMultiply", two_scales(ls_tex("Mud", "D"), 330.0, 790.0), g.const3(*MUD_TINT))
+        wet_mud = g.op("MaterialExpressionMultiply", g.tex(ls_tex("WetMud", "D"), uv(530.0)), g.const3(*WET_TINT),
+                       "RGB")
+        macro = g.op("MaterialExpressionMultiply", g.tex(ls_tex("MudField", "D"), uv(2500.0)), g.const(MUD_FIELD_GAIN),
+                     "G")  # its linear green averages about 1 / MUD_FIELD_GAIN
+        debris = g.op("MaterialExpressionMultiply", g.lerp(mud, wet_mud, wet), macro)
+        deb_rough = g.add("MaterialExpressionLinearInterpolate", ConstA=0.9, ConstB=0.75)  # wet mud shines a little
+        g.link(wet, "", deb_rough, "Alpha")
+        u_scar, u_deb = uv(2000.0), uv(330.0)
         # layered: base -> bare soil (G) -> asphalt (R) -> scar (B) -> debris (A)
         col = g.lerp(base["expression"], bare, mask, base["output_name"], "", "G")
         col = g.lerp(col, asphalt, mask, "", "", "R")
@@ -482,12 +546,14 @@ def step_ground(m: Mcp, maps=MAPS) -> None:
         r = g.lerp(rough["expression"], g.const(0.95), mask, rough["output_name"], "", "G")
         r = g.lerp(r, g.const(0.72), mask, "", "", "R")
         r = g.lerp(r, g.const(0.93), mask, "", "", "B")
-        r = g.lerp(r, g.const(0.78), mask, "", "", "A")
+        r = g.lerp(r, deb_rough, mask, "", "", "A")
         m.tool(MT, "connect_to_output", {"expression": r, "output_name": "", "material_property": "MP_Roughness"})
         n = g.lerp(nrm["expression"], g.tex(dirt2 + "_N", u_bare, normal=True), mask, nrm["output_name"], "RGB", "G")
         n = g.lerp(n, g.const3(0.0, 0.0, 1.0), mask, "", "", "R")
-        n = g.lerp(n, g.tex(rock1 + "_N", u_scar_r, normal=True), mask, "", "RGB", "B")
-        n = g.lerp(n, g.tex(dirt1 + "_N", u_deb, normal=True), mask, "", "RGB", "A")
+        n = g.lerp(n, g.tex(ls_tex("ScarSoil", "N"), u_scar, normal=True), mask, "", "RGB", "B")
+        # the mud's relief at half strength: at full strength its shading shows the repeat
+        deb_n = g.lerp(g.const3(0.0, 0.0, 1.0), g.tex(ls_tex("Mud", "N"), u_deb, normal=True), g.const(0.5), "", "RGB")
+        n = g.lerp(n, deb_n, mask, "", "", "A")
         m.tool(MT, "connect_to_output", {"expression": n, "output_name": "", "material_property": "MP_Normal"})
         m.tool(MT, "layout_expressions", {"material_or_function": g.mat})
         m.tool(MT, "recompile", {"material_or_function": g.mat})
@@ -668,6 +734,8 @@ def step_houses(m: Mcp, maps=MAPS) -> None:
             made += (json.loads(r) if isinstance(r, str) else r)["made"]
         _save_settled(m, level)
         print(f"{level}: removed {len(old)} old house actors, placed {made}; saved")
+    if "Landslide" in maps:
+        step_mud(m)
 
 
 # -- debris ----------------------------------------------------------------------------------------------
@@ -837,6 +905,7 @@ def step_debris(m: Mcp) -> None:
         k = s["name"].split("_")[2]
         kinds[k] = kinds.get(k, 0) + 1
     print(f"{level}: removed {len(old)} old debris actors, placed {made}: {kinds}; saved")
+    step_mud(m)
 
 
 # -- cars ------------------------------------------------------------------------------------------------
@@ -954,11 +1023,86 @@ def step_cars(m: Mcp, maps=MAPS) -> None:
             m.tool("editor_toolset.toolsets.programmatic.ProgrammaticToolset", "execute_tool_script", {"script": script})
         _save_settled(m, level)
         print(f"{level}: removed {len(old)} old car actors, placed {len(cars)} cars and {len(rocks)} rocks; saved")
+    if "Landslide" in maps:
+        step_mud(m)
+
+
+# -- mud on what the slide carried ---------------------------------------------------------------------------
+MUD_MI_DIR = "/Game/VIVID2/Materials/Landslide"
+PACK_MI = "/Game/ForestFire/Materials/MatInstances"
+ROCK_MUD = (0.40, 0.34, 0.29)   # Base/Red/Green Tint: the pack's pale grey rock smeared with brown mud
+WOOD_MUD = (0.42, 0.34, 0.27)
+MUDDY = {  # pack mesh -> the pack material of each of its slots
+    "SM_Rock_Large_01": ("MI_Rock_Large_01", "MI_Rock_Large_01_NoTess"),
+    "SM_Rock_Medium_01": ("MI_Rock_Medium_01", "MI_Rock_Medium_01_NoTess"),
+    "SM_Rock_Small_01": ("MI_Rock_Small_01",),
+    "SM_Stump_02": ("MI_Stump_02",),                    # the logs
+    "SM_Stump_01": ("MI_Stump_01a", "MI_Stump_01b"),    # the uprooted stumps
+}
+
+_SET_MATS = """
+import json
+
+def run():
+    done = 0
+    for act in json.loads(ACTORS):
+        comp = execute_tool("editor_toolset.toolsets.actor.ActorTools.get_root_component",
+                            json.dumps({"actor": {"refPath": act}}))["returnValue"]
+        try:
+            props = json.loads(execute_tool("editor_toolset.toolsets.object.ObjectTools.get_properties",
+                                            json.dumps({"instance": comp, "properties": ["StaticMesh"]}))["returnValue"])
+        except Exception:
+            continue  # not a static mesh actor (the cars)
+        mesh = ((props.get("StaticMesh") or {}).get("refPath") or "").rsplit(".", 1)[-1]
+        mats = json.loads(MATS).get(mesh)
+        if mats:
+            execute_tool("editor_toolset.toolsets.object.ObjectTools.set_properties",
+                         json.dumps({"instance": comp, "values": json.dumps({"OverrideMaterials": mats})}))
+            done += 1
+    return {"done": done}
+"""
+
+
+def muddy_mi(pack_mi: str) -> str:
+    return f"{MUD_MI_DIR}/{pack_mi.replace('MI_', 'MI_VIVID2_Muddy', 1)}"
+
+
+def step_mud(m: Mcp) -> None:
+    """Landslide only: the rocks, logs and stumps the slide carried (debris, the houses' boulders, the rocks
+    against the cars) in brown mud: children of the pack's material instances, tinted (VIVID 2's own
+    instances, committed; the pack stays outside git). Rerun after the debris, houses or cars steps."""
+    MI = "editor_toolset.toolsets.material_instance.MaterialInstanceTools"
+    level = f"{MAP_DIR}/Landslide"
+    for pack_mi in sorted({p for mats in MUDDY.values() for p in mats}):
+        path = muddy_mi(pack_mi)
+        folder, name = path.rsplit("/", 1)
+        inst = obj(path) if m.tool(A, "exists", {"path": path}) else \
+            m.tool(MI, "create", {"folder_path": folder, "asset_name": name, "parent": obj(f"{PACK_MI}/{pack_mi}")})
+        tint = WOOD_MUD if "Stump" in pack_mi else ROCK_MUD
+        for p in ("Base Tint", "Red Tint", "Green Tint"):
+            try:
+                m.tool(MI, "set_vector_parameter", {"instance": inst, "name": p,
+                                                    "value": {"r": tint[0], "g": tint[1], "b": tint[2], "a": 0}})
+            except RuntimeError:  # not every pack material has the vertex-colour layers
+                pass
+        m.tool(A, "save_assets", {"asset_paths": [path]})
+    _open(m, level)
+    mats = {mesh: [obj(muddy_mi(p))["refPath"] for p in slots] for mesh, slots in MUDDY.items()}
+    actors = [a["refPath"] for tag in (DEBRIS_TAG, HOUSE_TAG, CAR_TAG)
+              for a in m.tool(SCENE, "find_actors", {"name": "", "tag": tag, "collision_channels": []})]
+    done = 0
+    for i in range(0, len(actors), 80):
+        script = f"ACTORS = {json.dumps(json.dumps(actors[i:i + 80]))}\nMATS = {json.dumps(json.dumps(mats))}\n" + _SET_MATS
+        r = m.tool("editor_toolset.toolsets.programmatic.ProgrammaticToolset", "execute_tool_script", {"script": script})
+        done += (json.loads(r) if isinstance(r, str) else r)["done"]
+    _save_settled(m, level)
+    print(f"{level}: mud on {done} rocks, logs and stumps; saved")
 
 
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    ap.add_argument("--steps", default="level", help="comma-separated: level, check, masks, forest, ground, debris, houses, cars")
+    ap.add_argument("--steps", default="level",
+                    help="comma-separated: level, check, masks, forest, textures, ground, debris, houses, cars, mud")
     ap.add_argument("--maps", default=",".join(MAPS), help="which maps (default both)")
     args = ap.parse_args(argv)
     maps = [s.strip() for s in args.maps.split(",") if s.strip()]
@@ -984,6 +1128,10 @@ def main(argv=None) -> int:
             step_forest(m, maps)
         elif s == "debris":
             step_debris(m)
+        elif s == "textures":
+            step_textures(m)
+        elif s == "mud":
+            step_mud(m)
         elif s == "ground":
             step_ground(m, maps)
         elif s == "houses":
