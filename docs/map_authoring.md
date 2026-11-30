@@ -38,6 +38,14 @@ count as visible when they aren't.
 - **No World Partition streaming** for the search area. Load the whole area
   (about 1 km²) at all times, or disable World Partition.
 - Avoid HLOD swaps over the search area, for the same reason.
+- **Turn off foliage wind** where photos should repeat. With a still camera, 38-40 %
+  of ForestSAR's pixels change between photos 3-10 s apart (by more than 16 of 255),
+  mostly, it seems, from the Forest Fire pack's wind. ForestTaiwan wears child
+  instances of the pack's materials with every wind strength at 0
+  (`tools/build_forest_taiwan.py`, step `looks`), and under 0.2 % change.
+- **PCG instance heights are component-local.** To place saved instances in a photo,
+  use their X and Y and take the height from the terrain model (on ForestSAR's
+  site the stored Z is about 150 m too low).
 - **Turn off occlusion culling** (Project Settings > Engine > Rendering >
   Occlusion Culling, `r.AllowOcclusionQueries=False`). With it on, the payload
   camera reuses stale visibility, and landscape tiles go missing (white voids
@@ -64,6 +72,9 @@ collision, and collision that matches the shape. Check both levels:
   close the space under the canopy.
 - **The placement:** PCG's Static Mesh Spawner defaults to *no collision*. Set
   the descriptor's collision profile to `BlockAll` for obstacles.
+- **Look for gaps between the hulls.** A decomposition can leave part of a thin
+  trunk open (0.58 m on one red pine). `tools/build_forest_taiwan.py` (`hull_gaps`)
+  measures the tallest one per mesh and uses a finer setting where needed.
 - **Verify in Play,** not with editor line traces: the editor's trace tool skips
   instanced meshes. `world.get_surface_elevation_at_point` over a tree must
   return the crown top, and a drone flown into a tree must report a collision.

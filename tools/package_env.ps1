@@ -4,7 +4,7 @@
 
 .DESCRIPTION
   Without -Group: cooks every map listed in Config/DefaultGame.ini (ForestSAR, ForestSAR_Open,
-  ForestSAR_Dense, ForestFire, LandslideBefore, Landslide, TestYard) plus the content spawned at
+  ForestSAR_Dense, ForestTaiwan, ForestFire, LandslideBefore, Landslide, TestYard) plus the content spawned at
   runtime (hikers, decoys, fires, drone, weather), and archives the build to build\VIVID2Env-ue<engine>-Win64\Windows.
   With -Zip it also writes dist\VIVID2Env-ue<engine>-Win64-<commit>.zip to copy to other machines.
 

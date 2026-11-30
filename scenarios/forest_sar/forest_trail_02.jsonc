@@ -1,0 +1,56 @@
+// ForestTaiwan map (see docs/environments.md): a fall below the trail. The trail's east branch follows
+// the edge of a bench, and the slope below it steepens to 25-38 degrees and keeps falling to the map's
+// east edge.
+//   Hiker1 slipped off the trail and lies collapsed, not moving, about 20 m down the slope;
+//   Hiker2 climbed down to help, fell too, and lies injured on one side further along, 4 m lower than
+//   Hiker1;
+//   Hiker3 stayed on the trail above and is waving.
+// The two on the slope (about 27 degrees) lie along its contour and are tilted to it ("align":
+// "ground"): upright, a leg hung in the air. Decoys can't be tilted, so the long sleeping bag lies
+// along the contour of gentler ground (10 degrees).
+// The survey follows the ground (altitude_ref): the search area falls about 40 m from the trail to its
+// east edge. It flies at 50 m, as on the landslide and avalanche maps. Its lines are then closer
+// together, and a third one covers the lower slope (east 408). At 55 m there were only two (east 275
+// and 350), 75 m or more from Hiker2, who showed at most 141 px; the visibility check needs 160.
+// The lights come in pairs (time and fog together): a clear morning with the sun on the east-facing
+// slope, and an afternoon in light fog with the slope in shade. There the fog is 0.03: with 0.05, most
+// large views of Hiker2 fall below the visibility contrast (ΔE 6).
+// No jitter, as in forest_trail_01: check the spots again before adding any.
+{
+  "id": "forest_trail_02",
+  "mission": "forest_sar",
+  "description": "A fall below a mountain trail: one collapsed on the slope, one who climbed down to help lying injured further along, a companion waving from the trail. Clear morning and foggy afternoon.",
+  "scene": {"base": "scene_forest_sar.jsonc", "robot_config": "robot_vivid_quad.jsonc", "camera": "Payload", "map": "ForestTaiwan"},
+  // on the trail's east branch, in the open: 15.8 m from the nearest tree or rock
+  "dut_start": {"ned": [-68, 265, -1], "yaw_deg": 0},
+  // 200 m x 180 m: the bench and the slope below it. altitude_m is above the highest ground nearby.
+  // Test surveys stayed at least 48.5 m above the ground, so 17 m over the treetops (trees <= 31 m).
+  "search_area": {"polygon_ne": [[-130, 240], [70, 240], [70, 420], [-130, 420]], "altitude_m": 50,
+                  "altitude_ref": "terrain", "ground_down_m": 0},
+  "targets": [
+    {"id": "Hiker1", "asset": "VIVID2_Hiker_RedJacket_Unconscious", "ned": [-43, 367, 0], "yaw_deg": 179, "align": "ground",
+     "description": "person in a red jacket collapsed face down on the slope below the trail, not moving"},
+    {"id": "Hiker2", "asset": "VIVID2_Hiker_BlueHoodie_LyingSide", "ned": [-76, 380, 0], "yaw_deg": 69, "align": "ground",
+     "description": "injured person in a dark blue hoodie lying on one side lower on the slope"},
+    {"id": "Hiker3", "asset": "VIVID2_Hiker_YellowJacket_Waving", "ned": [-28.3, 351.4, 0], "yaw_deg": 100,
+     "description": "person in a yellow jacket standing on the trail above the slope, waving both arms"}
+  ],
+  // A decoy in each person's colour; the sleeping bag is person-sized.
+  "distractors": [
+    {"id": "Decoy1", "asset": "VIVID2_Decoy_Jacket_Yellow", "ned": [-77.9, 296, 0], "yaw_deg": 40, "description": "dropped yellow jacket on the trail"},
+    {"id": "Decoy2", "asset": "VIVID2_Decoy_SleepingBag_Blue", "ned": [-90, 324, 0], "yaw_deg": 160, "description": "blue sleeping bag"},
+    {"id": "Decoy3", "asset": "VIVID2_Decoy_Tarp_Red", "ned": [-98, 283, 0], "yaw_deg": -30, "description": "red tarp"}
+  ],
+  "brief": "Three hikers were on the trail that follows the edge of a steep slope when one, in a red jacket, slipped and fell down it. A second, in a dark blue hoodie, climbed down to help and no longer answers. The third, in a yellow jacket, is still on the trail. Find all three; those on the slope may be lying still and partly hidden by plants.",
+  "environment": {"time_of_day": "2026-09-28 09:00:00", "weather": {}, "wind_ned": [2, 1, 0]},
+  "limits": {"timeout_s": 1200, "max_speed_mps": 7, "min_agl_m": 0.5, "geofence_margin_m": 25, "energy_budget_m": 12000},
+  "success": {"localization_tolerance_m": 10, "require_all_targets": true},
+  // Each entry replaces the whole environment, so time and fog change together.
+  "sweep": {
+    "environment": [
+      {"time_of_day": "2026-09-28 09:00:00", "weather": {}, "wind_ned": [2, 1, 0]},
+      {"time_of_day": "2026-09-28 15:30:00", "weather": {"fog": 0.03}, "wind_ned": [2, 1, 0]}
+    ],
+    "seeds": 1
+  }
+}

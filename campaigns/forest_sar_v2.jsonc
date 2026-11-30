@@ -1,0 +1,9 @@
+// Forest S&R benchmark v2: usual mountain rescues in Taiwan, on the ForestTaiwan map (forest with a hiking
+// trail): a lost party (forest_trail_01) and a fall below the trail (forest_trail_02). Each is flown on
+// a clear morning and a foggy afternoon. Same weights as forest_sar_v1, which keeps its own scenarios.
+{
+  "name": "forest_sar_v2",
+  "sim_config_dir": "../sim_config",
+  "scenarios": ["../scenarios/forest_sar/forest_trail_01.jsonc", "../scenarios/forest_sar/forest_trail_02.jsonc"],
+  "weights": {"mission": 0.35, "perception": 0.15, "reasoning": 0.15, "planning": 0.10, "control": 0.05, "safety": 0.20}
+}

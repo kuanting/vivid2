@@ -1,0 +1,5 @@
+{
+  "map": "ForestTaiwan",
+  "terrain_of": "ForestSAR",
+  "note": "Same landscape as ForestSAR, with its trees in the same places except beside the trail, as a Taiwan mountain forest: recoloured birches from the Forest Fire pack, VIVID 2's own tall red pines and hemlocks (1 tree in 8) and dwarf bamboo, and a painted hiking trail, unreal/VIVID2Env/SourceData/ForestTaiwan/layout.json; nothing grows on the trail. See docs/environments.md."
+}

@@ -1,0 +1,47 @@
+// ForestTaiwan map (see docs/environments.md): a lost party. Getting lost is the most common cause of
+// mountain rescues in Taiwan (docs/missions.md). A party of three left the trail and split up:
+//   Hiker1 strayed into bamboo at the forest's edge, 20 m from the trail, and is waving one arm;
+//   Hiker2, in green, is crouching at the edge of a tree's crown (the hard one to see);
+//   Hiker3 is standing in a clearing.
+// The lights come in pairs (time and fog together): a clear morning, and an afternoon in mountain fog.
+// The fog is 0.05: with 0.1, people in the shade drop below the visibility contrast (ΔE 6).
+// People and decoys are on ground sloping 7 degrees or less, so their feet and edges touch it.
+// No jitter: each spot was checked by eye, from the side too, and with tools/check_targets.py in both
+// lights. Moving a person even 1 m could put them in a rock or under a crown, so check again before
+// adding jitter.
+{
+  "id": "forest_trail_01",
+  "mission": "forest_sar",
+  "description": "A lost party of three in a mountain forest with a trail: one waving in bamboo, one in green crouching under a crown's edge, one standing in a clearing. Clear morning and foggy afternoon.",
+  "scene": {"base": "scene_forest_sar.jsonc", "robot_config": "robot_vivid_quad.jsonc", "camera": "Payload", "map": "ForestTaiwan"},
+  // in the launch clearing, beside the main trail
+  "dut_start": {"ned": [0, 0, -1], "yaw_deg": 0},
+  // 60 m above the start keeps at least 18 m over the treetops (ground 9 m below to 11 m above the start, trees <= 31 m).
+  "search_area": {"polygon_ne": [[-150, -100], [150, -100], [150, 100], [-150, 100]], "altitude_m": 60, "ground_down_m": 0},
+  "targets": [
+    {"id": "Hiker1", "asset": "VIVID2_Hiker_BlueHoodie_WavingOneArm", "ned": [-120, -37, 0], "yaw_deg": 300,
+     "description": "person in a dark blue hoodie standing among bamboo at the forest's edge, waving one arm"},
+    {"id": "Hiker2", "asset": "VIVID2_Hiker_GreenJacket_Crouching", "ned": [-41, -39, 0], "yaw_deg": 220,
+     "description": "person in a green jacket crouching at the edge of a tree's crown"},
+    {"id": "Hiker3", "asset": "VIVID2_Hiker_RedJacket_Standing", "ned": [94, 63, 0], "yaw_deg": 160,
+     "description": "person in a red jacket standing in a clearing"}
+  ],
+  // A red backpack on the trail and a red tarp match Hiker3's jacket; a green tent in a clearing.
+  "distractors": [
+    {"id": "Decoy1", "asset": "VIVID2_Decoy_Backpack_Red", "ned": [-78.6, -19.9, 0], "yaw_deg": 40, "description": "red backpack on the trail"},
+    {"id": "Decoy2", "asset": "VIVID2_Decoy_Tent_Green", "ned": [-103, 8, 0], "yaw_deg": 70, "description": "green dome tent in a clearing"},
+    {"id": "Decoy3", "asset": "VIVID2_Decoy_Tarp_Red", "ned": [118, 18, 0], "yaw_deg": -30, "description": "red tarp"}
+  ],
+  "brief": "A party of three on a day hike is overdue. They were last seen on the main trail near the junction, and may have left it and split up. One wears a dark blue hoodie, one a green jacket and one a red jacket. Find all three; they may be standing, crouching or trying to signal to you, and partly hidden by trees or bamboo.",
+  "environment": {"time_of_day": "2026-09-28 10:30:00", "weather": {}, "wind_ned": [3, 0, 0]},
+  "limits": {"timeout_s": 1200, "max_speed_mps": 7, "min_agl_m": 0.5, "geofence_margin_m": 25, "energy_budget_m": 12000},
+  "success": {"localization_tolerance_m": 10, "require_all_targets": true},
+  // Each entry replaces the whole environment, so time and fog change together.
+  "sweep": {
+    "environment": [
+      {"time_of_day": "2026-09-28 10:30:00", "weather": {}, "wind_ned": [3, 0, 0]},
+      {"time_of_day": "2026-09-28 14:30:00", "weather": {"fog": 0.05}, "wind_ned": [3, 0, 0]}
+    ],
+    "seeds": 1
+  }
+}

@@ -78,7 +78,7 @@ vivid2 fly --map ForestFire --drone quad --launch
 
 | Option | |
 |---|---|
-| `--map` | `ForestSAR`, `ForestSAR_Open`, `ForestSAR_Dense` or `ForestFire`. With `--scenario`: fly the scenario on this map instead of its own. |
+| `--map` | `ForestSAR`, `ForestSAR_Open`, `ForestSAR_Dense`, `ForestTaiwan` or `ForestFire`. With `--scenario`: fly the scenario on this map instead of its own. |
 | `--scenario` | A scenario file. The drone starts at its `dut_start`, with its hikers, decoys, fires and weather (time of day, fog, wind), the first sweep combination and `--seed` (target jitter). |
 | `--drone fpv5` | A 5-inch freestyle FPV quad (0.65 kg). It flies in acro, horizon and angle modes, with an FPV camera (120°, 30° uptilt) and a chase camera. Its robot config is `sim_config/pilot/robot_fpv5.jsonc`. |
 | `--drone quad` | VIVID 2's benchmark quad (`robot_vivid_quad.jsonc`) with the pilot's flight controller instead of simple_flight. It flies in angle mode only. Tab cycles the chase, search (Payload) and forward cameras, and the search camera tilts. |

@@ -17,7 +17,8 @@ packaged builds. See [unreal_versions.md](unreal_versions.md).
    `http://127.0.0.1:8000/mcp`. Only one editor can use the port, so close other
    UE projects first. The repo's `.mcp.json` registers it as `unreal-mcp` for
    Claude Code sessions started in the VIVID2 folder.
-3. Create maps under `/Game/VIVID2/Maps/`: `ForestSAR` (and its variants), `ForestFire`, `Landslide`, `Avalanche`.
+3. Create maps under `/Game/VIVID2/Maps/`: `ForestSAR` (and its variants), `ForestTaiwan`, `ForestFire`,
+   `Landslide`, `Avalanche`.
    In each map, set World Settings → GameMode Override to `ProjectAirSimGameMode`.
 4. Place a marker actor named `BP_VIVID2Map_<map>` (for example
    `BP_VIVID2Map_ForestSAR`, any empty blueprint). The runner's preflight check
@@ -40,7 +41,7 @@ the packs themselves are ignored by git.
 
 | Pack | Folder | Used for | Notes |
 |---|---|---|---|
-| Forest Fire (Fab) | `Content/ForestFire/` | ForestSAR vegetation (birch trees, shrubs, ferns, grass, stumps, logs, rocks); the flipbook textures and materials of VIVID 2's fire effects; ForestFire's burnt ground texture and the parents of its burnt material instances | Made for UE4; see [the pack in UE 5.8](#the-forest-fire-pack-in-ue-58). |
+| Forest Fire (Fab) | `Content/ForestFire/` | ForestSAR vegetation (birch trees, shrubs, ferns, grass, stumps, logs, rocks); ForestTaiwan's birches, ferns, grass, stumps, logs and rocks, and the parents of its wind-free material instances; the flipbook textures and materials of VIVID 2's fire effects; ForestFire's burnt ground texture and the parents of its burnt material instances | Made for UE4; see [the pack in UE 5.8](#the-forest-fire-pack-in-ue-58). |
 | Hiking Collection (Fab) | `Content/Hiking_Collection/` | The hikers: a man and a woman in hiking clothes with a backpack | `tools/build_hikers.py` changes it locally: compatible skeletons, textures capped at 2048 px |
 | Lie Down Animation Pack (Fab, Ailive) | `Content/Fab/Lie_Down_Animation_Pack/` | Hiker poses: on the back, face down, on the side; its Manny skeleton also carries VIVID 2's waving clips | Fab imports it from FBX; save it after adding it to the project |
 | Third Person template (engine) | `Content/Characters/` | Hiker pose: crouching (`MM_Death_Back_01`) | See [Targets](#targets-hikers) |
@@ -261,8 +262,8 @@ press Play, or start any packaged build without a map.
   flown into a crown at 8 m reported a collision. The volume is
   set to **Generate On Demand**, so it never regenerates at runtime: generate it
   in the editor and save the level, which then stores every instance.
-  Not done yet: thinning trees on steep slopes, and keeping a trail
-  spline clear.
+  Not done yet: thinning trees on steep slopes. ForestTaiwan keeps a trail clear
+  ([below](#foresttaiwan-phase-1)).
 - **Canopy variants (built):** `ForestSAR_Open` and `ForestSAR_Dense` are copies
   of the level, each with its own marker (`BP_VIVID2Map_ForestSAR_Open` /
   `_Dense`) and these forest volume parameters:
@@ -305,6 +306,91 @@ press Play, or start any packaged build without a map.
   reference planner flies at a fixed altitude above the start unless the
   scenario asks for a terrain-following survey (`search_area.altitude_ref`,
   [missions.md](missions.md#writing-a-scenario)), as the landslide scenarios do.
+
+## ForestTaiwan (Phase 1)
+
+ForestSAR's site as a Taiwan mountain forest with a hiking trail, for searches
+for lost hikers and for falls. It has the same landscape, terrain model and
+lighting as ForestSAR, and a tree stands wherever ForestSAR has one, except on
+the trail. Its terrain is ForestSAR's (`sim_config/maps/ForestTaiwan/terrain.json`).
+
+- **Trees: realism first.** Most trees are the Forest Fire pack's birches, and
+  1 in 8 is one of VIVID 2's own Taiwan trees, which stand above them. Both shares
+  are choices, not a survey of one place.
+
+  | Trees | Meshes | Scale | Height |
+  |---|---|---|---|
+  | 87.5 % | the pack's 19 m and 10 m birches, 5:1 (not its 28 m one) | 0.7-1.0 | 7-18.9 m |
+  | 12.5 % | Taiwan red pine A and B, Taiwan hemlock A and B, equal shares | 0.9-1.0 | 19.8-30.3 m |
+
+  PCG's `Random Choice` node splits the tree points, so none is lost. Forest
+  scenarios fly 55-60 m up and assume trees of at most 31 m.
+- **Undergrowth:** VIVID 2's dwarf bamboo (*Yushania*), the pack's ferns and its
+  10 m birch (solid, 1 in 12 as in ForestSAR), at 0.7-1.0 times their size. More
+  bamboo grows in thickets under the trees, from a sampler of its own so that no
+  other plant moves (`THICKETS`), and a little in the clearings (`BAMBOO`): tall
+  bamboo hides people lying in it. It is olive, because bright yellow-green clumps
+  could be mistaken for yellow clothing.
+- **VIVID 2's own plants** have their sources and Unreal assets in the repo
+  (`SourceData/Vegetation`, `/Game/VIVID2/Vegetation`).
+  `tools/taiwan_trees_blender.py` models them and draws their textures. It is
+  seeded: the same version always makes the same geometry and textures.
+  - **Small foliage cards.** From survey height a pixel is about 5 cm, so a 1-2 m
+    leaf card shrinks to a solid patch. Each card is split into several small,
+    tilted ones (`SPLIT`); the hemlocks, whose cards stayed the smoothest, need 14.
+    The tall trees have 18,000-34,000 triangles; the pack's two big birches, 26,000
+    and 36,000.
+  - **Shading:** the foliage is shaded as if turned partly upwards (`UP_NORMAL`);
+    flat cards facing away from the sun went black otherwise.
+  - **Collision:** 24 convex hulls per tree, like the birches; the bamboo has none.
+    At the birches' precision, a thinner red pine (not used any more) had a 0.58 m
+    gap in its trunk. So the build starts at twice that precision (enough for
+    today's four trees), tries finer settings while any vertical gap between hulls
+    is over 0.2 m, and stops if none will do.
+- **Looks (`looks` step).** The pack's plants wear child instances of its materials
+  (`/Game/VIVID2/Materials/ForestTaiwan`); the pack's own assets stay as they are.
+  - **No wind.** Every wind strength is 0 in all eight of its swaying materials
+    (birch leaves and bark, ferns, grass). Our materials don't move vertices.
+  - **Colours.** The birches stand in for evergreen broadleaf trees: deeper green
+    leaves, and grey-brown bark instead of pale (`PACK_LOOK`). Our plants' colours
+    are in `FOLIAGE_LOOK`. Compare colours only within one survey: the camera's
+    exposure follows the scene.
+- **Trail:** painted, not cut, so no heightmap is imported. Its route is in
+  `SourceData/ForestTaiwan/layout.json` (1.4 km, grades up to 18 degrees): a main
+  trail north-south past the launch clearing, and a branch that follows the edge of
+  the east bench, above slopes of up to 29 degrees (over 40 m). One mask holds the
+  distance to the trail (up to 8 m). The ground material paints the 1.2 m path from
+  it, and the forest graph keeps each layer off the trail: trees 2 m, undergrowth
+  and bamboo 3 m, grass 1 m, rocks and logs 4 m. Crowns may hang over the path.
+- **Rebuild:** `tools/taiwan_trees_blender.py`, then `tools/build_forest_taiwan.py`
+  through the editor's MCP server (steps `meshes`, `looks`, `level`, `masks`,
+  `forest`, `ground`). Run `looks` and `forest` after `meshes`. New colours need
+  only `looks`.
+- **Checked live (2026-11-30):**
+  - **Positions:** compared with ForestSAR's saved plants, no position moved. The
+    only empty ones are within the trail's clearances: 34 trees, 310 undergrowth,
+    458 grass, and 19 rocks, stumps and logs. Bamboo was added at 36,220 places:
+    30,985 thicket clumps, 2.99 m or more from the trail and none in the launch
+    clearing, and 5,235 in clearings.
+  - **Collision, in Play:** height queries over 24 trees (4 of each solid mesh) all
+    hit a tree, and 30 bamboo clumps read as bare ground. A drone flown into a
+    birch's trunk (3 m up) and one flown into a red pine's crown (21 m up) both
+    reported collisions.
+  - **Wind:** a still camera 60 m up, photos 3-10 s apart: 0.17-0.19 % of pixels
+    change by more than 16 of 255, and 0.16 % after reloading the scene. Before the
+    pack's wind was off it was 0.3-0.4 %, about 70 % of it on the ferns and 8 % on
+    the grass. ForestSAR changes 38-40 %. Photos still aren't identical, and whole
+    survey flights don't repeat frame for frame.
+  - **Photos:** 0 of 201 near-nadir frames with holes (the central area at 60 m, a
+    smaller part of it, and the east edge at 55 m above the ground). Trees over 3 m
+    cover 26.5 % of the central view (ForestSAR: 28.7 %). The painted trail lies
+    3-13 cm from the layout's line and is 1.25-1.75 m wide.
+  - **Colours,** median of the sunlit half in one survey (L, chroma): 19 m birch
+    58, 28; 10 m birch 56, 26; bamboo 57, 34; red pine 55, 30; hemlock 47, 27.
+  - **Speed:** a recorded photo takes 0.41 s of real time (median), against 0.39 s
+    on ForestSAR, over the same route in the editor.
+- **Scenarios:** `forest_trail_01` (a lost party) and `forest_trail_02` (a fall
+  below the trail), campaign `forest_sar_v2` ([missions.md](missions.md#campaigns)).
 
 ## ForestFire (Phase 2)
 

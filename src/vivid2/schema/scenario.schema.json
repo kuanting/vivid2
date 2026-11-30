@@ -100,6 +100,8 @@
           "description": {"type": "string"},
           "snap": {"enum": ["ground", "surface"], "default": "ground",
                    "description": "set on the bare ground (default), or on the map's surface model: roofs and water (vivid2 damage build)"},
+          "align": {"enum": ["upright", "ground"], "default": "upright",
+                    "description": "upright (default): only turned by yaw_deg; ground: also tilted to the slope under it, for someone lying down"},
           "jitter_m": {"type": "number", "minimum": 0, "description": "this target's horizontal jitter, instead of target_jitter_m"}
         }
       }

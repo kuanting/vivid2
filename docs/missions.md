@@ -26,7 +26,43 @@ person and report each one's position.
 | `forest_hiker_02` | ForestSAR | 2 hikers at dusk; 5 decoys | fog 0 / 0.02 / 0.05 × 3 seeds |
 | `forest_fog_01` | ForestSAR | 1 hiker in dense fog at midday; 3 decoys | fog 0.2 / 0.4 × 3 seeds |
 | `forest_clearing_01` | ForestSAR | 2 hikers in small clearings at dusk; 3 decoys | fog 0 / 0.02 / 0.05 × 3 seeds |
+| `forest_trail_01` | ForestTaiwan | 3 lost hikers: one waving in bamboo, one in green crouching at a crown's edge, one standing in a clearing; 3 decoys | clear at 10:30 / fog 0.05 at 14:30 |
+| `forest_trail_02` | ForestTaiwan | 3 hikers after a fall: two on a steep slope (one collapsed, one lying injured), one waving from the trail; 3 decoys | clear at 09:00 / fog 0.03 at 15:30 |
 | `forest_team_01` (`scenarios/forest_team/`) | ForestSAR | 4 hikers scattered over 650 × 550 m at dusk, light fog; 6 decoys | team of 1 / 2 / 4 drones × 3 seeds ([teams.md](teams.md)) |
+
+### Campaigns
+
+- **`forest_sar_v1`:** the single-drone ForestSAR scenarios (`forest_clearing_01`,
+  `forest_fog_01`, `forest_hiker_01` to `_03`), 33 runs. It lists its files one by
+  one, so new scenarios in the folder don't join it.
+- **`forest_sar_v2`** (2026-11-30): usual mountain rescues in Taiwan, on
+  ForestTaiwan. Each of its two scenarios is flown on a clear morning and a foggy
+  afternoon (4 runs), with v1's weights.
+
+**Why these two.** In 2025, 531 mountain rescue reports in Taiwan involved 727
+people. The main causes included getting lost (38.6 %), injuries (19.4 %) and
+falls into valleys (8.1 %), according to National Fire Agency figures cited by the
+Control Yuan ([CNA via UDN, 17 July 2026](https://udn.com/news/story/7314/9634350),
+in Chinese). The article doesn't say what the percentages are shares of.
+`forest_trail_01` is a party that got lost, and `forest_trail_02` a fall below a
+trail.
+
+**Checks (2026-11-30, in the editor).** Each scenario was flown in both lights.
+- **Visibility:** in a survey, `tools/check_targets.py` passes all three people in
+  all four runs: 196-647 px (160 needed), feet on the ground. 0 of 644
+  near-straight-down frames have holes.
+- **Reference agent:** `coverage_gt` finds everyone in all four runs, with 0
+  collisions and 0 false alarms.
+- **Fog** lowers contrast most in the shade. In placement tests with fog 0.1 in
+  the forest, none of the three green jackets reached contrast 6 (ΔE), so it has
+  0.05. The slope is in shade at 15:30 and has 0.03: at 0.05, Hiker2 passed on a
+  single photo. Hiker2 still has the thinnest margin: in fog, 5 of the 7 photos
+  over 160 px reach contrast 6, all from one survey line.
+- **Low flight:** by `tools/dip_reach.py`, Hiker3 in each scenario is 7-8 m from a
+  spot where `--dip on` could descend. Everyone else is 13-33 m from one.
+- **From the side:** straight-down photos and `check_targets` can't show someone
+  stuck in a rock or a leg hanging over a slope. Close-ups did, and the people
+  were moved or tilted.
 
 ### Challenge: fly low in the woods
 
@@ -190,7 +226,17 @@ orthophoto as a mission input, and a situation-report rubric.
 
 See `src/vivid2/schema/scenario.schema.json`. Any field can be swept with a
 dotted path, for example `"environment.weather.fog": [0, 0.3]`. `seeds` sets the
-number of seeded repetitions.
+number of seeded repetitions. Each path is swept on its own, in every combination.
+To change fields together, sweep their parent with whole objects, for example
+`"environment": [{morning}, {foggy afternoon}]` (`forest_trail_01`): each entry
+replaces the whole environment.
+
+By default, targets stay upright and turn only by `yaw_deg`. On a slope, set
+`"align": "ground"` for someone lying down: it tilts them to the slope under them
+and keeps their heading. Without it, a leg can hang in the air (`forest_trail_02`).
+Keep people who stand or crouch, and decoys, which can't be tilted, on gentle
+ground. Look at everyone from the side as well: `tools/check_targets.py` checks
+only their height above the ground at one point.
 
 Set `scene.map` to the Unreal map the scenario needs. Campaigns run grouped by
 map, and before each run a preflight check confirms that map is the one open

@@ -68,7 +68,9 @@ def build_scene(run: Run, sim_config_dir: str, targets: List[Dict[str, Any]],
         spawn.append({
             "name": t["id"],
             "asset-path": t["asset"],
-            "origin": {"xyz": _fmt3(t["ned"]), "rpy-deg": f"0 0 {t.get('yaw_deg', 0.0)}"},
+            # upright, unless Run.resolved_targets() laid it on the slope (align: "ground")
+            "origin": {"xyz": _fmt3(t["ned"]),
+                       "rpy-deg": _fmt3(t["rpy_deg"]) if "rpy_deg" in t else f"0 0 {t.get('yaw_deg', 0.0)}"},
             "scale": _fmt3(t.get("scale", [1, 1, 1])),
             "physics-enabled": False,
         })

@@ -69,6 +69,7 @@ class Run:
 
         A target with ``snap: "surface"`` is set on ``surface`` instead (the map's surface model:
         roofs and water), when given. ``jitter_m`` on a target overrides ``target_jitter_m``.
+        A target with ``align: "ground"`` also gets ``rpy_deg``, which lays it on the slope there.
         """
         jitter = float(self.spec.get("target_jitter_m", 0.0))
         rng = self.rng
@@ -83,6 +84,10 @@ class Run:
             ground = surface if (t.get("snap") == "surface" and surface is not None) else terrain
             if ground is not None:
                 t["ned"] = _snap(t["ned"], ground, self.authored_ground_down_m)
+                if t.get("align") == "ground":
+                    from vivid2.terrain import slope_rpy_deg
+
+                    t["rpy_deg"] = slope_rpy_deg(ground, *t["ned"][:2], float(t.get("yaw_deg", 0.0)))
             out.append(t)
         return out
 

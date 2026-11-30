@@ -143,3 +143,20 @@ def snap_to_ground(ned, terrain: TerrainModel, authored_ground_down_m: float) ->
     """
     n, e, z = (float(v) for v in ned)
     return [n, e, float(terrain.down_at(n, e)) + (z - authored_ground_down_m)]
+
+
+SLOPE_HALF_SPAN_M = 0.8  # the slope under a lying person is measured this far each way
+
+
+def slope_rpy_deg(terrain: TerrainModel, n: float, e: float, yaw_deg: float) -> list:
+    """Roll, pitch and yaw (degrees, applied yaw-pitch-roll) that lay an object on the slope at (n, e).
+
+    Its down axis becomes the ground's normal, and its heading seen from above stays ``yaw_deg``.
+    """
+    d = SLOPE_HALF_SPAN_M
+    dn = float(terrain.down_at(n + d, e) - terrain.down_at(n - d, e)) / (2 * d)
+    de = float(terrain.down_at(n, e + d) - terrain.down_at(n, e - d)) / (2 * d)
+    c, s = np.cos(np.radians(yaw_deg)), np.sin(np.radians(yaw_deg))
+    ahead, right = dn * c + de * s, de * c - dn * s  # how steeply the ground falls that way
+    return [float(np.degrees(np.arctan2(right, np.hypot(1.0, ahead)))),
+            float(np.degrees(np.arctan2(-ahead, 1.0))), float(yaw_deg)]

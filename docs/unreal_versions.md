@@ -95,7 +95,7 @@ powershell -ExecutionPolicy Bypass -File tools\package_env.ps1 -Engine 5.8 -Grou
 
   | Group | Maps |
   |---|---|
-  | `forest` | ForestSAR, ForestSAR_Open, ForestSAR_Dense, ForestFire, LandslideBefore, Landslide |
+  | `forest` | ForestSAR, ForestSAR_Open, ForestSAR_Dense, ForestTaiwan, ForestFire, LandslideBefore, Landslide |
   | `avalanche` | Avalanche |
 
   Every build also has `TestYard`, the test map, and opens it when started
