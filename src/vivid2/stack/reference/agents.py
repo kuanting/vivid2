@@ -27,6 +27,8 @@ VERIFY_CLEARANCE_M = 10.0   # stay this far above the highest obstacle around th
 LOOK_MIN_AGL_M = 8.0
 VERIFY_RADIUS_M = 8.0       # ground radius checked for obstacles, and how far a confirmation may be from the candidate
 VERIFY_DESCENT_MPS = 3.0
+TRACK_SLACK_M = 10.0        # look for a drone this much further along its route than its top speed allows
+TRACK_TIE_M = 3.0           # of two parts of the route about as close to the drone, take the earlier one
 AIM_MIN_OFF_NADIR_DEG = 2.0  # a candidate closer than this to straight down is looked at without moving the camera
 
 # Dips into clearings (see lowflight.py)
@@ -140,28 +142,47 @@ def highest_obstacle_down(frame: Frame, u: float, v: float, radius_m: float = VE
     return float(frame.cam_pos[2] + valid.min())  # planar depth of a nadir camera ~ vertical distance
 
 
-def remaining_path(path: List[List[float]], pos_ne) -> List[List[float]]:
-    """Waypoints still to fly after an interruption at ``pos_ne``: those after the nearest path segment."""
-    if len(path) < 2:
-        return list(path)
+def progress_along(path: List[List[float]], pos_ne, done_m: float, reach_m: float) -> float:
+    """How far along ``path`` (horizontal metres) a drone flying it is, now at ``pos_ne``: it was ``done_m``
+    along it, and has flown at most ``reach_m`` since.
+
+    Only that stretch is searched. The nearest part of the whole path may be a later one: survey lines
+    lie side by side, and the flight out to the first line often crosses or touches others. Within it, a
+    later leg must be TRACK_TIE_M closer to be chosen (the way back from a closer look can overlap the
+    route ahead), so a mistake repeats a few metres instead of skipping them.
+    """
     p = np.asarray(pos_ne[:2], float)
-    best_i, best_d = 0, np.inf
-    for i in range(len(path) - 1):
-        a, b = np.asarray(path[i][:2], float), np.asarray(path[i + 1][:2], float)
-        ab = b - a
-        t = 0.0 if not ab.any() else float(np.clip(np.dot(p - a, ab) / np.dot(ab, ab), 0.0, 1.0))
-        d = float(np.linalg.norm(a + t * ab - p))
-        if d < best_d:
-            best_i, best_d = i, d
-    return [list(w) for w in path[best_i + 1:]]
+    best, best_d, s = done_m, np.inf, 0.0
+    for w0, w1 in zip(path[:-1], path[1:]):
+        a = np.asarray(w0[:2], float)
+        ab = np.asarray(w1[:2], float) - a
+        length = float(np.linalg.norm(ab))
+        lo, hi = max(done_m - s, 0.0), min(done_m + reach_m - s, length)
+        if length > 0.0 and lo <= hi:
+            along = float(np.clip(np.dot(p - a, ab) / length, lo, hi))
+            d = float(np.linalg.norm(a + ab * (along / length) - p))
+            if d < best_d - TRACK_TIE_M:
+                best, best_d = s + along, d
+        s += length
+    return best
+
+
+def waypoints_after(path: List[List[float]], done_m: float) -> List[List[float]]:
+    """The waypoints of ``path`` that are further along it than ``done_m`` (horizontal metres)."""
+    out, s = [], 0.0
+    for a, b in zip(path[:-1], path[1:]):
+        s += float(np.hypot(b[0] - a[0], b[1] - a[1]))
+        if s > done_m + 1e-6:
+            out.append(list(b))
+    return out
 
 
 class LowFlightMixin:
     """Canopy map, survey guard and the dip tour, shared by the search and survey agents.
 
-    Subclasses set ``self.low`` (DipSettings or None), ``self.frame_period_s``,
-    ``self._path`` and ``self._survey_down``, call ``_lf_start`` before takeoff and
-    ``_lf_observe`` on every payload frame.
+    Subclasses set ``self.low`` (DipSettings or None), ``self.frame_period_s`` and
+    ``self._survey_down``, call ``_lf_start`` before takeoff, ``_set_path`` when they start
+    the survey, ``_lf_observe`` on every payload frame and ``_track`` on every survey frame.
 
     On a terrain-following survey (``mission.altitude_ref`` "terrain") the survey height depends on
     where the drone is: ``_survey_down_at`` and ``_survey_down_between`` give it (elsewhere they
@@ -233,15 +254,28 @@ class LowFlightMixin:
         if safe < float(pos[2]):
             await ctx.controller.goto([float(pos[0]), float(pos[1]), safe], DESCENT_MPS)
 
-    async def _resume(self, ctx: MissionContext, survey_down: float) -> None:
-        """Climb back to the survey altitude and fly the rest of the path."""
+    def _set_path(self, ctx: MissionContext, path: List[List[float]]) -> None:
+        """The route to fly from now on; the drone is at its first point."""
+        self._path, self._along_m, self._along_s = path, 0.0, ctx.elapsed_s()
+
+    def _track(self, ctx: MissionContext, pos, now_s: float) -> None:
+        """Keep up with how far along its route the drone is: at ``pos`` at about ``now_s`` (mission time).
+        Only for positions on the route, not on a detour."""
+        reach = ctx.mission.max_speed_mps * max(now_s - self._along_s, 0.0) + TRACK_SLACK_M
+        self._along_m, self._along_s = progress_along(self._path, pos, self._along_m, reach), now_s
+
+    async def _resume(self, ctx: MissionContext, left=None) -> None:
+        """Climb back to the survey altitude and fly the rest of the route: from here or, after a detour,
+        from ``left``, the point where the drone left the route, so that none of it is skipped."""
         pos, _ = ctx.pose()
-        if self._follow is not None:
-            survey_down = self._survey_down_at(float(pos[0]), float(pos[1]))
-        back = [float(pos[0]), float(pos[1]), survey_down]
+        rest = waypoints_after(self._path, self._along_m)
+        down = self._survey_down_at(float(pos[0]), float(pos[1]))
+        if left is not None and rest:
+            down = self._survey_down_between(pos, left)  # clear of the ground on the straight way back
+            rest.insert(0, [float(left[0]), float(left[1]), down])
+        back = [float(pos[0]), float(pos[1]), down]
         await ctx.controller.goto(back, VERIFY_DESCENT_MPS)
-        rest = remaining_path(self._path, pos)
-        self._path = [back] + rest
+        self._set_path(ctx, [back] + rest)
         if rest:
             await ctx.controller.fly_path(rest, ctx.mission.max_speed_mps)
 
@@ -250,7 +284,8 @@ class LowFlightMixin:
         if self._canopy is None or self._climbs >= MAX_GUARD_CLIMBS:
             return False
         pos, _ = ctx.pose()
-        rest = remaining_path(self._path, pos)
+        self._track(ctx, pos, self._along_s)  # a little further on than the photo
+        rest = waypoints_after(self._path, self._along_m)
         if not rest:
             return False
         ahead = np.asarray(rest[0][:2], float) - pos[:2]
@@ -270,7 +305,7 @@ class LowFlightMixin:
         else:
             self._path = [[w[0], w[1], min(w[2], self._survey_down)] for w in self._path]
         self._lf_event(ctx, "guard_climb", clearance_m=float(top - pos[2]), climb_m=float(climb))
-        await self._resume(ctx, self._survey_down)
+        await self._resume(ctx)
         return True
 
     def _transit_down(self, a, b) -> float:
@@ -419,7 +454,7 @@ class SearchAgent(LowFlightMixin, Agent):
        crop around the candidate, and reports the target only if a majority confirm
        it at ``min_confidence`` (a single noisy "yes" is not enough), located as the
        mean of the confirming close-ups;
-    4. climbs back and resumes the path.
+    4. climbs back, returns to where it left the path and flies on from there.
 
     Dismissed spots are not checked again. ``max_verifications`` bounds the
     detours; after that, finds at ``min_confidence`` are reported directly.
@@ -465,6 +500,7 @@ class SearchAgent(LowFlightMixin, Agent):
         # survey even after everyone is found, and reports area outlines before flying home.
         self.mapper = damage_mapper
         self._path: List[List[float]] = []
+        self._left_at: Optional[np.ndarray] = None  # where the drone left its route for the last closer look
 
     @property
     def uses_ground_truth(self) -> bool:
@@ -484,7 +520,7 @@ class SearchAgent(LowFlightMixin, Agent):
             "geolocate": "depth_or_terrain_ray",
             "verify": ({"candidate_confidence": self.candidate_confidence, "frames": self.verify_frames,
                         "max": self.max_verifications, "approach": "line_of_sight", "aim": "candidate",
-                        "min_height_m": LOOK_MIN_AGL_M} if self.verify else False),
+                        "rejoin": "where_left", "min_height_m": LOOK_MIN_AGL_M} if self.verify else False),
             **({"dip": self._lf_describe()} if self.low is not None else {}),  # old run hashes stay valid
             **({"look_around": self.look.describe()} if self.look is not None else {}),
             **({"damage_mapper": self.mapper.describe()} if self.mapper is not None else {}),
@@ -509,7 +545,8 @@ class SearchAgent(LowFlightMixin, Agent):
 
         await self._depart(ctx, path)
         here, _ = ctx.pose()
-        self._path = [[float(v) for v in here]] + [list(w) for w in path]  # where the flight starts counts as the first point
+        # where the flight starts counts as the first point
+        self._set_path(ctx, [[float(v) for v in here]] + [list(w) for w in path])
         await ctx.controller.fly_path(path, m.max_speed_mps)
 
         finished = False  # everyone found, or the reasoner asked to go home
@@ -520,6 +557,7 @@ class SearchAgent(LowFlightMixin, Agent):
                 await ctx.sleep(NO_FRAME_RETRY_S)  # don't hammer the sim while no image is available
                 continue
             self._lf_observe(frame)
+            self._track(ctx, frame.cam_pos, t_loop)
             if await self._lf_guard(ctx):
                 continue
             step = await self._survey_step(ctx, frame)
@@ -625,7 +663,7 @@ class SearchAgent(LowFlightMixin, Agent):
                         self._dismissed.append(ned)
                     if self._all_found(ctx) or ctx.should_stop():
                         return "stop"
-                    await self._resume(ctx, self._survey_down)
+                    await self._resume(ctx, self._left_at)
                     return "resumed"
                 self._reported.append(ned)
                 ctx.report_target(TargetReport(ned=ned, confidence=assessment.confidence, source=self.reasoner.name,
@@ -797,6 +835,8 @@ class SearchAgent(LowFlightMixin, Agent):
                            "confidence": assessment.confidence, "height_m": ground - look_down,
                            "look_at": [float(look[0]), float(look[1]), look_down], "frame_id": frame.frame_id,
                            **({"no_fly_limited": True} if limited else {})})
+        self._track(ctx, pos, ctx.elapsed_s())
+        self._left_at = pos  # where the drone leaves its route
         level = float(pos[2])
         if self._follow is not None:  # don't fly level into rising ground on the way
             level = min(level, self._survey_down_between(pos, look))
@@ -895,7 +935,7 @@ class SurveyAgent(LowFlightMixin, Agent):
         self._lf_start(m, wh, fov)
         await ctx.controller.takeoff(self._survey_down_at(m.start_ned[0], m.start_ned[1]))
         here, _ = ctx.pose()
-        self._path = [[float(v) for v in here]] + [list(w) for w in path]
+        self._set_path(ctx, [[float(v) for v in here]] + [list(w) for w in path])
         await ctx.controller.fly_path(path, m.max_speed_mps)
         while not ctx.should_stop() and not ctx.controller.path_done():
             t_loop = ctx.elapsed_s()
@@ -904,6 +944,7 @@ class SurveyAgent(LowFlightMixin, Agent):
                 await ctx.sleep(NO_FRAME_RETRY_S)
                 continue
             self._lf_observe(frame)
+            self._track(ctx, frame.cam_pos, t_loop)
             if await self._lf_guard(ctx):
                 continue
             await pace(ctx, t_loop, self.frame_period_s)

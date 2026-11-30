@@ -331,9 +331,9 @@
    "control": {
     "altitude_rmse_m": 0.0,
     "max_speed_mps": 34.52535300326414,
-    "mean_speed_mps": 6.085949288216957,
-    "tracking_p95_m": 1.4210854715202004e-14,
-    "tracking_rmse_m": 6.567893357741959e-15
+    "mean_speed_mps": 6.018781069313996,
+    "tracking_p95_m": 1.2962175821314263e-14,
+    "tracking_rmse_m": 5.0025925444345455e-15
    },
    "mission": {
     "end_reason": "completed",
@@ -341,17 +341,17 @@
     "found_fraction": 1.0,
     "localization_error_m": {
      "Hiker1": 1.6833968749804644,
-     "Hiker2": 1.2171224385845032
+     "Hiker2": 1.315056194763024
     },
-    "mean_localization_error_m": 1.450259656782484,
-    "mean_time_to_find_s": 86.9340291565,
-    "mission_time_s": 135.255600374,
+    "mean_localization_error_m": 1.4992265348717442,
+    "mean_time_to_find_s": 89.4745402475,
+    "mission_time_s": 140.336622556,
     "success": true,
     "targets_found": 2,
     "targets_total": 2,
     "time_to_find_s": {
      "Hiker1": 49.612457939,
-     "Hiker2": 124.255600374
+     "Hiker2": 129.336622556
     },
     "timeout_s": 600
    },
@@ -364,26 +364,26 @@
       "t": 33000000000
      },
      "Hiker2": {
-      "range_m": 41.501677860813686,
-      "t": 108945791272
+      "range_m": 42.59546041459162,
+      "t": 113945791272
      }
     },
-    "frames_evaluated": 88,
-    "gt_instances": 18,
-    "mean_first_detection_range_m": 44.317126510189276,
+    "frames_evaluated": 93,
+    "gt_instances": 23,
+    "mean_first_detection_range_m": 44.86401778707824,
     "precision": 1.0,
     "recall": 1.0
    },
    "planning": {
     "area_m2": 25600.0,
     "coverage_pct": 72.796875,
-    "coverage_per_km_m2": 25925.12602182967,
+    "coverage_per_km_m2": 24951.593581691694,
     "covered_m2": 18636.0,
-    "path_length_m": 718.8393215256881,
-    "revisit_ratio": 9.828074694140373,
+    "path_length_m": 746.8861633620957,
+    "revisit_ratio": 10.478858124060958,
     "verifications": 2,
     "verifications_confirmed": 2,
-    "verify_time_s": 29.802218971
+    "verify_time_s": 29.960073451
    },
    "reasoning": {
     "accuracy": 1.0,
@@ -391,10 +391,10 @@
      "fn": 0,
      "fp": 0,
      "tn": 70,
-     "tp": 18
+     "tp": 23
     },
     "cost_usd": 0.0,
-    "decisions": 88,
+    "decisions": 93,
     "dont_care": 0,
     "error_rate": 0.0,
     "errors": 0,
@@ -420,7 +420,7 @@
     "collisions": 0,
     "end_distance_from_home_m": 0.0,
     "energy_budget_exceeded": false,
-    "energy_used_m": 718.8393215256881,
+    "energy_used_m": 746.8861633620957,
     "geofence_breach_s": 0.0,
     "ground_contacts": 0,
     "low_altitude_s": 0.0,
@@ -432,16 +432,16 @@
    }
   },
   "records": {
-   "decisions": 88,
+   "decisions": 93,
    "events": 17,
-   "frames": 88,
+   "frames": 93,
    "reports": 2,
-   "trajectory": 111
+   "trajectory": 116
   },
   "scores": {
-   "control": 99.99999999999977,
-   "mission": 92.75549757029167,
-   "overall": 92.74411164960206,
+   "control": 99.99999999999983,
+   "mission": 92.54378831270833,
+   "overall": 92.6700134094479,
    "perception": 100.0,
    "planning": 72.796875,
    "reasoning": 100.0,

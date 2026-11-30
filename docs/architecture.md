@@ -269,8 +269,15 @@ and `hybrid` agents; `vivid2 run --verify on|off` overrides it), the reference
    close-ups. One noisy "yes" is not enough: in the second Claude run on
    ForestSAR (2026-11-03), a single confirming close-up turned the red-tarp
    decoy into a false alarm.
-4. It climbs back and flies the rest of the path. Dismissed spots are not checked
+4. It climbs back, returns to the point where it left the path and flies on from
+   there, so a closer look skips none of the survey. Dismissed spots are not checked
    again, and after 8 detours it falls back to reporting finds at 0.6 directly.
+   Until 2026-11-30 it flew on from the nearest part of the path instead. That part
+   could be on another survey line: in one `forest_trail_02` run it skipped 372 m
+   (47 %) of the path. The agent now keeps track of how far along the path it is,
+   because many paths pass close to a later part of themselves (13 of the 30
+   checked come within 10 m). Runs since then have `"rejoin": "where_left"` in their
+   `verify` settings.
 
 The cost of looking is scored by the existing layers: time to find, path length
 and energy. Planning metrics also count `verifications`,

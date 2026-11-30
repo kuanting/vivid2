@@ -5,10 +5,12 @@ import numpy as np
 import pytest
 
 from conftest import FakeWorld, write_meta
+from vivid2.geo import world_to_pixel
 from vivid2.recorder import Recorder
 from vivid2.runner import score_run_dir
 from vivid2.stack.base import Assessment, Reasoner, UsageStats
-from vivid2.stack.reference.agents import LOOK_MIN_AGL_M, VERIFY_CLEARANCE_M, SearchAgent, remaining_path
+from vivid2.stack.reference.agents import (LOOK_MIN_AGL_M, VERIFY_CLEARANCE_M, SearchAgent, progress_along,
+                                           waypoints_after)
 from vivid2.stack.reference.planners import LawnmowerPlanner
 
 
@@ -93,11 +95,90 @@ def test_mirages_are_dismissed_and_the_survey_resumes(tmp_path, blocks_run):
     assert result["metrics"]["mission"]["false_alarms"] == 0
 
 
-def test_remaining_path_continues_after_the_nearest_segment():
+def test_progress_along_the_route_and_what_is_left_of_it():
     path = [[0, 0, -30], [100, 0, -30], [100, 50, -30], [0, 50, -30]]
-    assert remaining_path(path, [40, 2, -30]) == [[100, 0, -30], [100, 50, -30], [0, 50, -30]]
-    assert remaining_path(path, [101, 30, -30]) == [[100, 50, -30], [0, 50, -30]]
-    assert remaining_path(path, [5, 49, -30]) == [[0, 50, -30]]
+    for pos, done, reach, want, left in (([40, 2], 30, 20, 40, path[1:]), ([101, 30], 90, 50, 130, path[2:]),
+                                         ([5, 49], 220, 40, 245, path[3:]), ([0, 50], 240, 50, 250, [])):
+        along = progress_along(path, pos, done, reach)
+        assert along == pytest.approx(want)
+        assert waypoints_after(path, along) == left
+    assert progress_along(path, [0, 0], 60, 20) == 60       # never backwards
+    assert progress_along(path, [100, 0], 10, 20) == 30     # nor further than it can have flown
+    assert waypoints_after([[0, 0, -30]], 0.0) == []
+
+
+def test_progress_ignores_later_parts_of_the_route_that_are_as_close():
+    # out from the launch point (0, 0) across the second line, as on the avalanche maps
+    path = [[0, 0, -30], [-100, -60, -30], [100, -60, -30], [100, -30, -30], [-100, -30, -30]]
+    crossing = [-50, -30]
+    out = float(np.hypot(50, 30))
+    second = float(np.hypot(100, 60)) + 200 + 30 + 150
+    assert progress_along(path, crossing, out - 20, 45) == pytest.approx(out)
+    assert progress_along(path, crossing, second - 20, 45) == pytest.approx(second)
+    # back from a closer look 30 m ahead on the same line: still on the way back, not on the line again
+    path = [[30, 0, -30], [0, 0, -30], [200, 0, -30]]
+    assert progress_along(path, [20, 1.0], 0, 45) == pytest.approx(10)
+    assert waypoints_after(path, 10) == [[0, 0, -30], [200, 0, -30]]
+    assert progress_along(path, [20, 0], 35, 45) == pytest.approx(50)
+
+
+class PlantReasoner(Reasoner):
+    """Takes something at each of ``spots`` (north, east) for a person until it looks closer."""
+
+    name = "plant"
+
+    def __init__(self, spots):
+        self.spots = spots
+
+    def assess(self, frame, detections, mission):
+        ground = mission.ground_down_m
+        if ground - frame.cam_pos[2] > 20:
+            for n, e in self.spots:
+                px = world_to_pixel([n, e, ground], frame.cam_pos, frame.cam_q, frame.width, frame.height, frame.fov_deg)
+                if px is not None and 0 <= px[0] < frame.width and 0 <= px[1] < frame.height:
+                    return Assessment(True, 0.5, pixel=(px[0], px[1])), UsageStats(model="fake")
+        return Assessment(False, 0.1), UsageStats(model="fake")
+
+
+def _distance_to(pts, p):
+    return float(np.linalg.norm(np.asarray(pts, float)[:, :2] - np.asarray(p[:2], float), axis=1).min())
+
+
+def test_the_drone_returns_to_where_it_left_the_route(tmp_path, blocks_run):
+    import json
+
+    plain, world, rec = _fly(tmp_path / "plain", blocks_run, PlantReasoner([]))
+    start, = _events(rec, "path_start")
+    route = np.array([start["from"]] + start["waypoints"], float)
+    # beside each survey line, towards the next one: after the look that one is the nearer of the two
+    lines = [(a, b) for a, b in zip(route[1:-1], route[2:]) if np.linalg.norm((b - a)[:2]) > 60]
+    spots = []
+    for (a, b), (c, _) in zip(lines[:-1], lines[1:]):
+        mid, gap = (a + b) / 2, (c - b)[:2]
+        spots.append(tuple(mid[:2] + gap * 0.8))
+    assert spots
+    looked, world, rec = _fly(tmp_path / "looked", blocks_run, PlantReasoner(spots))
+    starts, verifies = _events(rec, "path_start"), _events(rec, "verify_start")
+    assert len(verifies) >= 1 and len(starts) == 1 + len(verifies)
+    trail = [json.loads(x) for x in (rec.run_dir / "trajectory.jsonl").read_text().splitlines()]
+    gotos = _events(rec, "goto")
+    for v, s in zip(verifies, starts[1:]):
+        left = [x for x in gotos if x["t"] >= v["t"]][0]               # the first leg of the detour starts there
+        was = [x["pos"] for x in trail if x["t"] <= left["t"]][-1]
+        assert s["waypoints"][0][:2] == pytest.approx(was[:2], abs=1e-6)
+        assert len(s["waypoints"]) >= 2
+    flown = [x["pos"] for x in trail]
+    for a, b in zip(route[:-1], route[1:]):                            # every part of the route was flown
+        for t in np.linspace(0, 1, 9):
+            assert _distance_to(flown, a + t * (b - a)) < 8.0
+    for key in ("coverage_pct",):
+        assert looked["metrics"]["planning"][key] >= plain["metrics"]["planning"][key] - 0.5
+
+
+def test_only_stacks_that_look_closer_have_the_new_setting():
+    agents = [SearchAgent("a", LawnmowerPlanner(), MirageReasoner(), None, verify=v) for v in (True, False)]
+    assert agents[0].describe()["verify"]["rejoin"] == "where_left"
+    assert agents[1].describe()["verify"] is False
 
 
 def test_close_up_frames_carry_the_candidate_as_focus(tmp_path, blocks_run):
