@@ -24,7 +24,7 @@ from vivid2.stack.reference.lowflight import DipSettings, LookAround
 from vivid2.stack.reference.planners import LawnmowerPlanner, StripPlanner
 from vivid2.stack.reference.reasoners import DetectionThresholdReasoner, VLMReasoner
 
-AGENTS = ("coverage_gt", "coverage_yolo", "vlm", "hybrid", "survey")
+AGENTS = ("coverage_gt", "coverage_yolo", "vlm", "hybrid", "survey", "ai_pilot")
 TEAM_MODES = {"central": "central", "dist": "distributed"}  # --team value -> team_mode
 
 
@@ -96,7 +96,15 @@ class AgentFactory:
             raise ValueError("--look-around on looks round from the bottom of each dip: add --dip on")
         if self.look_around and self.kind == "survey":
             raise ValueError("the survey agent records frames; look-around is for the search agents")
-        self._vlm = make_vlm(self.opts, closed_loop=True) if self.kind in ("vlm", "hybrid") else None
+        if self.kind == "ai_pilot":
+            unsupported = [flag for flag, on in (("--team", self.team is not None), ("--dip", self.dip),
+                                                 ("--look-around", self.look_around),
+                                                 ("--verify", self.opts.get("verify") is not None),
+                                                 ("--vlm-tiles", self.tiles != "1x1")) if on]
+            if unsupported:
+                raise ValueError(f"the AI pilot decides its closer looks and flies alone: {', '.join(unsupported)} "
+                                 "not supported with --agent ai_pilot")
+        self._vlm = make_vlm(self.opts, closed_loop=True) if self.kind in ("vlm", "hybrid", "ai_pilot") else None
         self._detector = None
 
     @property
@@ -166,6 +174,12 @@ class AgentFactory:
 
     def __call__(self, run: Run):
         """One Agent, or for ``--team`` a TeamOf (central) or DistributedTeam of one agent per drone."""
+        if self.kind == "ai_pilot":
+            from vivid2.stack.reference.ai_pilot import PilotAgent, PilotReasoner
+
+            period = float(self.opts.get("frame_period_s", 2.0))
+            return PilotAgent(self.name, PilotReasoner(self._vlm, mission=run.spec.get("mission")),
+                              frame_period_s=period, damage_mapper=self._damage_mapper(run))
         if self.team is None:
             return self._agent(run, LawnmowerPlanner(sidelap=self.sidelap), SearchAgent)
         from vivid2.stack.reference.team import TeamOf, TeamSearchAgent
@@ -188,7 +202,7 @@ class AgentFactory:
             from vivid2.stack.reference.damage import GroundTruthDamageMapper
 
             return GroundTruthDamageMapper()
-        if self.kind in ("vlm", "hybrid"):
+        if self.kind in ("vlm", "hybrid", "ai_pilot"):
             from vivid2.stack.reference.damage_vlm import VLMDamageMapper
 
             return VLMDamageMapper(self._vlm)

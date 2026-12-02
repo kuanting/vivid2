@@ -190,6 +190,13 @@ class FakeWorld(MissionContext):
     def log(self, stream: str, record: Dict[str, Any]) -> None:
         self.recorder.log(stream, record)
 
+    def save_file(self, name: str, data: bytes) -> Optional[str]:
+        from vivid2.recorder import agent_file_rel
+
+        rel = agent_file_rel(name)
+        self.recorder.write_bytes(rel, data)
+        return rel
+
     def tick(self) -> None:
         self.recorder.log("trajectory", {"t": self.t_ns, "pos": self.pos.copy(),
                                          "q": [1, 0, 0, 0] if self.yaw_deg == 0 else list(self.body_q())})

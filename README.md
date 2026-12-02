@@ -117,6 +117,7 @@ every frame, so their replays mostly miss (a miss is scored as an abstention).
 | `vlm` | none | VLM on raw frames | VLM-only baseline |
 | `hybrid` | YOLOX-s | VLM verifies candidates | Detector + VLM |
 | `survey` | none | none | Records the frame bank for `eval-frames` |
+| `ai_pilot` | none | The VLM flies: it plans routes and heights on a map of its own photos, and chooses its closer looks, reports and when to stop | Measures the model's own search decisions; see [docs/ai_pilot.md](docs/ai_pilot.md) |
 
 The YOLO baseline downloads YOLOX-s (Apache-2.0) on first use. Any YOLOX or
 YOLOv8/YOLO11-format ONNX file works via `--yolo-model path.onnx`.

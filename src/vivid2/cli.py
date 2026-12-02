@@ -586,7 +586,7 @@ def main(argv=None) -> int:
     d.set_defaults(fn=cmd_damage_build)
 
     args = p.parse_args(argv)
-    if getattr(args, "vlm", None) is None and (getattr(args, "agent", None) in ("vlm", "hybrid") or args.cmd == "eval-frames"):
+    if getattr(args, "vlm", None) is None and (getattr(args, "agent", None) in ("vlm", "hybrid", "ai_pilot") or args.cmd == "eval-frames"):
         args.vlm = "anthropic"
     return args.fn(args)
 

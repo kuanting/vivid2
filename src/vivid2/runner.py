@@ -28,7 +28,7 @@ from vivid2.cameras import (SEARCH, CameraInfo, GimbalState, camera_infos, captu
                             detect_depth_scale_rays, is_nadir, mount_pose, slew_time_s)
 from vivid2.preflight import PreflightError, run_preflight, scenario_map
 from vivid2.radio import Radio, RadioProfile
-from vivid2.recorder import Recorder, RunLog
+from vivid2.recorder import Recorder, RunLog, agent_file_rel
 from vivid2.scenario import Campaign, Run
 from vivid2.scoring import layer_scores, overall_score, reasoning_score
 from vivid2.sim.scene_builder import build_scene, camera_config, camera_settings, captures, robot_config
@@ -804,6 +804,11 @@ class SimMissionContext(MissionContext):
         self._recorder.log(stream, record)
         if self._viewer is not None and stream in ("detections", "decisions"):
             self._viewer.note(stream, record)
+
+    def save_file(self, name: str, data: bytes) -> Optional[str]:
+        rel = agent_file_rel(name, self.drone_id if self._team is not None else "")
+        self._recorder.write_bytes(rel, data)
+        return rel
 
     def should_stop(self) -> bool:
         return (self._stop or self._clock.stop or self.elapsed_s() >= self.mission.timeout_s

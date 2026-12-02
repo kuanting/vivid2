@@ -26,7 +26,8 @@ for a central team from `fleet` and each drone's context.
 - **Time and thinking:** `ctx.elapsed_s()`, `ctx.sleep()`, `ctx.should_stop()`, and
   `await ctx.think(fn, ...)` for every model call.
 - **Teams:** `ctx.radio` in a distributed team.
-- **`ctx.log(...)`** for your own records, **`ctx.report_target(...)`** to report a find, and on
+- **`ctx.log(...)`** for your own records, **`ctx.save_file(...)`** for files of your own (kept
+  under `agent_files/` in the run folder), **`ctx.report_target(...)`** to report a find, and on
   runs with a damage task **`ctx.report_damage(...)`** ([damage.md](damage.md)).
 
 ## What a stack may not use

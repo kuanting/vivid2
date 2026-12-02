@@ -287,6 +287,13 @@ look carry `"phase": "verify"`.
 Agent names separate the behaviours: `vlm-<model>` verifies, while
 `vlm-<model>-noverify` and `coverage_gt-verify` are the non-default variants.
 
+## The AI pilot
+
+In the `ai_pilot` agent the model makes these decisions itself: it plans each route and its
+height on a map built from the drone's own photos, chooses its closer looks and reports, decides
+after each look whether to return to the route, skip ahead or plan again, and ends the search.
+Our code flies the decisions safely and records them. See [ai_pilot.md](ai_pilot.md).
+
 ## Controllers
 
 `AirSimController` drives the Project AirSim Drone API. It works for both

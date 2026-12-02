@@ -366,6 +366,12 @@ class MissionContext(abc.ABC):
     @abc.abstractmethod
     def log(self, stream: str, record: Dict[str, Any]) -> None: ...
 
+    def save_file(self, name: str, data: bytes) -> Optional[str]:
+        """Keep a file the stack made (a map it drew, say) with the run's records, under
+        ``agent_files/``. Returns its path in the run folder, or None where the context keeps no files.
+        A stack may write its own files there; it may not read the run's records (docs/rules.md)."""
+        return None
+
     @abc.abstractmethod
     def should_stop(self) -> bool: ...
 

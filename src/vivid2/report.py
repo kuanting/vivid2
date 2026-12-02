@@ -148,6 +148,9 @@ def render(results: List[Dict[str, Any]], title: str) -> str:
         mapper = (r["metrics"].get("damage") or {}).get("mapper")
         if mapper:  # the damage mapper's model calls are VLM spend too
             cost = (cost or 0.0) + mapper["cost_usd"]
+        pilot = r["metrics"].get("ai_pilot")
+        if pilot:  # so are the AI pilot's plan calls
+            cost = (cost or 0.0) + pilot["plan_cost_usd"]
         status = '<span class="ok">success</span>' if mi["success"] else f'<span class="fail">{_fmt(mi["end_reason"])}</span>'
         run_rows.append(
             "<tr>"
@@ -173,8 +176,38 @@ Overall is the weighted mean of available layers, capped at 25 for any run with 
 <h2>Runs</h2>
 <div class="wrap"><table><tr><th>Run</th><th>Stack</th><th>Params</th><th>Result</th><th>Found</th><th>TTF s</th><th>Loc err m</th>
 <th>False alarms</th><th>Collisions</th><th>Coverage %</th><th>VLM $</th><th>Overall</th></tr>{''.join(run_rows)}</table></div>
+{_ai_pilot_section(results)}
 {_open_loop_section(open_loop)}
 </main></body></html>"""
+
+
+def _ai_pilot_section(results: List[Dict[str, Any]]) -> str:
+    """What the AI pilot decided in each run, and the time it took (not scored)."""
+    rows = []
+    for r in sorted(results, key=lambda r: (r["scenario_id"], r["agent"], r["run_id"])):
+        p = r["metrics"].get("ai_pilot")
+        if not p:
+            continue
+        heights = ", ".join(f"{h:.0f}" for h in p["heights_m"]) or "–"
+        choices = ", ".join(f"{k} {v}" for k, v in sorted(p["rejoin_choices"].items())) or "–"
+        rows.append(
+            "<tr>"
+            f"<td><code>{html.escape(r['run_id'])}</code></td><td>{html.escape(stack_label(r))}</td>"
+            f"<td class='num'>{p['plan_calls']}</td><td class='num'>{p['routes']}</td><td>{heights}</td>"
+            f"<td class='num'>{p['looks']}</td><td class='num'>{_fmt(p['look_time_s'])}</td>"
+            f"<td>{html.escape(choices)}</td><td class='num'>{_fmt(p['rejoin_time_s'])}</td>"
+            f"<td class='num'>{_fmt(p['skipped_m'], 0)}</td>"
+            f"<td class='num'>{p['reports_direct']} / {p['reports_after_look']}</td>"
+            f"<td class='num'>{p['candidates_passed']}</td><td class='num'>{_fmt(p['thinking_time_s'])}</td>"
+            f"<td class='num'>{_fmt(p['map_seen_pct'], 0)}</td><td>{html.escape(str(p['ended_by']))}</td></tr>")
+    if not rows:
+        return ""
+    return ("<h2>AI pilot decisions</h2>\n<p class=\"muted\">The model planned the routes and heights and chose its "
+            "closer looks, reports and what to do after each look. Times are mission seconds; not scored.</p>\n"
+            "<div class=\"wrap\"><table><tr><th>Run</th><th>Stack</th><th>Plans</th><th>Routes</th><th>Heights m</th>"
+            "<th>Looks</th><th>Look s</th><th>After looks</th><th>Back to route s</th><th>Skipped m</th>"
+            "<th>Reports direct / after look</th><th>Possible people passed</th><th>Thinking s</th><th>Map %</th>"
+            "<th>Ended by</th></tr>" + "".join(rows) + "</table></div>")
 
 
 def load_results(runs_dir: Path) -> List[Dict[str, Any]]:

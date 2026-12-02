@@ -38,6 +38,7 @@ AGENT_CONFIGS: List[Tuple[str, Dict[str, Any]]] = [
     ("coverage_yolo", {}), ("coverage_yolo", {"verify": "on", "dip": "on"}),
     ("vlm", {}), ("vlm", {"dip": "on"}), ("vlm", {"verify": "off"}), ("vlm", {"vlm_tiles": "2x2"}),
     ("hybrid", {}), ("survey", {}), ("survey", {"dip": "on"}),
+    ("ai_pilot", {}),
 ]
 
 
@@ -170,6 +171,7 @@ def fake_runs() -> Dict[str, Any]:
     }
     out = {}
     with tempfile.TemporaryDirectory() as tmp:
+        out["ai_pilot_scripted"] = _ai_pilot_run(Path(tmp), run_of("blocks_hiker_02"))
         for name, (run, layers, world_kw) in cases.items():
             rec = Recorder(Path(tmp) / name / run.run_id)
             world = FakeWorld(run, rec, **world_kw)
@@ -185,6 +187,26 @@ def fake_runs() -> Dict[str, Any]:
                        for s in ("trajectory", "frames", "decisions", "reports", "events")}
             out[name] = {"metrics": result["metrics"], "scores": result["scores"], "records": streams}
     return json.loads(json.dumps(out, sort_keys=True, default=lambda o: o.tolist() if hasattr(o, "tolist") else str(o)))
+
+
+def _ai_pilot_run(tmp: Path, run: Run) -> Dict[str, Any]:
+    """The AI pilot flown by a scripted model (tests/pilot_fakes.py): plans lanes, looks closer, returns."""
+    from conftest import write_meta
+    from pilot_fakes import PilotWorld, ScriptedPilot
+    from vivid2.recorder import Recorder
+    from vivid2.stack.reference.ai_pilot import PilotAgent, PilotReasoner
+
+    rec = Recorder(tmp / "ai_pilot_scripted" / run.run_id)
+    world = PilotWorld(run, rec)
+    agent = PilotAgent("ai_pilot_scripted", PilotReasoner(ScriptedPilot(world), mission=run.spec["mission"]),
+                       frame_period_s=0.0)
+    asyncio.run(agent.run(world))
+    write_meta(rec, run, agent.describe(), world.targets, world.t_ns, "completed")
+    rec.close()
+    result = score_run_dir(rec.run_dir)
+    streams = {s: sum(1 for _ in open(rec.run_dir / f"{s}.jsonl", encoding="utf-8"))
+               for s in ("trajectory", "frames", "decisions", "reports", "events", "plans")}
+    return {"metrics": result["metrics"], "scores": result["scores"], "records": streams}
 
 
 GOLDENS = {"config_hashes.json": config_hashes, "scenes.json": scenes, "fake_runs.json": fake_runs}

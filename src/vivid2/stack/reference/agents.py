@@ -13,7 +13,7 @@ from vivid2.stack.base import (Agent, Assessment, DamageMapper, Frame, MissionCo
                                TargetReport, UsageStats)
 from vivid2.stack.reference.controllers import DESCENT_MPS
 from vivid2.cameras import GIMBAL_SETTLE_S, GIMBAL_SLEW_DPS, wrap_deg
-from vivid2.stack.reference.lowflight import CanopyMap, Clearing, DipSettings, LookAround
+from vivid2.stack.reference.lowflight import DEPTH_MAX_M, CanopyMap, Clearing, DipSettings, LookAround
 from vivid2.stack.reference.planners import FOLLOW_STEP_M, follow_down_at, follows_terrain
 from vivid2.terrain import TerrainModel
 
@@ -191,6 +191,7 @@ class LowFlightMixin:
 
     low: Optional[DipSettings] = None
     frame_period_s: float = 1.0
+    canopy_max_depth_m: float = DEPTH_MAX_M  # depth returns this far or further are not mapped
     _follow: Optional[tuple] = None  # (coarse terrain, altitude_m) on a terrain-following survey
 
     def _lf_start(self, mission, wh, fov: float) -> None:
@@ -217,7 +218,7 @@ class LowFlightMixin:
             self._odo_m += float(np.linalg.norm(p - self._last_pos))
         self._last_pos = p
         if self._canopy is not None and is_default_view(frame):  # the canopy map assumes a nadir view
-            self._canopy.add(frame)
+            self._canopy.add(frame, max_depth_m=self.canopy_max_depth_m)
 
     def _lf_event(self, ctx: MissionContext, kind: str, **kw) -> None:
         ctx.log("events", {"t": self._t_ns, "kind": kind, **kw})
@@ -796,19 +797,9 @@ class SearchAgent(LowFlightMixin, Agent):
         self._assess_s = took if not getattr(self, "_assess_s", 0.0) else 0.8 * self._assess_s + 0.2 * took
         return assessment, dets
 
-    async def _verify(self, ctx: MissionContext, frame: Frame, assessment: Assessment, ned: np.ndarray,
-                      survey_down: float) -> Optional[TargetReport]:
-        """Come closer along the line of sight and look again; a confirmed report, or None.
-
-        The look point lies on the line from the candidate to the camera that saw it, so the
-        candidate is seen along the same line, unobstructed as it was, only larger. (Straight
-        overhead, a person seen at an angle under a crown's edge is hidden by the crown.) Its
-        height keeps VERIFY_CLEARANCE_M above the highest obstacle around the candidate and
-        under the look point, and LOOK_MIN_AGL_M. There the search camera is pointed at the
-        candidate (``_aim_at``), so it is in the middle of the close-ups, not where the survey
-        photo saw it: a person at the edge of that photo would stay at the edge, cut off.
-        """
-        m = ctx.mission
+    def _look_point(self, m, frame: Frame, assessment: Assessment, ned: np.ndarray, survey_down: float):
+        """Where a closer look at the candidate ``ned`` (seen in ``frame`` at ``assessment.pixel``) is
+        taken from: (look point, its NED down, whether a fire's no-fly ceiling limited it). See ``_verify``."""
         ground = float(ned[2])  # the candidate sits on the ground
         top = highest_obstacle_down(frame, assessment.pixel[0], assessment.pixel[1])
         height = LOOK_MIN_AGL_M
@@ -830,6 +821,23 @@ class SearchAgent(LowFlightMixin, Agent):
         limited = floor is not None and look_down > floor
         if limited:  # inside a fire's no-fly area: look from above its ceiling
             look_down = max(floor, survey_down)
+        return look, look_down, limited
+
+    async def _verify(self, ctx: MissionContext, frame: Frame, assessment: Assessment, ned: np.ndarray,
+                      survey_down: float) -> Optional[TargetReport]:
+        """Come closer along the line of sight and look again; a confirmed report, or None.
+
+        The look point lies on the line from the candidate to the camera that saw it, so the
+        candidate is seen along the same line, unobstructed as it was, only larger. (Straight
+        overhead, a person seen at an angle under a crown's edge is hidden by the crown.) Its
+        height keeps VERIFY_CLEARANCE_M above the highest obstacle around the candidate and
+        under the look point, and LOOK_MIN_AGL_M. There the search camera is pointed at the
+        candidate (``_aim_at``), so it is in the middle of the close-ups, not where the survey
+        photo saw it: a person at the edge of that photo would stay at the edge, cut off.
+        """
+        m = ctx.mission
+        ground = float(ned[2])  # the candidate sits on the ground
+        look, look_down, limited = self._look_point(m, frame, assessment, ned, survey_down)
         pos, _ = ctx.pose()
         ctx.log("events", {"t": frame.t_ns, "kind": "verify_start", "candidate": [float(v) for v in ned],
                            "confidence": assessment.confidence, "height_m": ground - look_down,

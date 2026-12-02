@@ -108,6 +108,8 @@ Subclass `vivid2.stack.base.Agent` and implement `async run(ctx)`. Use:
 - `ctx.log("detections" | "decisions", {...})`: lets VIVID 2 score your
   perception and reasoning layers. The record formats are listed in
   `vivid2/recorder.py`.
+- `ctx.save_file(name, data)`: keep a file your stack made (a map it drew, say) with the run,
+  under `agent_files/` in the run folder.
 
 To run it from the CLI, add its name to `AGENTS` in `vivid2/registry.py` and
 build it in `AgentFactory.__call__`; the CLI's `--agent` choices come from that

@@ -8,6 +8,7 @@ from vivid2.metrics.control import control_metrics
 from vivid2.metrics.damage import damage_metrics
 from vivid2.metrics.mission import mission_metrics
 from vivid2.metrics.perception import perception_metrics
+from vivid2.metrics.ai_pilot import ai_pilot_metrics
 from vivid2.metrics.planning import planning_metrics
 from vivid2.metrics.reasoning import reasoning_metrics
 from vivid2.metrics.safety import safety_metrics
@@ -33,6 +34,8 @@ def compute_all(log_or_dir: Union[RunLog, str, Path]) -> Dict[str, Any]:
         out["team"] = team_metrics(log)
     if log.meta.get("damage"):  # runs with a damage task only
         out["damage"] = damage_metrics(log)
+    if log["plans"]:  # the AI pilot's runs only (not scored)
+        out["ai_pilot"] = ai_pilot_metrics(log)
     return out
 
 

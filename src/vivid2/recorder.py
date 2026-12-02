@@ -16,12 +16,16 @@ Streams:
     comms       {t_send, t_deliver, from, to, seq, bytes, delivered, reason}   (teams; written only when used)
     damage      {t, t_report, frame_id, kind: area|road|building|clue, ..., confidence, note}
                 (runs with a damage task; written only when used; see vivid2.stack.base.damage_record)
+    plans       {t, mission_s, plan, trigger, prompt, output{...}, route[...], repairs[...], latency_s, input_tokens,
+                 output_tokens, cost_usd, model, response_s, maps[...]}
+                (the AI pilot's route plans, vivid2.stack.reference.ai_pilot; written only when used)
 
 Team runs add ``drone`` to every record (``other_drone`` to drone-drone collisions).
 """
 from __future__ import annotations
 
 import json
+import re
 import threading
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -30,7 +34,7 @@ from typing import Any, Dict, List
 import numpy as np
 
 STREAMS = ("trajectory", "collisions", "frames", "detections", "decisions", "reports", "events")
-OPTIONAL_STREAMS = ("comms", "damage")  # opened on first use, so other runs' folders don't change
+OPTIONAL_STREAMS = ("comms", "damage", "plans")  # opened on first use, so other runs' folders don't change
 
 
 def _default(o: Any):
@@ -39,6 +43,19 @@ def _default(o: Any):
     if isinstance(o, (np.floating, np.integer)):
         return o.item()
     raise TypeError(f"not JSON serializable: {type(o)}")
+
+
+AGENT_FILES = "agent_files"  # where a stack's own files go (MissionContext.save_file)
+
+
+def agent_file_rel(name: str, drone: str = "") -> str:
+    """The run-folder path of a stack's file ``name`` (``drone``'s folder in a team): letters, digits,
+    ``._-`` and ``/`` only, never outside ``agent_files/``."""
+    parts = [re.sub(r"[^A-Za-z0-9._-]+", "_", p) for p in str(name).replace("\\", "/").split("/")]
+    parts = [p for p in parts if p and p not in (".", "..")]
+    if not parts:
+        raise ValueError(f"not a file name: {name!r}")
+    return "/".join([AGENT_FILES] + ([re.sub(r"[^A-Za-z0-9._-]+", "_", drone)] if drone else []) + parts)
 
 
 class Recorder:
@@ -57,6 +74,13 @@ class Recorder:
             if stream not in self._files and stream in OPTIONAL_STREAMS:
                 self._files[stream] = open(self.run_dir / f"{stream}.jsonl", "w", encoding="utf-8")
             self._files[stream].write(line + "\n")
+
+    def write_bytes(self, rel: str, data: bytes) -> Path:
+        """Write a file under the run folder (``rel`` is a relative path; folders are made)."""
+        path = self.run_dir / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(data)
+        return path
 
     def write_json(self, name: str, obj: Dict[str, Any]) -> None:
         with open(self.run_dir / name, "w", encoding="utf-8") as f:

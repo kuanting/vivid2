@@ -108,15 +108,18 @@ class CanopyMap:
 
     # --- updating -------------------------------------------------------------------------
 
-    def add(self, frame: Frame, stride_px: int = 4) -> int:
-        """Fold a depth image into the map; returns the number of surface points used."""
+    def add(self, frame: Frame, stride_px: int = 4, max_depth_m: float = DEPTH_MAX_M) -> int:
+        """Fold a depth image into the map; returns the number of surface points used.
+
+        Returns at ``max_depth_m`` or further are left out: a camera whose depth saturates (16-bit
+        millimetres stop at 65.5 m) would otherwise map a false surface there."""
         if frame.depth is None:
             return 0
         h, w = frame.depth.shape[:2]
         d = frame.depth[stride_px // 2::stride_px, stride_px // 2::stride_px].astype(float)
         vs = np.arange(stride_px // 2, h, stride_px)[:d.shape[0]] + 0.5
         us = np.arange(stride_px // 2, w, stride_px)[:d.shape[1]] + 0.5
-        valid = (d > 0.1) & (d < DEPTH_MAX_M)
+        valid = (d > 0.1) & (d < max_depth_m)
         if not valid.any():
             return 0
         f = focal_px(w, frame.fov_deg)
