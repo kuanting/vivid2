@@ -67,9 +67,12 @@ def _judgement_schema(extra: Dict[str, Any]) -> Dict[str, Any]:
     return {"type": "object", "properties": props, "required": list(props), "additionalProperties": False}
 
 
-PHOTO_SCHEMA = _judgement_schema({"action": {"type": "string", "enum": list(PHOTO_ACTIONS)}})
+PHOTO_SCHEMA = _judgement_schema({"action": {"type": "string", "enum": list(PHOTO_ACTIONS)},
+                                  "reason": {"type": "string"}})
 CLOSEUP_SCHEMA = _judgement_schema({"decision": {"type": "string", "enum": list(CLOSEUP_DECISIONS)},
-                                    "after": {"type": "string", "enum": list(AFTER_LOOK)}})
+                                    "after": {"type": "string", "enum": list(AFTER_LOOK)},
+                                    "reason": {"type": "string"}})
+CHOICE_KEYS = ("action", "decision", "after", "reason")
 PLAN_SCHEMA: Dict[str, Any] = {
     "type": "object",
     "properties": {
@@ -176,11 +179,14 @@ class PilotReasoner:
         return "\n".join(lines).rstrip("\n") + "\n"
 
     def judge(self, frame: Frame, mission, height_m: float, block: str, closeup: bool,
-              known: Sequence[Tuple[str, Sequence[float]]] = ()) -> Tuple[Assessment, Dict[str, Any], UsageStats]:
-        """Ask about one photo: the assessment, the choice fields, and the usage.
+              known: Sequence[Tuple[str, Sequence[float]]] = ()
+              ) -> Tuple[Assessment, Dict[str, Any], UsageStats, Dict[str, Any]]:
+        """Ask about one photo: the assessment, the choice fields, the usage, and what was sent.
 
         ``block`` is the pilot's text (choices and status), with ``{known}`` where the spots already
-        reported or dismissed that fall inside the image are listed."""
+        reported or dismissed that fall inside the image are listed. What was sent is the prompt, the
+        model's whole reply, the image's place in the frame (``view``: x0, y0, width, height, sx, sy;
+        frame pixel = x0 + u * sx) and, when the image is a crop, its JPEG bytes."""
         focus = getattr(frame, "focus", None)
         view = vlm_views(frame.jpeg if frame.jpeg is not None else frame.rgb, "1x1", focus=focus)[0]
         focused = focus is not None and bool(view.x0 or view.y0 or view.width < frame.width)
@@ -197,18 +203,25 @@ class PilotReasoner:
         if focused:
             prompt += ("\n\nThe drone has descended over a possible sighting for a closer look. This image is a "
                        "full-resolution crop of the camera frame centred on that spot (a digital zoom).")
+        sent: Dict[str, Any] = {
+            "prompt": prompt, "reply": None,
+            "view": [round(float(view.x0), 1), round(float(view.y0), 1), int(view.width), int(view.height),
+                     round(float(view.sx), 4), round(float(view.sy), 4)],
+            "jpeg": view.jpeg if focused else None,
+        }
         try:
             out, usage = self.provider.query([view.jpeg], prompt, CLOSEUP_SCHEMA if closeup else PHOTO_SCHEMA,
                                              self.system)
         except VLMError as e:
-            return Assessment(False, 0.0, raw={"error": str(e)}), {}, UsageStats(model=self.provider.model)
+            return Assessment(False, 0.0, raw={"error": str(e)}), {}, UsageStats(model=self.provider.model), sent
+        sent["reply"] = out
         try:
             a = parse_assessment(out, view.width, view.height)
         except ValueError as e:
-            return Assessment(False, 0.0, raw={"error": f"invalid reply: {e}", "reply": out}), {}, usage
+            return Assessment(False, 0.0, raw={"error": f"invalid reply: {e}", "reply": out}), {}, usage, sent
         if a.pixel is not None:
             a.pixel = view.to_frame(*a.pixel)
-        return a, {k: out.get(k) for k in ("action", "decision", "after") if k in out}, usage
+        return a, {k: out.get(k) for k in CHOICE_KEYS if k in out}, usage, sent
 
     # -- plans --------------------------------------------------------------------------------
     def plan(self, images: List[bytes], prompt: str) -> Tuple[Optional[Dict[str, Any]], UsageStats, Optional[str]]:
@@ -647,14 +660,21 @@ class PilotAgent(SearchAgent):
                                                                    status=self._photo_status(ctx), known="{known}")
         height = float(self._terrain.down_at(frame.cam_pos[0], frame.cam_pos[1])) - float(frame.cam_pos[2])
         t0 = ctx.elapsed_s()
-        a, choice, usage = await ctx.think(self.reasoner.judge, frame, ctx.mission, height, block, closeup is not None,
-                                           self._known())
+        a, choice, usage, sent = await ctx.think(self.reasoner.judge, frame, ctx.mission, height, block,
+                                                 closeup is not None, self._known())
         took = ctx.elapsed_s() - t0
         key = "decision" if closeup is not None else "action"
         a.next_action = str(choice.get(key) or "none")
         rec = decision_record(frame, a, usage)
-        rec["output"].update({k: choice.get(k) for k in (("decision", "after") if closeup is not None else ("action",))})
-        rec.update({"phase": phase, "response_s": round(took, 3)})
+        keys = ("decision", "after", "reason") if closeup is not None else ("action", "reason")
+        rec["output"].update({k: choice.get(k) for k in keys})
+        # Everything needed to study the step later: the prompt, the whole reply, and the image sent
+        # (the frame is in the frame bank; a close-up's crop is saved beside it).
+        rec.update({"phase": phase, "response_s": round(took, 3), "prompt": sent["prompt"], "reply": sent["reply"],
+                    "view": sent["view"]})
+        if sent["jpeg"] is not None:
+            look = f"look_{self._looks:02d}_" if closeup is not None else ""
+            rec["image"] = ctx.save_file(f"pilot_views/{look}{frame.frame_id}.jpg", sent["jpeg"])
         ctx.log("decisions", rec)
         self._assess_s = took if not getattr(self, "_assess_s", 0.0) else 0.8 * self._assess_s + 0.2 * took
         return a, choice

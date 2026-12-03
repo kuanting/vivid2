@@ -241,6 +241,25 @@ def test_map_images_are_saved_with_the_run(tmp_path, root):
     assert all(n == 2 for s, _, n in model.prompts if "waypoints" in s["properties"])
 
 
+def test_every_photo_call_is_recorded_with_its_prompt_reply_and_image(tmp_path, root):
+    # frames larger than the close-up crop, so close-ups are crops and are saved beside the frame bank
+    _, world, rec, model = _fly(tmp_path, root, world_kw={"width": 1920, "height": 1440})
+    calls = [(s, p) for s, p, _ in model.prompts if "waypoints" not in s["properties"]]
+    ds = [d for d in _stream(rec, "decisions") if d["layer"] == "reasoner"]
+    assert len(ds) == len(calls) and [d["prompt"] for d in ds] == [p for _, p in calls]
+    frames = {f["frame_id"] for f in _stream(rec, "frames")}
+    for d in ds:
+        assert d["frame_id"] in frames and d["reply"]["reason"] == "scripted"
+        assert d["output"]["reason"] == "scripted"
+        x0, y0, w, h, sx, sy = d["view"]
+        if d["phase"] == "survey":
+            assert (x0, y0) == (0, 0) and "image" not in d
+        else:
+            assert (rec.run_dir / d["image"]).stat().st_size > 1000 and d["image"].startswith("agent_files/")
+            assert "pilot_views/look_" in d["image"] and abs(sx - 1.0) < 1e-6
+    assert any(d["phase"] == "verify" for d in ds)
+
+
 def test_scorecard_shows_the_pilot_decisions_and_counts_plan_costs(tmp_path, root):
     from vivid2.report import write_report
 

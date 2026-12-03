@@ -68,11 +68,16 @@ makes the runner fly again.
 2. **Photo**, every search photo (one every 2 s, as for the `vlm` agent). The prompt is the
    mission's own photo prompt, the one the `vlm` agent gets, at the drone's actual height. Only
    its `next_action` line is replaced by the pilot's choices: `continue`, `inspect`, `report`,
-   `replan` or `end_mission`. It also gives a one-line status, and the spots already reported or
+   `replan` or `end_mission`, and a one-sentence `reason` (left empty when it flies on and saw no
+   possible person). It also gives a one-line status, and the spots already reported or
    dismissed that fall inside the photo, as image points.
 3. **Close-up**, after our code has flown the closer-look approach; at most 5 per look. The
    model decides `report`, `dismiss` or `look_again`, and what to do afterwards: `return`,
-   `skip`, `replan` or `end_mission`. A missing or unreadable choice means `return`.
+   `skip`, `replan` or `end_mission`, with a one-sentence `reason`. A missing or unreadable
+   choice means `return`.
+
+The models are called without extended thinking, so what a model writes (the plan's `note`, the
+photo's `description` and `reason`) is all there is of its reasoning; all of it is recorded.
 
 Photo and close-up answers are logged in `decisions.jsonl` (layer `reasoner`, phases `survey`
 and `verify`), so perception and reasoning are scored exactly as for any other stack.
@@ -112,10 +117,19 @@ Every change is recorded and told to the model at its next plan call.
 
 ## Records
 
+Every step the model takes is saved with the run, so a mission can be studied call by call
+afterwards: what the model was shown, what it answered and why, and what the drone then did.
+
 - **`plans.jsonl`** (written only by the AI pilot): every plan call, with its mission time, why
   it was asked, the status and the whole prompt sent, the answer, the problems and repairs, the
   route, the response time, tokens and cost, and the two map images, saved under
   `agent_files/pilot_maps/` in the run folder (`MissionContext.save_file`).
+- **`decisions.jsonl`**: every photo and close-up call (phases `survey` and `verify`), with the
+  frame it judged (`frame_id`, in the run's frame bank), the whole prompt sent (`prompt`), the
+  model's whole reply (`reply`), its choice and `reason`, the response time, tokens and cost.
+  `view` is where the image sent sits in the frame (`[x0, y0, width, height, sx, sy]`: frame
+  pixel = x0 + u × sx). A close-up's crop is saved as `agent_files/pilot_views/look_NN_<frame>.jpg`
+  (`image`).
 - **Events:** `route_set`, `verify_start` / `verify_end` (with the look number, decision and
   choice), `rejoin_start` / `rejoin_end` (with the metres skipped), `pilot_report`,
   `pilot_ignored`, `plan_limit` and `mission_end` (who ended it, and the share of the area on

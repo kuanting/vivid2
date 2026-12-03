@@ -72,7 +72,7 @@ class ScriptedPilot(VLMProvider):
             v = (g.bbox[1] + g.bbox[3]) / 2 / f.height * 1000
             if all(np.hypot(u - a, v - b) > 60 for a, b in known):
                 seen.append((u, v))
-        base = {"description": "", "hazards": []}
+        base = {"description": "", "hazards": [], "reason": "scripted"}
         if "decision" in props:
             if not seen:
                 return {**base, "target_found": False, "confidence": 0.1, "point": [-1, -1], "decision": "dismiss",
