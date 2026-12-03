@@ -62,7 +62,8 @@ class Recorder:
     def __init__(self, run_dir: Path):
         self.run_dir = Path(run_dir)
         self.run_dir.mkdir(parents=True, exist_ok=True)
-        self._files = {s: open(self.run_dir / f"{s}.jsonl", "w", encoding="utf-8") for s in STREAMS}
+        # Line-buffered: a run killed or crashed mid-mission keeps every record logged so far.
+        self._files = {s: open(self.run_dir / f"{s}.jsonl", "w", encoding="utf-8", buffering=1) for s in STREAMS}
         self._lock = threading.Lock()  # sim topic callbacks arrive on client threads
         self._closed = False
 
@@ -72,7 +73,7 @@ class Recorder:
             if self._closed:  # a late sim callback after the run ended
                 return
             if stream not in self._files and stream in OPTIONAL_STREAMS:
-                self._files[stream] = open(self.run_dir / f"{stream}.jsonl", "w", encoding="utf-8")
+                self._files[stream] = open(self.run_dir / f"{stream}.jsonl", "w", encoding="utf-8", buffering=1)
             self._files[stream].write(line + "\n")
 
     def write_bytes(self, rel: str, data: bytes) -> Path:

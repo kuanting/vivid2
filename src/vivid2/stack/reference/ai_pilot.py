@@ -18,7 +18,7 @@ from __future__ import annotations
 
 import hashlib
 import math
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from importlib import resources
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
@@ -221,7 +221,16 @@ class PilotReasoner:
             return Assessment(False, 0.0, raw={"error": f"invalid reply: {e}", "reply": out}), {}, usage, sent
         if a.pixel is not None:
             a.pixel = view.to_frame(*a.pixel)
-        return a, {k: out.get(k) for k in CHOICE_KEYS if k in out}, usage, sent
+        choice = {k: out.get(k) for k in CHOICE_KEYS if k in out}
+        # The point the model chose, in frame pixels, even with target_found false: "inspect" on a spot
+        # the model isn't sure of is its decision to make. (The assessment keeps the shared parsing, so
+        # the decisions record is scored as for any other stack.)
+        pt = out.get("point")
+        if isinstance(pt, (list, tuple)) and len(pt) == 2:
+            u, v = _as_float(pt[0]), _as_float(pt[1])
+            if u is not None and v is not None and 0 <= u <= 1000 and 0 <= v <= 1000:
+                choice["point_px"] = view.to_frame(u / 1000.0 * view.width, v / 1000.0 * view.height)
+        return a, choice, usage, sent
 
     # -- plans --------------------------------------------------------------------------------
     def plan(self, images: List[bytes], prompt: str) -> Tuple[Optional[Dict[str, Any]], UsageStats, Optional[str]]:
@@ -686,11 +695,13 @@ class PilotAgent(SearchAgent):
         action = choice.get("action") if choice.get("action") in PHOTO_ACTIONS else "continue"
         ned = None
         if action in ("inspect", "report"):
-            if a.target_found and a.pixel:
-                ned = geolocate(frame, a.pixel[0], a.pixel[1], m.ground_down_m, m.terrain)
+            px = a.pixel or choice.get("point_px")
+            if px:
+                a = replace(a, pixel=px)  # the model's point, whether or not it is sure there is a person
+                ned = geolocate(frame, px[0], px[1], m.ground_down_m, m.terrain)
             if ned is None:
                 self._event(ctx, "pilot_ignored", action=action, frame_id=frame.frame_id,
-                            reason="no person point" if not (a.target_found and a.pixel) else "no ground point")
+                            reason="no point" if not px else "no ground point")
                 action = "continue"
         if action == "inspect":
             after = await self._inspect(ctx, frame, a, ned)
@@ -807,8 +818,9 @@ class PilotAgent(SearchAgent):
                 after = choice.get("after") if choice.get("after") in AFTER_LOOK else "return"
                 if decision == "report":
                     at = None
-                    if ca.target_found and ca.pixel:
-                        at = geolocate(close, ca.pixel[0], ca.pixel[1], m.ground_down_m, m.terrain)
+                    px = ca.pixel or choice.get("point_px")
+                    if px:
+                        at = geolocate(close, px[0], px[1], m.ground_down_m, m.terrain)
                     self._report(ctx, at if at is not None else ned, ca, close, "after_look")
                     confirmed = True
                     break

@@ -112,7 +112,9 @@ Every change is recorded and told to the model at its next plan call.
   out; `replan` asks for a new route.
 - **Ending:** without a control link, the drone flies home after the search ends.
 - **Bad or failed answers:** a failed photo call is an abstention and the drone flies on; an
-  `inspect` or `report` without a point is ignored. A plan that can't be used gets one retry
+  `inspect` or `report` without a point is ignored. With a point, it is flown even when the model
+  answers `target_found: false` (a closer look at something it isn't sure of is its choice to
+  make; the decision is still scored as it answered). A plan that can't be used gets one retry
   with the problem explained; then the drone keeps its route, or ends the mission if it has none.
 
 ## Records

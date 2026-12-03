@@ -43,8 +43,9 @@ class ScriptedPilot(VLMProvider):
 
     model = "scripted"
 
-    def __init__(self, world, height=40.0, photo_action="inspect", after="return", plans=None):
+    def __init__(self, world, height=40.0, photo_action="inspect", after="return", plans=None, unsure=False):
         self.world = world
+        self.unsure = unsure  # target_found false on every answer, but still the point and the choice
         self.height = height
         self.photo_action = photo_action
         self.after = after
@@ -78,9 +79,9 @@ class ScriptedPilot(VLMProvider):
                 return {**base, "target_found": False, "confidence": 0.1, "point": [-1, -1], "decision": "dismiss",
                         "after": self.after}, self.usage()
             u, v = min(seen, key=lambda s: np.hypot(s[0] - 500, s[1] - 500))
-            return {**base, "target_found": True, "confidence": 0.9, "point": [u, v], "decision": "report",
+            return {**base, "target_found": not self.unsure, "confidence": 0.9, "point": [u, v], "decision": "report",
                     "after": self.after}, self.usage()
         if seen:
-            return {**base, "target_found": True, "confidence": 0.6, "point": list(seen[0]),
+            return {**base, "target_found": not self.unsure, "confidence": 0.6, "point": list(seen[0]),
                     "action": self.photo_action}, self.usage()
         return {**base, "target_found": False, "confidence": 0.05, "point": [-1, -1], "action": "continue"}, self.usage()

@@ -86,6 +86,17 @@ def test_direct_reports_need_no_closer_look(tmp_path, root):
     assert len(_stream(rec, "reports")) == 2
 
 
+def test_the_models_point_is_used_even_when_it_is_unsure(tmp_path, root):
+    # "inspect" or "report" with target_found false is still the model's decision (forest_sar_v2, 2026-12-03:
+    # an unsure "inspect" on a red speck was dropped)
+    result, _, rec, _ = _fly(tmp_path, root, unsure=True)
+    pi = result["metrics"]["ai_pilot"]
+    assert pi["looks"] == 2 and pi["reports_after_look"] == 2 and not _events(rec, "pilot_ignored")
+    assert result["metrics"]["mission"]["targets_found"] == 2
+    result, _, rec, _ = _fly(tmp_path / "direct", root, unsure=True, photo_action="report")
+    assert result["metrics"]["ai_pilot"]["reports_direct"] == 2 and result["metrics"]["mission"]["targets_found"] == 2
+
+
 def test_plan_repairs_are_recorded_and_told(tmp_path, root):
     far = {"action": "fly", "height_m": 300, "waypoints": [[500, 0], [0, 0], "x"], "note": ""}
     result, world, rec, model = _fly(tmp_path, root, plans=[far])
