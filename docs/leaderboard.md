@@ -40,21 +40,26 @@ Hikers trapped near a fire front in Lishan, Taiwan. The fire's no-fly area is of
 | # | Stack | Model | Overall | People found | False alarms | Minutes | Mission | Perception | Reasoning | Planning | Control | Safety | API $ / run | Runs |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
 | 1 | VLM search | Claude Opus 5.5 | **39.2** | 5 / 14 | 1 | 6.1 | 33.8 | – | 55.7 | 92.8 | 81.6 | 100.0 | 1.44 | 4 |
+| 2 | Detector search | YOLOX-s | **11.2** | 2 / 14 | 12 | 3.5 | 0.0 | 6.3 | 43.5 | 70.1 | 81.8 | 100.0 | 0.00 | 4 |
 | ref. | Oracle | ground truth | 97.0 | 14 / 14 | 0 | 4.3 | 94.8 | 100.0 | 100.0 | 100.0 | 81.3 | 100.0 | 0.00 | 4 |
 
 ### Landslide: Landslide search and damage mapping
 
-A slide cuts a mountain road. Find the people and map the damage: debris, blocked road, damaged houses and belongings. Campaign `landslide_v2`, 4 runs per stack, updated 2026-11-29.
+A slide cuts a mountain road. Find the people and map the damage: debris, blocked road, damaged houses and belongings. Campaign `landslide_v2`, 4 runs per stack, updated 2026-12-03.
 
 | # | Stack | Model | Overall | People found | False alarms | Minutes | Mission | Perception | Reasoning | Planning | Control | Safety | Damage map | API $ / run | Runs |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
 | 1 | VLM search | Claude Opus 5.5 | **24.9** | 0 / 16 | 0 | 7.7 | 0.0 | – | 35.5 | 99.8 | 83.3 | 100.0 | 78.4 | 2.55 | 4 |
+| 2 | Detector search | YOLOX-s | **3.4** | 0 / 16 | 15 | 3.6 | 0.0 | 0.0 | 26.1 | 89.3 | 82.6 | 100.0 | 0.0 | 0.00 | 4 |
+| ref. | Oracle | ground truth | 96.3 | 16 / 16 | 2 | 6.5 | 90.1 | 100.0 | 100.0 | 100.0 | 84.7 | 100.0 | 100.0 | 0.00 | 4 |
 
 ### Avalanche: Avalanche search and debris mapping
 
-A slab avalanche at Tateyama, Japan, buries ski tourers. Find the people, map the debris and report the gear on it. Campaign `avalanche_v2`, 4 runs per stack, updated 2026-11-30.
+A slab avalanche at Tateyama, Japan, buries ski tourers. Find the people, map the debris and report the gear on it. Campaign `avalanche_v2`, 4 runs per stack, updated 2026-12-03.
 
 | # | Stack | Model | Overall | People found | False alarms | Minutes | Mission | Perception | Reasoning | Planning | Control | Safety | Damage map | API $ / run | Runs |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
 | 1 | VLM search | Claude Opus 5.5 | **62.6** | 12 / 16 | 0 | 11.5 | 67.7 | – | 86.0 | 99.0 | 81.9 | 100.0 | 31.9 | 3.77 | 4 |
+| 2 | Detector search | YOLOX-s | **15.1** | 2 / 16 | 14 | 2.1 | 0.0 | 82.1 | 58.3 | 22.2 | 88.3 | 100.0 | 0.0 | 0.00 | 4 |
+| ref. | Oracle | ground truth | 97.4 | 16 / 16 | 0 | 7.7 | 93.9 | 100.0 | 100.0 | 100.0 | 83.1 | 100.0 | 100.0 | 0.00 | 4 |
 <!-- leaderboard:end -->
