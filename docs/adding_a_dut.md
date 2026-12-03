@@ -75,6 +75,10 @@ Subclass `vivid2.stack.base.Agent` and implement `async run(ctx)`. Use:
 - `await ctx.get_frame()`: the next search-camera photo with its pose and
   depth, or `None` if no image is ready yet. Each costs 0.25 s of mission time
   (one capture step), whatever the machine.
+  - The depth is **ideal for now**: the exact distance at every pixel up to 65.5 m, with no noise
+    and unaffected by fog and smoke. A real stereo camera or LiDAR is far noisier; realistic depth
+    will come in a future campaign version, so don't rely on depth being this good
+    ([Architecture](architecture.md#cameras)).
   - `await ctx.get_frame("Front")` takes a forward photo (0.15 s);
     `await ctx.get_frames(["Payload", "Front"])` takes both in one step (0.25 s).
   - Every photo is recorded, so take them where you search, not on the ground.

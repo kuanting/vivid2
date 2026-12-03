@@ -56,8 +56,11 @@ The scenarios are described in [Missions](missions.md), and how the maps are bui
    before/after change ground truth.
 3. A vendor container interface (ROS 2 / gRPC), parallel headless runners, a hidden holdout set,
    and the leaderboard.
-4. Processor-in-the-loop: PX4 HITL and a companion computer running the vendor AI.
-5. Rig-in-the-loop: an instrumented 3-DOF gimbal rig, rig-coupled physics, then a screen-based
+4. Realistic depth sensors. Today's drones carry an ideal depth camera (exact distances to
+   65.5 m, unaffected by fog and smoke; see [Architecture](architecture.md#cameras)); stereo and
+   LiDAR profiles will come as new campaign versions.
+5. Processor-in-the-loop: PX4 HITL and a companion computer running the vendor AI.
+6. Rig-in-the-loop: an instrumented 3-DOF gimbal rig, rig-coupled physics, then a screen-based
    sensor-stimulation (VR) rig.
 
 VIVID 2 succeeds VIVID (2018), built on Microsoft AirSim, which won the ACM Multimedia Best Open

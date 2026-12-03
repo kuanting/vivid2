@@ -100,6 +100,9 @@ VIVID 2 is set up to reward stacks that can do that autonomously:
     `heading="travel"`, to point it.
   - An IMU, GPS, a barometer and a magnetometer.
   The stack gets a coarse terrain model, never the tree positions.
+  - **The depth images are ideal for now:** exact to 65.5 m, without noise, and unaffected by
+    fog and smoke ([Architecture](architecture.md#cameras)). Realistic stereo and LiDAR depth
+    will come in a future campaign version.
 
 Things a capable stack might do: plan a terrain-following route through
 clearings, avoid trunks and crowns with the forward depth camera, drop below

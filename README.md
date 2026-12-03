@@ -13,13 +13,13 @@ finds, how fast, and how safely.
 
 ## Films
 
-Each film re-enacts a recorded benchmark run.
+*The Golden Hour*, *The Road Is Cut* and *White Silence* re-enact recorded benchmark runs.
 
-| [![The Golden Hour](docs/assets/films/golden_hour.jpg)](https://kuanting.github.io/vivid2/films/) | [![The Road Is Cut](docs/assets/films/landslide.jpg)](https://kuanting.github.io/vivid2/films/) | [![White Silence](docs/assets/films/avalanche.jpg)](https://kuanting.github.io/vivid2/films/) |
-|:---:|:---:|:---:|
-| **The Golden Hour**: four drones search a burning forest for two injured hikers | **The Road Is Cut**: find the people and map the damage after a landslide | **White Silence**: find the skiers an avalanche has buried |
-
-[![VIVID 2: Search and Rescue in a Forest](http://img.youtube.com/vi/OH5hdPNvfJY/0.jpg)](https://www.youtube.com/watch?v=OH5hdPNvfJY)
+| [![Search and Rescue in a Forest](docs/assets/films/forest.jpg)](https://www.youtube.com/watch?v=OH5hdPNvfJY) | [![The Golden Hour](docs/assets/films/golden_hour.jpg)](https://kuanting.github.io/vivid2/films/) |
+|:---:|:---:|
+| **Search and Rescue in a Forest**: VIVID 2's drone simulation in a mountain forest | **The Golden Hour**: four drones search a burning forest for two injured hikers |
+| [![The Road Is Cut](docs/assets/films/landslide.jpg)](https://kuanting.github.io/vivid2/films/) | [![White Silence](docs/assets/films/avalanche.jpg)](https://kuanting.github.io/vivid2/films/) |
+| **The Road Is Cut**: find the people and map the damage after a landslide | **White Silence**: find the skiers an avalanche has buried |
 
 ## Leaderboards
 
@@ -28,6 +28,11 @@ the missing people quickly, without false alarms, counts most; flying safely, co
 and following the route count only in proportion to the people found. A collision caps a run at 25.
 Each row averages the campaign's runs; the oracle sees the simulator's ground truth and shows the
 best a stack could do. [Every layer's score is on the full leaderboard.](https://kuanting.github.io/vivid2/leaderboard/)
+
+> **Note:** the drones currently carry an **ideal depth camera**: the exact distance at every pixel
+> up to 65.5 m, with no noise, and unaffected by fog and smoke. Real stereo cameras and LiDARs are
+> far noisier. Realistic depth will come in a future campaign version; today's boards use the ideal
+> camera. [Details](https://kuanting.github.io/vivid2/architecture/#cameras)
 
 <!-- leaderboard:start -->
 ### ForestTaiwan: Forest search and rescue, Taiwan

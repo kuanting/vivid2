@@ -147,6 +147,14 @@ A drone has one search camera on a gimbal and navigation cameras (`vivid2/camera
   - it is not stabilised: apart from the commanded angles it stays rigid to the drone.
 - **Navigation camera ("Front", 640 × 480, 90°, pitched 10° down):** colour and depth, for
   steering. Recorded, never scored.
+- **The depth cameras are ideal (for now).** Both depth images are Project AirSim's *Depth Planar*
+  captures, rendered from Unreal's depth buffer: the exact distance at every pixel, perfectly
+  aligned with the colour photo, with no noise, holes or edge errors, and unaffected by fog and
+  smoke. VIVID 2 stores them as 16-bit millimetres, so they end at 65.5 m. No real sensor is this
+  good: a stereo camera (e.g. RealSense) is reliable to about 6–10 m with errors growing with
+  distance, and a LiDAR is sparse and noisy and loses range in fog and smoke. Realistic depth
+  profiles (stereo, LiDAR, fog and smoke) will come as a new campaign version; results on today's
+  campaigns are with the ideal camera.
 - **Capture:** every photo is taken in lockstep. Several cameras asked for together share one
   capture step (the longest of theirs: 0.25 s with Payload, 0.15 s for Front alone).
   - Live on the packaged build, a Payload photo took 1.74 s of wall time, Front alone 0.22 s,

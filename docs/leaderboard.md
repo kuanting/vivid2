@@ -17,6 +17,12 @@ is not ranked.
 - **People found** and **False alarms** add up over the runs. **Minutes** is the mean mission time.
 - **API $ / run** is the mean cost of the model calls (0 for local models and detectors).
 
+!!! note "An ideal depth camera"
+    The drones currently carry an ideal depth camera: the exact distance at every pixel up to
+    65.5 m, with no noise, and unaffected by fog and smoke ([Architecture](architecture.md#cameras)).
+    Realistic stereo and LiDAR depth will come in a future campaign version; these boards use the
+    ideal camera.
+
 The [reference stacks](stacks.md) explain what each stack does. The boards are generated from the
 saved runs by `tools/leaderboard.py`, which also writes the shorter tables in the README.
 
