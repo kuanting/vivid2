@@ -107,7 +107,7 @@ All on the area of interest's 2 m cells:
   ground truth has, default weights 1 each and 0.5 for `buried`.
 - A stack that reports nothing scores **0**, not "n/a": skipping the task never pays.
 - The damage score is an extra weighted layer, `damage` (weight 0.25 next to the other six
-  layers' 1.0 total, so 20 % of a damage run's overall score). Runs without a damage task have no
+  layers' 0.90 total, so about 22 % of a damage run's overall score). Runs without a damage task have no
   `damage` layer and score as before.
 - `metrics.damage` also holds per-class precision and recall, the share of each class the run
   observed, a 3 × 3 building confusion matrix, clue kind accuracy, which buried victims were

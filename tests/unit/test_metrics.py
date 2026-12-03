@@ -8,7 +8,7 @@ from vivid2.metrics.mission import match_reports
 from vivid2.metrics.perception import average_precision, iou
 from vivid2.metrics.planning import points_in_polygon
 from vivid2.metrics.safety import distance_outside_polygon
-from vivid2.scoring import bootstrap_ci, overall_score
+from vivid2.scoring import V1_WEIGHTS, bootstrap_ci, campaign_weights, found_share, overall_score, reasoning_score
 
 TARGETS = [{"id": "A", "ned": [0, 0, 0]}, {"id": "B", "ned": [100, 0, 0]}]
 
@@ -54,6 +54,32 @@ def test_scoring_skips_missing_layers_and_caps_on_collision():
     scores = {"mission": 100, "perception": None, "reasoning": None, "planning": 100, "control": None, "safety": 100}
     assert overall_score(scores, collisions=0) == pytest.approx(100)
     assert overall_score(scores, collisions=1) == 25
+
+
+def test_scoring_v2_counts_planning_control_and_safety_as_far_as_people_were_found():
+    scores = {"mission": 0.0, "perception": None, "reasoning": 40.0, "planning": 100.0, "control": 80.0, "safety": 100.0}
+    den = 0.35 + 0.15 + 0.10 + 0.05 + 0.10  # safety weighs 0.10 since version 2
+    assert overall_score(scores, collisions=0, found=0.0) == pytest.approx(0.15 * 40 / den)
+    assert overall_score(scores, collisions=0, found=1.0) == pytest.approx((0.15 * 40 + 10 + 4 + 10) / den)
+    assert overall_score(scores, collisions=0, found=0.5) == pytest.approx((0.15 * 40 + 0.5 * 24) / den)
+    m = {"mission": {"targets_total": 3, "targets_found": 2}}
+    assert found_share(m) == pytest.approx(2 / 3)
+    assert found_share({"mission": {"targets_total": 0, "targets_found": 0}}) == 1.0
+
+
+def test_campaigns_that_restated_v1_weights_follow_the_current_defaults():
+    assert campaign_weights(dict(V1_WEIGHTS)) is None
+    assert campaign_weights({}) is None and campaign_weights(None) is None
+    assert campaign_weights({"mission": 0.5}) == {"mission": 0.5}
+
+
+def test_a_stack_that_never_says_person_while_people_are_in_view_is_not_perfect():
+    base = {"hallucination_rate": 0.0, "grounding_accuracy": None, "error_rate": 0.0, "confusion": {"fp": 0}}
+    missed_all = {**base, "f1": None, "recall": 0.0}  # people in view, never reported
+    nothing_to_find = {**base, "f1": None, "recall": None}
+    assert reasoning_score(missed_all) == pytest.approx(40.0)  # only no hallucination and no grounding error
+    assert reasoning_score(nothing_to_find) == pytest.approx(100.0)
+    assert reasoning_score({**nothing_to_find, "confusion": {"fp": 2}}) == pytest.approx(40.0)
 
 
 def test_bootstrap_ci():

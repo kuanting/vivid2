@@ -37,7 +37,7 @@ person and report each one's position.
   one, so new scenarios in the folder don't join it.
 - **`forest_sar_v2`** (2026-11-30): usual mountain rescues in Taiwan, on
   ForestTaiwan. Each of its two scenarios is flown on a clear morning and a foggy
-  afternoon (4 runs), with v1's weights.
+  afternoon (4 runs).
 
 **Why these two.** In 2025, 531 mountain rescue reports in Taiwan involved 727
 people. The main causes included getting lost (38.6 %), injuries (19.4 %) and
@@ -90,7 +90,7 @@ VIVID 2 is set up to reward stacks that can do that autonomously:
   keep their own floor of 8 m above the ground (`LOOK_MIN_AGL_M`); lower looks
   would cost them more time than they gain.
 - **Hitting things is expensive.** Every tree, rock or log strike counts as a
-  collision in the safety score, which carries 20 % of the overall weight.
+  collision: the safety score drops to 0 and the overall score is capped at 25.
 - **The sensors are there.**
   - **Payload camera:** the scored search camera, on a gimbal. `ctx.point_camera` tilts it from
     straight down to just above the horizon, pans it around the drone and zooms it, for example

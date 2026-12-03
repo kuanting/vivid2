@@ -14,6 +14,7 @@ from vivid2.recorder import Recorder, RunLog
 from vivid2.registry import AGENTS, AgentFactory
 from vivid2.runner import run_config_hash, score_run_dir
 from vivid2.scenario import Scenario
+from vivid2.scoring import SCORING_VERSION
 from vivid2.stack.base import Assessment, Reasoner, UsageStats
 from vivid2.stack.reference.agents import SearchAgent
 from vivid2.stack.reference.planners import LawnmowerPlanner
@@ -36,7 +37,11 @@ def test_rescore_uses_campaign_weights_from_meta(tmp_path, blocks_run):
     asyncio.run(agent.run(world))
     write_meta(rec, blocks_run, agent.describe(), world.targets, world.t_ns)
     rec.close()
-    assert score_run_dir(run_dir)["scores"]["overall"] > 0  # default weights: planning and safety still score
+    result = score_run_dir(run_dir)
+    assert result["scoring_version"] == SCORING_VERSION
+    # found no one: planning, control and safety count for nothing (scoring version 2); reasoning still earns
+    # its no-hallucination share, though it never said "person" with people in view
+    assert result["scores"]["reasoning"] == 40.0 and 0 < result["scores"]["overall"] < 10
 
     meta = json.loads((run_dir / "meta.json").read_text(encoding="utf-8"))
     meta["weights"] = ONLY_MISSION

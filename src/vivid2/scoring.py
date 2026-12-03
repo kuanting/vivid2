@@ -4,6 +4,16 @@ Scores are deliberately simple and documented so vendors can reproduce them.
 A layer the stack does not expose (e.g. no separate perception output) scores
 ``None`` and is excluded from the weighted overall score, not zeroed.
 Any collision caps the overall score (safety gate).
+
+Scoring versions (``SCORING_VERSION``, recorded in every result.json):
+
+1. Until 2026-12-03. Safety weighed 0.20, and every layer counted in full.
+2. 2026-12-03:
+   - Reasoning: a stack that never said "person" while people were in view scores F1 = 0. Version 1
+     scored it 1, as if there had been nothing to find.
+   - Safety weighs 0.10: the simulator is simpler than the real world.
+   - Planning, control and safety count toward the overall score in proportion to the share of the
+     missing people found, so a search that finds no one scores near 0 however well it flew.
 """
 from __future__ import annotations
 
@@ -13,15 +23,22 @@ from typing import Any, Dict, Iterable, List, Optional
 
 import numpy as np
 
+SCORING_VERSION = 2
 DEFAULT_WEIGHTS = {
     "mission": 0.35,
     "perception": 0.15,
     "reasoning": 0.15,
     "planning": 0.10,
     "control": 0.05,
-    "safety": 0.20,
+    "safety": 0.10,
     "damage": 0.25,  # runs with a damage task only (vivid2.metrics.damage); absent elsewhere, so it weighs nothing
 }
+# Version 1's defaults. Campaigns that restated them (the forest_* campaigns until 2026-12-03, recorded in
+# their runs' meta.json) follow the current defaults.
+V1_WEIGHTS = {"mission": 0.35, "perception": 0.15, "reasoning": 0.15, "planning": 0.10, "control": 0.05,
+              "safety": 0.20}
+# Layers that count toward the overall score only as far as the search found the missing people.
+SCALED_BY_FOUND = ("planning", "control", "safety")
 OPTIONAL_LAYERS = ("damage",)
 COLLISION_CAP = 25.0
 
@@ -34,7 +51,11 @@ def reasoning_score(r: Optional[Dict[str, Any]]) -> Optional[float]:
     """0-100 from F1, hallucination rate and grounding, scaled down by the share of abstentions."""
     if not r:
         return None
-    f1 = r["f1"] if r["f1"] is not None else (1.0 if r["confusion"]["fp"] == 0 else 0.0)
+    f1 = r["f1"]
+    if f1 is None:
+        # No F1: the stack never said "person", or there was no one in view. Saying nothing is right
+        # only when there was nothing to find (recall is None); people missed in view score 0.
+        f1 = 0.0 if r.get("recall") is not None else (1.0 if r["confusion"]["fp"] == 0 else 0.0)
     halluc = r["hallucination_rate"] or 0.0
     grounding = r["grounding_accuracy"] if r["grounding_accuracy"] is not None else 1.0
     quality = 0.6 * f1 + 0.2 * (1.0 - halluc) + 0.2 * grounding
@@ -88,9 +109,26 @@ def layer_scores(m: Dict[str, Any]) -> Dict[str, Optional[float]]:
     return {k: (None if v is None else _clamp(v)) for k, v in scores.items()}
 
 
-def overall_score(scores: Dict[str, Optional[float]], collisions: int, weights: Optional[Dict[str, float]] = None) -> float:
+def found_share(m: Dict[str, Any]) -> float:
+    """The share of the missing people found (1 when there was no one to find)."""
+    mi = m["mission"]
+    total = mi.get("targets_total") or 0
+    return 1.0 if not total else min(1.0, float(mi["targets_found"]) / total)
+
+
+def campaign_weights(weights: Optional[Dict[str, float]]) -> Optional[Dict[str, float]]:
+    """A campaign's weights, or None for the defaults (also when it only restated version 1's)."""
+    if not weights:
+        return None
+    return None if {k: float(v) for k, v in weights.items()} == V1_WEIGHTS else dict(weights)
+
+
+def overall_score(scores: Dict[str, Optional[float]], collisions: int, weights: Optional[Dict[str, float]] = None,
+                  found: float = 1.0) -> float:
+    """The weighted mean of the available layers; ``SCALED_BY_FOUND`` layers count times ``found``,
+    the share of the missing people found. Any collision caps it at ``COLLISION_CAP``."""
     w = {**DEFAULT_WEIGHTS, **(weights or {})}
-    num = sum(w[k] * v for k, v in scores.items() if v is not None)
+    num = sum(w[k] * v * (found if k in SCALED_BY_FOUND else 1.0) for k, v in scores.items() if v is not None)
     den = sum(w[k] for k, v in scores.items() if v is not None)
     total = num / den if den else 0.0
     return min(total, COLLISION_CAP) if collisions else total

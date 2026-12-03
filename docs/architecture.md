@@ -126,6 +126,14 @@
   detections, its perception score is `n/a` and the layer is left out of the
   weighted overall score.
 - **Safety gate.** Any collision caps the overall score at 25.
+- **Overall score** (scoring version 2, `vivid2/scoring.py`, recorded as `scoring_version` in
+  result.json): the weighted mean of the available layers, mission 0.35, perception 0.15,
+  reasoning 0.15, planning 0.10, control 0.05 and safety 0.10 (plus damage 0.25 on damage runs).
+  Planning, control and safety count in proportion to the share of the missing people found, so a
+  search that finds no one scores near 0 however well it flew. Version 1 (until 2026-12-03)
+  weighed safety 0.20 and counted every layer in full; it also scored a stack that never said
+  "person" while people were in view as perfect reasoning. `vivid2 rescore runs/` rescores saved
+  runs with the current version.
 
 ## Cameras
 

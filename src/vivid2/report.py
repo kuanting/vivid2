@@ -172,7 +172,7 @@ def render(results: List[Dict[str, Any]], title: str) -> str:
 {stacks}
 {_team_sections(teams, layers)}
 <p class="muted">Layer scores are 0–100 means with a 95% bootstrap interval over runs. "n/a" means the stack does not expose that layer.
-Overall is the weighted mean of available layers, capped at 25 for any run with a collision (in a team: any drone's).</p>
+Overall (scoring version 2) is the weighted mean of available layers: mission 35 %, perception 15, reasoning 15, planning 10, control 5, safety 10 (damage 25 on damage runs). Planning, control and safety count in proportion to the share of the missing people found. Overall is capped at 25 for any run with a collision (in a team: any drone's).</p>
 <h2>Runs</h2>
 <div class="wrap"><table><tr><th>Run</th><th>Stack</th><th>Params</th><th>Result</th><th>Found</th><th>TTF s</th><th>Loc err m</th>
 <th>False alarms</th><th>Collisions</th><th>Coverage %</th><th>VLM $</th><th>Overall</th></tr>{''.join(run_rows)}</table></div>

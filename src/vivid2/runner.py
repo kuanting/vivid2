@@ -30,7 +30,8 @@ from vivid2.preflight import PreflightError, run_preflight, scenario_map
 from vivid2.radio import Radio, RadioProfile
 from vivid2.recorder import Recorder, RunLog, agent_file_rel
 from vivid2.scenario import Campaign, Run
-from vivid2.scoring import layer_scores, overall_score, reasoning_score
+from vivid2.scoring import (SCORING_VERSION, campaign_weights, found_share, layer_scores, overall_score,
+                             reasoning_score)
 from vivid2.sim.scene_builder import build_scene, camera_config, camera_settings, captures, robot_config
 from vivid2.sim.segmentation import (SegmentationError, assign_ids, min_visible_px, palette, seen_of, split_seen,
                                      visibility)
@@ -935,10 +936,11 @@ def score_run_dir(run_dir: Path, weights: Optional[Dict[str, float]] = None) -> 
     if log.meta.get("mode") == "open_loop":
         return _score_open_loop(run_dir, log)
     if weights is None:
-        weights = log.meta.get("weights")
+        weights = campaign_weights(log.meta.get("weights"))
     m = vmetrics.compute_all(log)
     scores = layer_scores(m)
-    scores["overall"] = overall_score({k: v for k, v in scores.items()}, m["safety"]["collisions"], weights)
+    scores["overall"] = overall_score({k: v for k, v in scores.items()}, m["safety"]["collisions"], weights,
+                                      found_share(m))
     meta = log.meta
     _, violations = rule_check(log)
     if m.get("damage"):  # damage reports break their own rules (vivid2.metrics.damage)
@@ -946,7 +948,7 @@ def score_run_dir(run_dir: Path, weights: Optional[Dict[str, float]] = None) -> 
     result = {
         "run_id": meta["run_id"], "scenario_id": meta["scenario_id"], "agent": meta["agent"]["agent"],
         "agent_config": meta["agent"], "seed": meta["seed"], "params": meta["params"],
-        "metrics": m, "scores": scores, "reasoning_summary": m.get("reasoning"),
+        "scoring_version": SCORING_VERSION, "metrics": m, "scores": scores, "reasoning_summary": m.get("reasoning"),
         **({"team": {"mode": meta["team"].get("mode"), "size": meta["team"].get("size")}} if meta.get("team") else {}),
         # rankable (not the reference oracle), and broken search rules (docs/rules.md)
         "eligible": rules_eligible(meta),
@@ -963,7 +965,7 @@ def _score_open_loop(run_dir: Path, log: RunLog) -> Dict[str, Any]:
     score = reasoning_score(r)
     meta = log.meta
     result = {
-        "mode": "open_loop", "run_id": meta["run_id"], "scenario_id": meta["scenario_id"],
+        "mode": "open_loop", "scoring_version": SCORING_VERSION, "run_id": meta["run_id"], "scenario_id": meta["scenario_id"],
         "agent": meta["agent"]["agent"], "agent_config": meta["agent"], "seed": meta["seed"], "params": meta["params"],
         "source_run": meta.get("source_run"), "metrics": {"reasoning": r},
         "scores": {"reasoning": score, "overall": score}, "reasoning_summary": r,

@@ -140,7 +140,7 @@
   "scores": {
    "control": 99.99999999999999,
    "mission": 91.68580289466665,
-   "overall": 85.86443277086893,
+   "overall": 85.31302380698479,
    "perception": null,
    "planning": 100.0,
    "reasoning": 52.63157894736843,
@@ -256,7 +256,7 @@
   "scores": {
    "control": 99.9999999999998,
    "mission": 86.41213757035715,
-   "overall": 74.5913069731544,
+   "overall": 72.87922997017155,
    "perception": 17.647058823529413,
    "planning": 100.0,
    "reasoning": 58.00000000000001,
@@ -351,7 +351,7 @@
   "scores": {
    "control": null,
    "mission": 0.0,
-   "overall": 28.541666666666664,
+   "overall": 4.285714285714286,
    "perception": null,
    "planning": 18.333333333333332,
    "reasoning": 20.0,
@@ -467,7 +467,7 @@
   "scores": {
    "control": 99.99999999999979,
    "mission": 94.04761904761905,
-   "overall": 93.91944444444442,
+   "overall": 94.35493827160491,
    "perception": 100.0,
    "planning": 80.02777777777777,
    "reasoning": 100.0,
@@ -589,7 +589,7 @@
   "scores": {
    "control": 99.99999999999983,
    "mission": 92.54378831270833,
-   "overall": 92.6700134094479,
+   "overall": 92.96668156605323,
    "perception": 100.0,
    "planning": 72.796875,
    "reasoning": 100.0,
