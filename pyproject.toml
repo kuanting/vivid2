@@ -32,6 +32,8 @@ setup = ["gdown>=5"]
 yolo = ["onnxruntime>=1.18"]
 # The demo movie (tools/demo_movie): a bundled ffmpeg for H.264 + AAC encoding
 demo = ["imageio-ffmpeg>=0.5"]
+# The documentation site (mkdocs.yml): mkdocs serve / mkdocs build --strict
+docs = ["mkdocs-material==9.7.7"]
 dev = ["pytest>=7"]
 
 [project.scripts]

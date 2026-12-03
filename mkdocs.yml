@@ -1,0 +1,70 @@
+site_name: VIVID 2
+site_description: Virtual Validation for AI Drones, an open benchmark for drone AI in emergency response.
+site_url: https://kuanting.github.io/vivid2/
+repo_url: https://github.com/kuanting/vivid2
+repo_name: kuanting/vivid2
+edit_uri: edit/main/docs/
+docs_dir: docs
+strict: true
+
+theme:
+  name: material
+  features:
+    - navigation.sections
+    - navigation.top
+    - navigation.footer
+    - search.highlight
+    - content.code.copy
+    - toc.follow
+  palette:
+    - media: "(prefers-color-scheme: light)"
+      scheme: default
+      primary: blue grey
+      accent: amber
+      toggle:
+        icon: material/weather-night
+        name: Dark mode
+    - media: "(prefers-color-scheme: dark)"
+      scheme: slate
+      primary: blue grey
+      accent: amber
+      toggle:
+        icon: material/weather-sunny
+        name: Light mode
+
+extra_css:
+  - stylesheets/extra.css
+
+markdown_extensions:
+  - admonition
+  - attr_list
+  - md_in_html
+  - tables
+  - toc:
+      permalink: true
+  - pymdownx.details
+  - pymdownx.highlight
+  - pymdownx.superfences
+
+nav:
+  - Home: index.md
+  - Leaderboard: leaderboard.md
+  - Films: films.md
+  - Getting started: getting_started.md
+  - Benchmark:
+      - Scoring: scoring.md
+      - Missions: missions.md
+      - Search rules: rules.md
+      - Teams of drones: teams.md
+      - Damage mapping: damage.md
+  - Stacks:
+      - Reference stacks: stacks.md
+      - The AI pilot: ai_pilot.md
+      - Adding your stack: adding_a_dut.md
+  - Internals:
+      - Architecture: architecture.md
+      - Building environments: environments.md
+      - Map authoring: map_authoring.md
+      - Unreal versions and builds: unreal_versions.md
+      - Manual flight: manual_flight.md
+      - Making the films: demo_movie.md

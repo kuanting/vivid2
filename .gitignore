@@ -38,3 +38,6 @@ unreal/VIVID2Env/Content/VIVID2/Demo/
 .claude/settings.local.json
 # Copied into the project by the PixelStreaming plugin when packaging
 unreal/**/Samples/PixelStreaming/
+
+# MkDocs output (the docs site is built by .github/workflows/docs.yml)
+site/

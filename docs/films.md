@@ -1,0 +1,38 @@
+# Films
+
+Each film re-enacts a recorded benchmark run in Unreal Engine's Sequencer, shot by shot from its
+logs: the drone's track, its photos, the AI model's points and reports, and the scores
+([how they are made](demo_movie.md)). The films call the stack under test "the AI model": VIVID 2
+compares models, and none is named on screen.
+
+## VIVID 2: Search and Rescue in a Forest
+
+<iframe width="100%" style="aspect-ratio:16/9" src="https://www.youtube-nocookie.com/embed/OH5hdPNvfJY"
+title="VIVID 2: Search and Rescue in a Forest" frameborder="0"
+allow="accelerometer; encrypted-media; gyroscope; picture-in-picture" allowfullscreen></iframe>
+
+## The Golden Hour
+
+![The Golden Hour](assets/films/golden_hour.jpg)
+
+Lishan, Taiwan, 1,985 m. Two hikers have accidents in a forest where a fire is burning, and at 17:02
+a team of four drones is sent to search, each sweeping its own strip while the fire's no-fly area
+stays off limits. The film then shows, on the run's real photos, how the AI model finds a hiker,
+and ends with the scores. About 2 minutes. Coming to YouTube.
+
+## The Road Is Cut
+
+![The Road Is Cut](assets/films/landslide.jpg)
+
+A landslide cuts a mountain road. A driver is stopped by the debris, a resident escapes onto her
+roof, and others are trapped or buried. One drone finds the people in its photos and maps the
+damage: the debris, the blocked road, the damaged houses and the belongings on the slide. About 2
+minutes. Coming to YouTube.
+
+## White Silence
+
+![White Silence](assets/films/avalanche.jpg)
+
+10:00 at Tateyama, Japan, 2,300 m. A slab breaks loose above four ski tourers and runs 300 m into
+the valley. The hut's rescue team launches a drone: it follows the slope, finds the people, maps
+the debris and reports the gear on it. About 2 minutes. Coming to YouTube.

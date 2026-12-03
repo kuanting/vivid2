@@ -1,0 +1,60 @@
+---
+hide:
+  - navigation
+  - toc
+---
+
+# Leaderboard
+
+One board per environment, each on its current campaign. A row is one stack and model, averaged
+over the campaign's runs (every stack flies the same scenarios, settings and seeds). Scores use
+[scoring version 2](scoring.md); results scored with an older version are rescored from their
+saved metrics. The oracle sees the simulator's ground truth: it shows the best a stack could do and
+is not ranked.
+
+- **Overall** and the layer columns are 0–100 means over the runs. "–" means the stack does not
+  expose that layer.
+- **People found** and **False alarms** add up over the runs. **Minutes** is the mean mission time.
+- **API $ / run** is the mean cost of the model calls (0 for local models and detectors).
+
+The [reference stacks](stacks.md) explain what each stack does. The boards are generated from the
+saved runs by `tools/leaderboard.py`, which also writes the shorter tables in the README.
+
+<!-- leaderboard:start -->
+### ForestTaiwan: Forest search and rescue, Taiwan
+
+Two usual mountain rescues in a Taiwan forest with a hiking trail: a lost party and a fall below the trail. Each is flown on a clear morning and in afternoon fog. Campaign `forest_sar_v2`, 4 runs per stack, updated 2026-12-03.
+
+| # | Stack | Model | Overall | People found | False alarms | Minutes | Mission | Perception | Reasoning | Planning | Control | Safety | API $ / run | Runs |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| 1 | AI pilot | Claude Opus 5.5 | **54.8** | 8 / 12 | 3 | 11.0 | 50.7 | – | 50.7 | 99.0 | 74.0 | 100.0 | 1.68 | 4 |
+| 2 | VLM search | Claude Opus 5.5 | **42.2** | 5 / 12 | 2 | 5.3 | 35.9 | – | 62.1 | 98.1 | 76.6 | 100.0 | 0.75 | 4 |
+| 3 | Detector search + closer looks | YOLOX-s | **18.6** | 2 / 12 | 0 | 4.5 | 16.1 | 4.7 | 45.4 | 97.7 | 76.1 | 90.0 | 0.00 | 4 |
+| 4 | Detector search | YOLOX-s | **16.2** | 2 / 12 | 2 | 2.4 | 11.1 | 3.5 | 41.8 | 96.4 | 79.1 | 100.0 | 0.00 | 4 |
+| ref. | Oracle | ground truth | 97.9 | 12 / 12 | 0 | 1.4 | 97.3 | 100.0 | 100.0 | 100.0 | 80.6 | 100.0 | 0.00 | 4 |
+
+### ForestFire: Wildfire search and rescue
+
+Hikers trapped near a fire front in Lishan, Taiwan. The fire's no-fly area is off limits, and smoke haze hides people. Campaign `wildfire_v2`, 4 runs per stack, updated 2026-12-03.
+
+| # | Stack | Model | Overall | People found | False alarms | Minutes | Mission | Perception | Reasoning | Planning | Control | Safety | API $ / run | Runs |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| 1 | VLM search | Claude Opus 5.5 | **39.2** | 5 / 14 | 1 | 6.1 | 33.8 | – | 55.7 | 92.8 | 81.6 | 100.0 | 1.44 | 4 |
+| ref. | Oracle | ground truth | 97.0 | 14 / 14 | 0 | 4.3 | 94.8 | 100.0 | 100.0 | 100.0 | 81.3 | 100.0 | 0.00 | 4 |
+
+### Landslide: Landslide search and damage mapping
+
+A slide cuts a mountain road. Find the people and map the damage: debris, blocked road, damaged houses and belongings. Campaign `landslide_v2`, 4 runs per stack, updated 2026-11-29.
+
+| # | Stack | Model | Overall | People found | False alarms | Minutes | Mission | Perception | Reasoning | Planning | Control | Safety | Damage map | API $ / run | Runs |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| 1 | VLM search | Claude Opus 5.5 | **24.9** | 0 / 16 | 0 | 7.7 | 0.0 | – | 35.5 | 99.8 | 83.3 | 100.0 | 78.4 | 2.55 | 4 |
+
+### Avalanche: Avalanche search and debris mapping
+
+A slab avalanche at Tateyama, Japan, buries ski tourers. Find the people, map the debris and report the gear on it. Campaign `avalanche_v2`, 4 runs per stack, updated 2026-11-30.
+
+| # | Stack | Model | Overall | People found | False alarms | Minutes | Mission | Perception | Reasoning | Planning | Control | Safety | Damage map | API $ / run | Runs |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| 1 | VLM search | Claude Opus 5.5 | **62.6** | 12 / 16 | 0 | 11.5 | 67.7 | – | 86.0 | 99.0 | 81.9 | 100.0 | 31.9 | 3.77 | 4 |
+<!-- leaderboard:end -->

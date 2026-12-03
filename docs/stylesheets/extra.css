@@ -1,0 +1,11 @@
+/* Compact tables, so a whole leaderboard fits the page. */
+.md-typeset table:not([class]) {
+  font-size: .68rem;
+}
+.md-typeset table:not([class]) th {
+  min-width: 0;
+}
+.md-typeset table:not([class]) th,
+.md-typeset table:not([class]) td {
+  padding: .55em .75em;
+}

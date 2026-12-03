@@ -31,7 +31,7 @@ vivid2 run --campaign campaigns/smoke.jsonc --agent vlm --vlm local --vlm-model 
 ```
 
 To compare models on identical images, record frames once and evaluate each
-model offline; see "Comparing VLMs on identical frames" in the README. For
+model offline; see [Comparing VLMs on identical frames](getting_started.md#comparing-vlms-on-identical-frames). For
 Ollama, use `--vlm-base-url http://localhost:11434/v1`, and add
 `--vlm-point-format pixels` if the model answers with pixel coordinates.
 
