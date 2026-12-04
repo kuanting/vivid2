@@ -207,4 +207,8 @@ def load_run(run_dir) -> FilmRun:
     tracks = {d: Track.from_records(recs, t0) for d, recs in by_drone.items()}
     result_path = run_dir / "result.json"
     result = json.loads(result_path.read_text(encoding="utf-8")) if result_path.exists() else {}
+    if result.get("metrics"):  # the scorecards show the current scoring version, whatever the run was saved with
+        from vivid2.scoring import SCORING_VERSION, current_scores
+        result["scores"] = current_scores(result, log.meta.get("weights"))
+        result["scoring_version"] = SCORING_VERSION
     return FilmRun(run_dir=run_dir, log=log, t0_ns=t0, tracks=tracks, result=result)

@@ -134,6 +134,18 @@ def overall_score(scores: Dict[str, Optional[float]], collisions: int, weights: 
     return min(total, COLLISION_CAP) if collisions else total
 
 
+def current_scores(result: Dict[str, Any], weights: Optional[Dict[str, float]] = None) -> Dict[str, Optional[float]]:
+    """A saved result's scores at ``SCORING_VERSION``: as saved, or recomputed from its saved metrics when
+    it was scored with an older version (``weights``: the campaign's, from meta.json). For tools that show
+    saved runs (the leaderboards, the films) without rewriting them."""
+    if result.get("scoring_version") == SCORING_VERSION:
+        return dict(result["scores"])
+    m = result["metrics"]
+    s = layer_scores(m)
+    s["overall"] = overall_score(dict(s), m["safety"]["collisions"], campaign_weights(weights), found_share(m))
+    return s
+
+
 def bootstrap_ci(values: Iterable[float], n_boot: int = 2000, alpha: float = 0.05, seed: int = 0) -> Dict[str, float]:
     v = np.asarray([x for x in values if x is not None], float)
     if len(v) == 0:

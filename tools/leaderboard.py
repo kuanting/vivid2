@@ -23,8 +23,7 @@ import numpy as np
 REPO = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO / "src"))
 
-from vivid2.scoring import (SCORING_VERSION, campaign_weights, found_share, layer_scores,  # noqa: E402
-                            overall_score)
+from vivid2.scoring import current_scores  # noqa: E402
 
 BOARDS: List[Dict[str, Any]] = [
     {"env": "ForestTaiwan", "title": "Forest search and rescue, Taiwan", "campaign": "forest_sar_v2",
@@ -92,12 +91,8 @@ def scored(run_dir: Path) -> Optional[Dict[str, Any]]:
     r = json.loads((run_dir / "result.json").read_text(encoding="utf-8"))
     if r.get("mode") == "open_loop":
         return None
-    if r.get("scoring_version") != SCORING_VERSION:
-        meta = json.loads((run_dir / "meta.json").read_text(encoding="utf-8"))
-        s = layer_scores(r["metrics"])
-        s["overall"] = overall_score(dict(s), r["metrics"]["safety"]["collisions"],
-                                     campaign_weights(meta.get("weights")), found_share(r["metrics"]))
-        r["scores"] = s
+    meta = json.loads((run_dir / "meta.json").read_text(encoding="utf-8"))
+    r["scores"] = current_scores(r, meta.get("weights"))
     r["_cost"] = sum(float(x.get("cost_usd") or 0) for name in ("decisions", "plans")
                      if (run_dir / f"{name}.jsonl").exists()
                      for x in map(json.loads, filter(str.strip, (run_dir / f"{name}.jsonl").read_text(
