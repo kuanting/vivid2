@@ -103,6 +103,13 @@ point the gimbal at the candidate.
 Movie Render Queue is enabled for the editor only (`unreal/engines.json`, `TargetAllowList: Editor`),
 so packaged builds are unchanged.
 
+## Scores on screen
+
+The scorecards show the run's scores at the current scoring version (`vivid2.scoring.current_scores`):
+a run saved under an older version is rescored from its saved metrics when the film is composed, so
+recomposing a film (`film.py compose`) brings its scorecard up to date without touching the run. The
+films were recomposed for scoring version 2 on 2026-12-03 (overall 94.1, 76.0 and 63.3).
+
 ## The disaster films: "The Road Is Cut" and "White Silence"
 
 Two more two-minute films, one per disaster scene, made with the same tools (`--name landslide`,
@@ -164,7 +171,7 @@ How the pieces differ from "The Golden Hour":
 
 | Module | Does |
 |---|---|
-| `disaster_plan.py` | story shots of both films. Cameras that must see a subject search for a clear bearing with ground behind it (`pick_eye`: no sky or map edge behind the subject, which the 1 km maps show past their edge). Closer looks ride behind and above the drone, aimed between it and the person (`drone_follow`). Flight shots are anchored on places, not run times (`pass_time`: closer looks shift a survey's clock from run to run, the lanes stay); the take-off starts at the real lift-off; the last shot is the landing, or, with a link to the rescue team (no flight home), the end of the survey seen from downhill (`finish`). |
+| `disaster_plan.py` | story shots of both films. Cameras that must see a subject search for a clear bearing with ground behind it (`pick_eye`: no sky or map edge behind the subject, which the 1 km maps show past their edge). Closer looks ride behind and above the drone, aimed between it and the person (`drone_follow`). Flight shots are anchored on places, not run times (`pass_time`: closer looks shift a survey's clock from run to run, the lanes stay); the take-off starts at the real lift-off; the landing closes the flight if the drone flew home (`finish`). Runs with a link to the rescue team end where the survey ends, and the cut goes from the damage map to the scores. |
 | `disaster_shots.py` | single-drone photo feed, height profile, call map, the AI model's damage map and its check against the truth, reported position (one close-up, or two: `TwoPointPosition`), belonging zoom, before/after wipe, 7-layer scorecard, a ring on a point in a render |
 | `disaster_edit.py` | the two cuts (about 125 and 130 s); captions about the damage check, the gear and the finds come from the run's scores |
 
@@ -173,3 +180,54 @@ run's terrain model into a north-up orthographic map (`OrthoPlate`). A single lo
 draws the search area as a trapezoid.
 `capture_quad.py` and `capture_gimbal.py` now spawn a run's clues and roof-snapped people (`damage_setup`, as
 a run does), and fly over the terrain (`transit`) instead of straight through a ridge.
+
+## "Under the Canopy": the AI pilot on ForestTaiwan
+
+A film of about two and a half minutes (`--name forest`) about the [AI pilot](ai_pilot.md): the AI model plans its
+own routes and heights on a map of its own photos, and decides every closer look. It re-enacts
+`forest_trail_01-b5623034`, the clear-morning run of the AI pilot's `forest_sar_v2` campaign (flown 2026-12-03:
+the run with the most route plans, eight, and no false alarm). Every route, height, word, point and decision on
+screen is the AI model's real answer during that run (`plans.jsonl`, `decisions.jsonl`, and the map images it
+was sent, `agent_files/pilot_maps/`). On screen it is "the AI model", never named.
+
+It has five acts:
+1. the call: the forest and the trail; the three hikers where the scenario puts them; what the AI model knows at
+   take-off (the search area and the launch point, nothing else);
+2. an AI pilot: the take-off; its first plan (the map image it was sent, the route and height it chose, its note);
+   a lane 60 m up with the run's photos; its photo map growing as it flies;
+3. its decisions: a sighting and its decision to fly closer, the closer look, the report and the return to its
+   route, a closer look at a red backpack it dismisses, the second find;
+4. the third hiker: its new plan (lower), the drone passing 40 m over the hiker in green, the AI model's words on
+   the photos in which it described a shape there and flew on, its last plans, and its last closer look, at a
+   green tent it had dismissed before, after which it ends the mission;
+5. the scorecard and the ForestTaiwan leaderboard (stacks, not models).
+
+The growing map is rebuilt for the film from the run's photos and camera poses, the way the stack builds it
+(`PhotoMap`). The run keeps no depth images, so the photos lie on the ground model: the same picture, a few
+metres off under tall trees. The plan shots show the real images the AI model was sent.
+
+The forest hides people from the ground as well as from the air, so the cameras on the people were chosen from a
+test shot: `film.py plan --name forest --probe` writes the plan `forest_probe`, one shot that holds each candidate
+camera (every person and the launch pad, from every 30°, at two distances and heights) for six frames.
+`PEOPLE_CAMS` and `LAUNCH_CAM` in `forest_plan.py` keep the chosen ones.
+
+```powershell
+$env:VIVID2_UPROJECT = "C:\UnrealProjects\VIVID2\unreal\VIVID2Env\VIVID2Env.uproject"
+$env:VIVID2_RUNS_DIR = "C:\UnrealProjects\VIVID2\runs"; $env:VIVID2_FILM_DIR = "C:\UnrealProjects\VIVID2\runs\_film"
+
+python tools/demo_movie/film.py editor --level /Game/VIVID2/Maps/ForestTaiwan
+python tools/demo_movie/film.py plan --name forest --probe          # candidate cameras on the people
+python tools/demo_movie/film.py ue-build --name forest_probe
+python tools/demo_movie/film.py ue-render --name forest_probe --preset preview
+python tools/demo_movie/film.py plan --name forest
+python tools/demo_movie/film.py ue-build --name forest
+python tools/demo_movie/film.py ue-render --name forest --preset final --shots T01 T02 T03 T04 T05 T06 T07 T08 T09 T10 T11 T12
+python tools/demo_movie/film.py ue-render --name forest --preset final --shots MAP --res 3840 2160
+python tools/demo_movie/film.py compose --name forest --preset final
+```
+
+| Module | Does |
+|---|---|
+| `forest_plan.py` | the film's beats in the run (`forest_beats`: the two finds, the person missed and the photos in which the AI model described them, a dismissed closer look, the last closer look, a calm lane for the chase), the story shots, and the camera probe |
+| `forest_shots.py` | the AI model's plans on its own map images (`PlanShot`), its photo map growing (`MapGrow`), a photo with what it saw, its decision and its reason (`DecisionZoom`), the leaderboard (`Board`) |
+| `forest_edit.py` | the cut; the leaderboard comes from the saved runs (`tools/leaderboard.py`) |

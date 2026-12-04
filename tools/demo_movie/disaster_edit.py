@@ -167,13 +167,12 @@ class Common:
         r = min(reps, key=lambda r: math.hypot(r["ned"][0] - c["ned"][0], r["ned"][1] - c["ned"][1]))
         return dz.ClueZoom(self.run, r, c, n, who=self.who), r, c
 
-    def finish(self, sid: str, landing_label: str) -> cp.Item:
-        """The run's last shot: the landing, or, with a link to the rescue team, the end of the survey."""
-        if self.story.landed_rt.get("Drone1"):
-            return cp.Item(sid, self.seq(sid, label=landing_label), [], "dissolve:8")
-        return cp.Item(sid, self.seq(sid, label="the survey's last lane"),
-                       [cp.Caption("The survey is done", "no flight home: every report is already with the rescue team", 10)],
-                       "dissolve:8")
+    def finish(self, sid: str, landing_label: str) -> List[cp.Item]:
+        """The landing, if the drone flew home. A run with a link to the rescue team ends where its survey
+        ends, and the cut goes straight from the damage map to the scores."""
+        if self.story.landed_rt.get("Drone1") and sid in self.shots:
+            return [cp.Item(sid, self.seq(sid, label=landing_label), [], "dissolve:8")]
+        return []
 
     def black(self, n):
         return cp.Fn(n, lambda i: np.zeros((ty.H, ty.W, 3), np.uint8))
@@ -392,7 +391,7 @@ def landslide(c: Common) -> List[cp.Item]:
         cz, rep, clue = c.clue(gear, 120)
     if cz is not None:
         items.append(cp.Item("CLUE", cz, [cp.Caption("Belongings on the debris", "they show rescuers where to dig", 14)], "dissolve:8"))
-    items.append(c.finish("L12", "landing on the road"))
+    items += c.finish("L12", "landing on the road")
 
     found = c.mission.get("targets_found", 0)
     items.append(cp.Item("SCORE", dz.Scorecard7(run, 180, agent_label(st),
@@ -526,7 +525,7 @@ def avalanche(c: Common) -> List[cp.Item]:
     if gear:
         cz, rep, clue = c.clue(gear, 120)
         items.append(cp.Item("CLUE", cz, [cp.Caption("Gear on the debris", "it shows rescuers where to probe", 14)], "dissolve:8"))
-    items.append(c.finish("A13", "landing at the hut"))
+    items += c.finish("A13", "landing at the hut")
     found = c.mission.get("targets_found", 0)
     items.append(cp.Item("SCORE", dz.Scorecard7(run, 180, agent_label(st),
                                                 note=f"{found} of {c.mission.get('targets_total', 4)} people found · "

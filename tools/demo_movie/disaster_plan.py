@@ -294,37 +294,11 @@ def landing(sh: Shots, rig: Rig2, sid: str, story: Story, eye_off: Tuple[float, 
            focal=35.0, aperture=5.6, tracks=[flight(story, t0, t1, n)], run_window=[t0, t1])
 
 
-def survey_end(sh: Shots, rig: Rig2, sid: str, story: Story, dist: float = 12.0, focal: float = 40.0):
-    """The last seconds of the run: the drone finishing its last lane, watched from the downhill side with the
-    slope rising behind it (a survey ends at the search area's edge, near the map's: never look outwards).
-    With a link to the rescue team the mission ends there: no flight home."""
-    n = sh.frames[sid]
-    t1 = story.end_rt
-    t0 = t1 - n / 30.0
-    tr = story.run.tracks[DRONE]
-    p = tr.pose_at(t1)[0]
-    g = rig.g
-    uphill = np.array([g.down(p[0] - 20, p[1]) - g.down(p[0] + 20, p[1]), g.down(p[0], p[1] - 20) - g.down(p[0], p[1] + 20)])
-    prefer = math.degrees(math.atan2(-uphill[1], -uphill[0])) if np.linalg.norm(uphill) > 0.5 else 180.0
-    try:
-        eye, _ = pick_eye(rig, p, dist, 3.0, prefer)
-    except ValueError:
-        alongside(sh, rig, sid, story, t0, t1, side_deg=180.0, dist=9.0, up=9.0, ahead=0.0, focal=24.0,
-                  look_ahead=10.0, look_down=12.0)
-        return
-    ks = [k / 6 for k in range(7)]
-    eyes = [list(uc.ned_to_ue_cm(eye))] * len(ks)
-    tgts = [list(uc.ned_to_ue_cm(tr.pose_at(t0 + (t1 - t0) * k)[0])) for k in ks]
-    sh.add(sid, rig.look([n * k for k in ks], eyes, tgts), focal=focal, aperture=5.6,
-           tracks=[flight(story, t0, t1, n)], run_window=[t0, t1])
-
-
 def finish(sh: Shots, rig: Rig2, sid: str, story: Story, eye_off: Tuple[float, float]):
-    """The run's end: the landing at home if the drone flew home, else the end of its survey."""
+    """The landing at home, if the drone flew home. A run with a link to the rescue team ends where its survey
+    ends: no shot (the cut goes from the damage map to the scores)."""
     if story.landed_rt.get(DRONE):
         landing(sh, rig, sid, story, eye_off)
-    else:
-        survey_end(sh, rig, sid, story)
 
 
 def _base(story: Story, map_name: str):
@@ -486,7 +460,7 @@ def landslide_plans(story: Story, before_meta: Optional[Dict[str, Any]] = None) 
         t1 = look["end"] - 2.0
         drone_follow(sh, rig, "L11", story, spot, t1 - 4 * F["L11"] / 30.0, t1, P[near] if near else None)
 
-    # L12 the end: landing back on the road, or (with a link to the rescue team) the survey's last lane
+    # L12 the landing back on the road, if the drone flew home
     finish(sh, rig, "L12", story, (11.0, -4.2))
 
     keys, plate = map_plate(meta, ground)
@@ -583,7 +557,7 @@ def avalanche_plan(story: Story) -> Dict[str, Any]:
     drone_follow(sh, rig, "A12", story, trap["ned"], t0, t0 + F["A12"] / 30.0, trap, back=8.0, up=6.0, aim=0.55,
                  focal=35.0)
 
-    # A13 the end: landing at the hut, or (with a link to the rescue team) the survey's last lane
+    # A13 the landing at the hut, if the drone flew home
     finish(sh, rig, "A13", story, (-3.0, -8.0))
 
     keys, plate = map_plate(meta, ground)

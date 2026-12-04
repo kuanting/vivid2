@@ -1,5 +1,6 @@
-"""The demo movies ("The Golden Hour"; the disaster films "landslide" and "avalanche"): one command per
-production step (docs/demo_movie.md). Pick a film with --name (default golden_hour).
+"""The demo movies ("The Golden Hour"; the disaster films "landslide" and "avalanche"; "Under the Canopy",
+"forest", the AI pilot on ForestTaiwan): one command per production step (docs/demo_movie.md). Pick a film
+with --name (default golden_hour).
 
     python tools/demo_movie/film.py editor                      # start the editor for filming
     python tools/demo_movie/film.py probe                       # P0: what the editor side has
@@ -44,6 +45,10 @@ FILMS = {
     "landslide_before": {"level": "/Game/VIVID2/Maps/LandslideBefore"},
     "avalanche": {"level": "/Game/VIVID2/Maps/Avalanche",
                   "run": "films_v2_avalanche/films_v2_avalanche/vlm-claude-opus-5-5/avalanche_sar_01-018c61f1"},
+    # "Under the Canopy": the AI pilot's clear-morning run of forest_sar_v2 (2026-12-03), the run of the four
+    # with the most route plans (8) and no false alarm
+    "forest": {"level": "/Game/VIVID2/Maps/ForestTaiwan",
+               "run": "forest_sar_v2_ai_pilot/forest_sar_v2/ai_pilot-claude-opus-5-5/forest_trail_01-b5623034"},
 }
 DISASTERS = ("landslide", "avalanche")
 
@@ -98,7 +103,7 @@ def default_run(name: str) -> str:
 def _story(run_dir, name: str = "golden_hour"):
     from demo_movie.run_data import load_run
     from demo_movie.story import build_story
-    if name in DISASTERS:
+    if name in DISASTERS or name == "forest":
         return build_story(load_run(run_dir), people=None)
     return build_story(load_run(run_dir))
 
@@ -106,6 +111,8 @@ def _story(run_dir, name: str = "golden_hour"):
 def cmd_plan(a) -> None:
     if a.name in DISASTERS:
         return plan_disaster(a)
+    if a.name == "forest":
+        return plan_forest(a)
     from demo_movie.golden_plan import golden_plan
     story = _story(a.run or default_run(a.name))
     for note in story.notes:
@@ -135,6 +142,25 @@ def plan_disaster(a) -> None:
         write_plan(plan)
 
 
+def plan_forest(a) -> None:
+    from demo_movie import forest_plan as fp
+    run = a.run or default_run(a.name)
+    story = _story(run, a.name)
+    if a.probe:
+        plan = fp.probe_plan(story)
+        plan["run_dir"] = str(Path(run).resolve())
+        write_plan(plan)
+        return
+    beats = fp.forest_beats(story)
+    print("  beats: " + json.dumps(beats))
+    for tid, f in story.finds.items():
+        print(f"  {tid}: found at {f.report_rt:.1f} s, {f.error_m:.1f} m off, from frame {f.survey_frame}")
+    plan = fp.forest_plan(story, beats)
+    plan["run_dir"] = str(Path(run).resolve())
+    plan["beats"] = beats
+    write_plan(plan)
+
+
 def cmd_compose(a) -> None:
     import time
     from demo_movie import compose as cp
@@ -151,6 +177,9 @@ def cmd_compose(a) -> None:
         from demo_movie import disaster_edit
         items = disaster_edit.timeline(a.name, story, plan, root, film_dir(a.name),
                                        before_root=film_dir(f"{a.name}_before") / "ue" / a.preset)
+    elif a.name == "forest":
+        from demo_movie import forest_edit
+        items = forest_edit.timeline(story, plan, root, film_dir(a.name), RUNS)
     else:
         items = timeline(story, plan, root, quad if quad.exists() else None, claude_frames.load(film_dir(a.name)),
                          gimbal if gimbal.exists() else None, contrast)
@@ -222,7 +251,8 @@ def main(argv=None) -> None:
     sub = p.add_subparsers(dest="cmd", required=True)
     s = sub.add_parser("editor", help="start the Unreal editor with MCP + Python remote execution")
     s.add_argument("--level", default="/Game/VIVID2/Maps/ForestFire",
-                   help="map to open (landslide: /Game/VIVID2/Maps/Landslide; avalanche: /Game/VIVID2/Maps/Avalanche)")
+                   help="map to open (landslide: /Game/VIVID2/Maps/Landslide; avalanche: /Game/VIVID2/Maps/Avalanche; "
+                        "forest: /Game/VIVID2/Maps/ForestTaiwan)")
     s.set_defaults(fn=cmd_editor)
     s = sub.add_parser("probe", help="P0: check the editor has what the film needs")
     s.set_defaults(fn=cmd_probe)
@@ -233,6 +263,8 @@ def main(argv=None) -> None:
     s = sub.add_parser("plan", help="plan the story shots from the real run (plan.json)")
     s.add_argument("--name", default="golden_hour", choices=[k for k in FILMS if k != "landslide_before"])
     s.add_argument("--run", help="run directory (default: the film's run, see FILMS)")
+    s.add_argument("--probe", action="store_true",
+                   help="forest: a test shot of candidate cameras around each person (plan forest_probe)")
     s.set_defaults(fn=cmd_plan)
     s = sub.add_parser("compose", help="data shots + edit + encode (placeholders for unrendered shots)")
     s.add_argument("--name", default="golden_hour")

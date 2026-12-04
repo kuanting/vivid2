@@ -260,13 +260,50 @@ def test_pass_time_finds_the_lane_pass_outside_closer_looks(tmp_path):
         pass_time(story, (10.0, 0.0), (1.0, 0.0), max_off_m=2.0)
 
 
+def test_disaster_films_end_on_a_landing_only():
+    from types import SimpleNamespace
+    from demo_movie.disaster_edit import Common
+    # with a link to the rescue team the run ends where the survey ends: no closing scene for that
+    c = SimpleNamespace(story=SimpleNamespace(landed_rt={}), shots={"L12": {}}, seq=lambda sid, label="": None)
+    assert Common.finish(c, "L12", "landing on the road") == []
+    c.story.landed_rt = {"Drone1": 300.0}
+    assert [it.id for it in Common.finish(c, "L12", "landing on the road")] == ["L12"]
+
+
+def test_forest_film_reads_the_ai_models_own_words():
+    from types import SimpleNamespace
+    from demo_movie.forest_plan import described_point
+    from demo_movie.forest_shots import AIMap, decision_words
+    rec = {"width": 1920, "height": 1440}
+    # its words name points in its 0-1000 image coordinates: only one on the person counts
+    desc = "rocks near (620,215), and a small dark-green figure-like shape near (775,253) is too ambiguous"
+    assert described_point(desc, rec, (1458, 344, 1510, 389)) == pytest.approx([1488.0, 364.32])
+    assert described_point("rocks near (100,100)", rec, (1458, 344, 1510, 389)) is None
+    # its map: points drawn where the stack's own map images put them (the yellow search-area edge)
+    meta = {"search_area": {"polygon_ne": [[-150, -100], [150, -100], [150, 100], [-150, 100]], "ground_down_m": 0},
+            "start_ned": [0.0, 0.0, -1.0]}
+    run = SimpleNamespace(meta=meta, result={"agent_config": {"limits": {"map_cell_m": 0.5, "map_max_side_px": 1024}}})
+    geo = AIMap(run)
+    img = geo.pm.render(geo.max_side)["photo"]
+    for n, e in ((-150, -100), (150, 100), (0, 100)):
+        x, y = (int(round(v)) for v in geo.px(n, e))
+        assert tuple(img[y, x]) == pytest.approx((0, 230, 255), abs=60)
+    # a decision record in the words the film shows
+    log = {"decisions": [{"frame_id": 8, "phase": "survey", "output": {
+        "target_found": True, "confidence": 0.45, "pixel": [1320.96, 1241.28], "action": "inspect", "decision": None,
+        "after": None, "reason": "too small to confirm from 61 m", "description": "Small dark blue figure"}}]}
+    w = decision_words(SimpleNamespace(log=log), 8)
+    assert w["decision"] == "inspect" and w["reason"] == "too small to confirm from 61 m" and w["model"] == ""
+    assert decision_words(SimpleNamespace(log=log), 9) is None
+
+
 def test_films_name_no_model_and_damage_words():
     from types import SimpleNamespace
-    from demo_movie import disaster_edit, disaster_shots, edit
+    from demo_movie import disaster_edit, disaster_shots, edit, forest_edit, forest_plan, forest_shots
     from demo_movie.disaster_edit import damage_words, found_clue
     # VIVID 2 compares AI models: the films call the one that flew "the AI model", never by name
     assert disaster_edit.AI == "the AI model" and disaster_edit.cap(disaster_edit.AI) == "The AI model"
-    for mod in (disaster_edit, disaster_shots, edit):
+    for mod in (disaster_edit, disaster_shots, edit, forest_edit, forest_plan, forest_shots):
         code = [l.split("#")[0] for l in Path(mod.__file__).read_text(encoding="utf-8").splitlines()]
         strings = [l for l in code if '"' in l and '"""' not in l]
         assert not [l for l in strings if "Claude" in l or "CLAUDE'S" in l or "Opus" in l]

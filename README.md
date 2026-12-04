@@ -13,11 +13,11 @@ finds, how fast, and how safely.
 
 ## Films
 
-*The Golden Hour*, *The Road Is Cut* and *White Silence* re-enact recorded benchmark runs.
+*Under the Canopy*, *The Golden Hour*, *The Road Is Cut* and *White Silence* re-enact recorded benchmark runs.
 
-| [![Search and Rescue in a Forest](docs/assets/films/forest.jpg)](https://www.youtube.com/watch?v=OH5hdPNvfJY) | [![The Golden Hour](docs/assets/films/golden_hour.jpg)](https://kuanting.github.io/vivid2/films/) |
+| [![Under the Canopy](docs/assets/films/forest.jpg)](https://kuanting.github.io/vivid2/films/) | [![The Golden Hour](docs/assets/films/golden_hour.jpg)](https://www.youtube.com/watch?v=OH5hdPNvfJY) |
 |:---:|:---:|
-| **Search and Rescue in a Forest**: VIVID 2's drone simulation in a mountain forest | **The Golden Hour**: four drones search a burning forest for two injured hikers |
+| **Under the Canopy**: an AI model flies the search itself, planning on a map of its own photos | **The Golden Hour**: four drones search a burning forest for two injured hikers |
 | [![The Road Is Cut](docs/assets/films/landslide.jpg)](https://kuanting.github.io/vivid2/films/) | [![White Silence](docs/assets/films/avalanche.jpg)](https://kuanting.github.io/vivid2/films/) |
 | **The Road Is Cut**: find the people and map the damage after a landslide | **White Silence**: find the skiers an avalanche has buried |
 

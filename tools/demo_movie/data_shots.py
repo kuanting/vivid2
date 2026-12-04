@@ -521,7 +521,7 @@ class DetectionZoom:
                 cv2.line(over, (u + dx * (r - 10), v + dy * (r - 10)), (u + dx * (r + 14), v + dy * (r + 14)),
                          ty.ACCENT, 3, cv2.LINE_AA)
             cv2.addWeighted(over, a_pt, out, 1 - a_pt, 0, out)
-            label = (self.words.get("model") or "AI model") + "'s point"
+            label = self.words.get("point_label") or ((self.words.get("model") or "AI model") + "'s point")
             lw, lh = ty.text_size(label, 24, "semibold")[:2]
             avoid = []  # the words panel (see _words) and the ground-truth tag
             if self.words:
