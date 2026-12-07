@@ -160,8 +160,8 @@ scenarios ask for: the avalanche's prompt has areas and clues, no roads or build
 Evaluate the mapper offline on a run's saved photos (a run recorded with `--frame-bank rgbd`):
 
 ```
-python tools/eval_damage_mapper.py runs\landslide_v1\coverage_gt\landslide_sar_01-*                    # answers from the ground truth
-python tools/eval_damage_mapper.py runs\landslide_v1\coverage_gt\landslide_sar_01-* --answers anthropic  # Claude: asks before spending
+python tools/eval_damage_mapper.py runs\landslide_v0.1\coverage_gt\landslide_sar_01-*                    # answers from the ground truth
+python tools/eval_damage_mapper.py runs\landslide_v0.1\coverage_gt\landslide_sar_01-* --answers anthropic  # Claude: asks before spending
 ```
 
 `--answers truth` answers every question from the ground truth: the best this mapper can do with

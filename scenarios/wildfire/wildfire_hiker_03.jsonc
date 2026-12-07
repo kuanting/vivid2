@@ -1,4 +1,4 @@
-// wildfire_hiker_01 with Hiker1 where a survey sees them (campaign wildfire_v2). In wildfire_hiker_01 Hiker1
+// wildfire_hiker_01 with Hiker1 where a survey sees them (campaign wildfire_v0.2). In wildfire_hiker_01 Hiker1
 // stands under the charred crowns at (-60, 165), where a full survey showed them at 160 px or more in only
 // one photo at noon and in none at dusk. wildfire_hiker_01 stays unchanged, so its saved runs stay valid
 // (a changed scenario is flown again on resume); everything else here is as there. One seed: seed 0 is

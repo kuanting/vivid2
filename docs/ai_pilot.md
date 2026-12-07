@@ -7,7 +7,7 @@ where it searches, how high, when it spends time on a closer look, and when it s
 only flies the decisions safely and records them.
 
 ```
-vivid2 run --campaign campaigns/forest_sar_v2.jsonc --agent ai_pilot --vlm anthropic --vlm-model claude-opus-5-5
+vivid2 run --campaign campaigns/forest_sar_v0.3.jsonc --agent ai_pilot --vlm anthropic --vlm-model claude-opus-5-5
 ```
 
 Any `--vlm` backend works, including local models behind an OpenAI-compatible server. Runs are

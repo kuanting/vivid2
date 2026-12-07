@@ -63,16 +63,18 @@ def end_card(story: Story) -> np.ndarray:
     return end
 
 
-def board_rows(runs_dir: Optional[Path], campaign: str) -> List[Dict[str, Any]]:
-    """The campaign's leaderboard rows (tools/leaderboard.py), or [] if it can't be built here."""
+def board_rows(runs_dir: Optional[Path], env: str = "ForestTaiwan") -> List[Dict[str, Any]]:
+    """The environment's current leaderboard rows (tools/leaderboard.py) of the stacks that flew every run (as
+    the README shows them), or [] if it can't be built here."""
     if runs_dir is None:
         return []
     try:
         import leaderboard as lb
     except ImportError:
         return []
-    board = next((b for b in lb.BOARDS if b["campaign"] == campaign), None)
-    return lb.board_rows(Path(runs_dir), board) if board else []
+    board = next((b for b in lb.BOARDS if b["env"] == env), None)
+    rows = lb.board_rows(Path(runs_dir), board) if board else []
+    return [r for r in rows if r["runs"] >= r["of"]]
 
 
 def miss_items(c: "Cut", tid: str, sid: str, item: str) -> List[cp.Item]:
@@ -291,9 +293,8 @@ def timeline(story: Story, plan: Dict[str, Any], render_root: Path, film_dir: Pa
                                                      f"{_n(c.mission.get('false_alarms', 0), 'false alarm')} · "
                                                      f"{_n(c.safety.get('collisions', 0), 'collision')}"),
                          [cp.Caption("Same mission, any AI stack", "scored layer by layer", 100)], "dissolve:10", grade=False))
-    campaign = (run.meta.get("campaign") or {}).get("id") if isinstance(run.meta.get("campaign"), dict) else None
-    rows = board_rows(runs_dir, campaign or "forest_sar_v2")
-    if rows:
+    rows = board_rows(runs_dir)
+    if any(r["agent"] == run.meta["agent"]["agent"] for r in rows):  # the board, if this run's stack is on it
         n_runs = max(r["runs"] for r in rows)
         items.append(cp.Item("BOARD", fs.Board(rows, 165, "THE FORESTTAIWAN LEADERBOARD",
                                                f"{n_runs} runs per stack: two searches, a clear morning and an afternoon "

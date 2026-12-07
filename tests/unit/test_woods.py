@@ -27,7 +27,7 @@ def test_contexts_without_navigation_cameras_return_none(tmp_path, blocks_run):
 
 
 def test_forest_scenarios_allow_low_flight_and_include_dense_fog(root):
-    c = Campaign.load(root / "campaigns" / "forest_sar_v1.jsonc")
+    c = Campaign.load(root / "campaigns" / "forest_sar_v0.1.jsonc")
     forest = [r for r in c.runs() if r.spec["scene"]["map"].startswith("ForestSAR")]
     assert forest and all(r.spec["limits"]["min_agl_m"] <= 3 for r in forest)
     fogs = {r.spec["environment"]["weather"].get("fog", 0.0) for r in forest}

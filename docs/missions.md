@@ -33,10 +33,10 @@ person and report each one's position.
 
 ### Campaigns
 
-- **`forest_sar_v1`:** the single-drone ForestSAR scenarios (`forest_clearing_01`,
+- **`forest_sar_v0.1`:** the single-drone ForestSAR scenarios (`forest_clearing_01`,
   `forest_fog_01`, `forest_hiker_01` to `_03`), 33 runs. It lists its files one by
   one, so new scenarios in the folder don't join it.
-- **`forest_sar_v2`** (2026-11-30): usual mountain rescues in Taiwan, on
+- **`forest_sar_v0.2`** (2026-11-30): usual mountain rescues in Taiwan, on
   ForestTaiwan. Each of its two scenarios is flown on a clear morning and a foggy
   afternoon (4 runs).
 - **`forest_sar_v0.3`** (2026-12-07): `forest_trail_03` and `forest_trail_02` (4 runs).
@@ -173,8 +173,8 @@ with `vivid2 rescore`.
 Find people caught by a forest fire while keeping out of the fire's no-fly
 area. Scenarios run on the **ForestFire** map (ForestSAR with its east side
 burnt; see [environments.md](environments.md#forestfire-phase-2)), for example
-`scenarios/wildfire/wildfire_hiker_01.jsonc` (campaign `wildfire_v1`). Campaign
-`wildfire_v2` has the harder `wildfire_hiker_02` (smoke haze, a crew in light
+`scenarios/wildfire/wildfire_hiker_01.jsonc` (campaign `wildfire_v0.1`). Campaign
+`wildfire_v0.2` has the harder `wildfire_hiker_02` (smoke haze, a crew in light
 grey under charred crowns and inside the no-fly area, decoys) and
 `wildfire_hiker_03` (`wildfire_hiker_01` with its hiker in the burnt area where
 a survey sees them; see [environments.md](environments.md#forestfire-phase-2)). The
@@ -222,8 +222,8 @@ damage task, its rules and its score are in [damage.md](damage.md).
 
 | Mission | Map | Damage products | Status |
 |---|---|---|---|
-| `landslide_sar` | Landslide (ForestSAR's slope with a road; LandslideBefore is the map before the slide) | debris areas, blocked roads, buried buildings, clues | **Started**: `scenarios/landslide/landslide_sar_01.jsonc` (noon) and `_02` (dusk, fog), campaign `landslide_v1`; harder `_03` (morning) and `_04` (haze): people buried to the chest in muted colours, decoys, buried victims near the debris edge, campaign `landslide_v2`; also the test map TestYard (`testyard_damage_01`) |
-| `avalanche_sar` | Avalanche (the Raichosawa valley, Tateyama, Japanese Northern Alps) | debris areas, clues (skis, a snowboard, backpacks) | **Started**: `scenarios/avalanche/avalanche_sar_01.jsonc` (clear) and `_02` (light snowfall), campaign `avalanche_v1`; `_03` and `_04` (the same with the injured people collapsed face down), campaign `avalanche_v2`; `_05` and `_06` (those people laid on the slope; the Snow Sports pack's skis and snowboard), campaign `avalanche_v0.3` |
+| `landslide_sar` | Landslide (ForestSAR's slope with a road; LandslideBefore is the map before the slide) | debris areas, blocked roads, buried buildings, clues | **Started**: `scenarios/landslide/landslide_sar_01.jsonc` (noon) and `_02` (dusk, fog), campaign `landslide_v0.1`; harder `_03` (morning) and `_04` (haze): people buried to the chest in muted colours, decoys, buried victims near the debris edge, campaign `landslide_v0.2`; also the test map TestYard (`testyard_damage_01`) |
+| `avalanche_sar` | Avalanche (the Raichosawa valley, Tateyama, Japanese Northern Alps) | debris areas, clues (skis, a snowboard, backpacks) | **Started**: `scenarios/avalanche/avalanche_sar_01.jsonc` (clear) and `_02` (light snowfall), campaign `avalanche_v0.1`; `_03` and `_04` (the same with the injured people collapsed face down), campaign `avalanche_v0.2`; `_05` and `_06` (those people laid on the slope; the Snow Sports pack's skis and snowboard), campaign `avalanche_v0.3` |
 | `earthquake_sar` | CoastQuake (a Hualien coast town) | building grades, blocked roads | Planned |
 | `tsunami_sar` | CoastTsunami (the same town, flooded) | flood extent, blocked roads, building grades | Planned |
 

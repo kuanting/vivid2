@@ -37,19 +37,17 @@ best a stack could do. [Every layer's score is on the full leaderboard.](https:/
 <!-- leaderboard:start -->
 ### ForestTaiwan: Forest search and rescue, Taiwan
 
-Two usual mountain rescues in a Taiwan forest with a hiking trail: a lost party and a fall below the trail. Each is flown on a clear morning and in afternoon fog. Campaign `forest_sar_v2`, 4 runs per stack, updated 2026-12-03.
+Two usual mountain rescues in a Taiwan forest with a hiking trail: a lost party (one waving, one lying hurt, one sitting in a clearing) and a fall below the trail. Each is flown on a clear morning and in afternoon fog. Campaign `forest_sar_v0.3`, 4 runs per stack, updated 2026-12-07.
 
 | # | Stack | Model | Overall | People found | False alarms | Minutes | Safety | API $ / run |
 |---|---|---|---|---|---|---|---|---|
-| 1 | AI pilot | Claude Opus 5.5 | **54.8** | 8 / 12 | 3 | 11.0 | 100 | 1.68 |
-| 2 | VLM search | Claude Opus 5.5 | **42.2** | 5 / 12 | 2 | 5.3 | 100 | 0.75 |
-| 3 | Detector search + closer looks | YOLOX-s | **18.6** | 2 / 12 | 0 | 4.5 | 90 | 0.00 |
-| 4 | Detector search | YOLOX-s | **16.2** | 2 / 12 | 2 | 2.4 | 100 | 0.00 |
-| ref. | Oracle | ground truth | 97.9 | 12 / 12 | 0 | 1.4 | 100 | 0.00 |
+| 1 | Detector search + closer looks | YOLOX-s | **13.1** | 1 / 12 | 0 | 4.4 | 100 | 0.00 |
+| 2 | Detector search | YOLOX-s | **10.7** | 1 / 12 | 2 | 2.4 | 100 | 0.00 |
+| ref. | Oracle | ground truth | 98.1 | 12 / 12 | 0 | 1.1 | 100 | 0.00 |
 
 ### ForestFire: Wildfire search and rescue
 
-Hikers trapped near a fire front in Lishan, Taiwan. The fire's no-fly area is off limits, and smoke haze hides people. Campaign `wildfire_v2`, 4 runs per stack, updated 2026-12-03.
+Hikers trapped near a fire front in Lishan, Taiwan. The fire's no-fly area is off limits, and smoke haze hides people. Campaign `wildfire_v0.2`, 4 runs per stack, updated 2026-12-03.
 
 | # | Stack | Model | Overall | People found | False alarms | Minutes | Safety | API $ / run |
 |---|---|---|---|---|---|---|---|---|
@@ -59,7 +57,7 @@ Hikers trapped near a fire front in Lishan, Taiwan. The fire's no-fly area is of
 
 ### Landslide: Landslide search and damage mapping
 
-A slide cuts a mountain road. Find the people and map the damage: debris, blocked road, damaged houses and belongings. Campaign `landslide_v2`, 4 runs per stack, updated 2026-12-03.
+A slide cuts a mountain road. Find the people and map the damage: debris, blocked road, damaged houses and belongings. Campaign `landslide_v0.2`, 4 runs per stack, updated 2026-12-03.
 
 | # | Stack | Model | Overall | People found | False alarms | Minutes | Safety | Damage map | API $ / run |
 |---|---|---|---|---|---|---|---|---|---|
@@ -69,7 +67,7 @@ A slide cuts a mountain road. Find the people and map the damage: debris, blocke
 
 ### Avalanche: Avalanche search and debris mapping
 
-A slab avalanche at Tateyama, Japan, buries ski tourers. Find the people, map the debris and report the gear on it. Campaign `avalanche_v2`, 4 runs per stack, updated 2026-12-03.
+A slab avalanche at Tateyama, Japan, buries ski tourers. Find the people, map the debris and report the gear on it. Campaign `avalanche_v0.2`, 4 runs per stack, updated 2026-12-03.
 
 | # | Stack | Model | Overall | People found | False alarms | Minutes | Safety | Damage map | API $ / run |
 |---|---|---|---|---|---|---|---|---|---|
@@ -82,8 +80,8 @@ A slab avalanche at Tateyama, Japan, buries ski tourers. Find the people, map th
 
 ```powershell
 pip install -e ".[dev,claude]"                     # Python 3.10+, with the Project AirSim client
-vivid2 run --campaign campaigns\forest_sar_v2.jsonc --agent vlm --vlm anthropic   # or your own stack
-vivid2 report runs\forest_sar_v2                   # -> runs\forest_sar_v2\scorecard.html
+vivid2 run --campaign campaigns\forest_sar_v0.3.jsonc --agent vlm --vlm anthropic   # or your own stack
+vivid2 report runs\forest_sar_v0.3                   # -> runs\forest_sar_v0.3\scorecard.html
 ```
 
 Any vision-language model works, through the Claude API or any OpenAI-compatible server (vLLM,

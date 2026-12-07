@@ -50,7 +50,7 @@ The end card says which stack flew the run.
 python tools/demo_movie/film.py editor
 python tools/demo_movie/film.py probe              # Movie Render Queue, assets, clips present?
 
-# 1. the real run (Play-In-Editor on ForestFire, with the v2 hikers)
+# 1. the real run (Play-In-Editor on ForestFire, with the v0.2 hikers)
 vivid2 run --campaign campaigns\demo_golden_hour.jsonc --agent coverage_gt --team central --verify on --dip on --frame-bank rgbd --out runs\demo
 python tools/demo_movie/capture_quad.py            # RGB / depth / segmentation / ground truth, same instant
 python tools/demo_movie/capture_gimbal.py          # the search camera tilting, panning, zooming onto a hiker
@@ -192,7 +192,7 @@ morning, the setup of `forest_sar_v0.3`'s first run, with one hiker lying hurt a
 AI model found one of the three: it had both others in plain view (up to 661 and 488 pixels) and flew on. Every
 route, height, word, point and decision on screen is the AI model's real answer during that run (`plans.jsonl`,
 `decisions.jsonl`, and the map images it was sent, `agent_files/pilot_maps/`). On screen it is "the AI model",
-never named. The 2026-12-03 cut (`runs/_film/forest/forest_v1_crouch.mp4`) re-enacted `forest_sar_v2`'s
+never named. The 2026-12-03 cut (`runs/_film/forest/forest_v1_crouch.mp4`) re-enacted `forest_sar_v0.2`'s
 `forest_trail_01-b5623034`, two finds and one miss, with the crouching hiker.
 
 It has five acts:
@@ -205,7 +205,9 @@ It has five acts:
 4. the hikers it missed: its new plan, then for each of them the drone passing over them and the AI model's own
    words on its photo of them (with the shape it described there, if it did; its words on another spot are left
    out), its last plans, and its last closer look and how the mission ended;
-5. the scorecard and the ForestTaiwan leaderboard (stacks, not models).
+5. the scorecard, and the ForestTaiwan leaderboard (stacks, not models) as the README shows it, when the run's
+   stack has flown every run of the board's campaign (on 2026-12-07 the AI pilot had flown 3 of
+   `forest_sar_v0.3`'s 4, so the film ends on the scorecard).
 
 The growing map is rebuilt for the film from the run's photos and camera poses, the way the stack builds it
 (`PhotoMap`). The run keeps no depth images, so the photos lie on the ground model: the same picture, a few

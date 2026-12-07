@@ -26,19 +26,22 @@ sys.path.insert(0, str(REPO / "src"))
 from vivid2.scoring import current_scores  # noqa: E402
 
 BOARDS: List[Dict[str, Any]] = [
-    {"env": "ForestTaiwan", "title": "Forest search and rescue, Taiwan", "campaign": "forest_sar_v2",
-     "about": "Two usual mountain rescues in a Taiwan forest with a hiking trail: a lost party and a fall below "
-              "the trail. Each is flown on a clear morning and in afternoon fog.",
-     "folders": ["forest_sar_v2_ai_pilot", "forest_sar_v2_rejoin", "forest_sar_v2_yolo", "forest_sar_v2_oracle"]},
-    {"env": "ForestFire", "title": "Wildfire search and rescue", "campaign": "wildfire_v2",
+    # forest_sar_v0.3: forest_trail_03 (new) and forest_trail_02 (as in v0.2, so its v0.2 runs count)
+    {"env": "ForestTaiwan", "title": "Forest search and rescue, Taiwan", "campaign": "forest_sar_v0.3",
+     "about": "Two usual mountain rescues in a Taiwan forest with a hiking trail: a lost party (one waving, one "
+              "lying hurt, one sitting in a clearing) and a fall below the trail. Each is flown on a clear morning "
+              "and in afternoon fog.",
+     "folders": ["forest_sar_v2_ai_pilot", "films_v3_forest", "forest_sar_v2_rejoin", "forest_sar_v2_yolo",
+                 "forest_sar_v0.3_yolo", "forest_sar_v2_oracle", "forest_sar_v0.3_oracle"]},
+    {"env": "ForestFire", "title": "Wildfire search and rescue", "campaign": "wildfire_v0.2",
      "about": "Hikers trapped near a fire front in Lishan, Taiwan. The fire's no-fly area is off limits, and smoke "
               "haze hides people.",
      "folders": ["wildfire_v2"]},
-    {"env": "Landslide", "title": "Landslide search and damage mapping", "campaign": "landslide_v2",
+    {"env": "Landslide", "title": "Landslide search and damage mapping", "campaign": "landslide_v0.2",
      "about": "A slide cuts a mountain road. Find the people and map the damage: debris, blocked road, damaged "
               "houses and belongings.",
      "folders": ["landslide_v2"]},
-    {"env": "Avalanche", "title": "Avalanche search and debris mapping", "campaign": "avalanche_v2",
+    {"env": "Avalanche", "title": "Avalanche search and debris mapping", "campaign": "avalanche_v0.2",
      "about": "A slab avalanche at Tateyama, Japan, buries ski tourers. Find the people, map the debris and report "
               "the gear on it.",
      "folders": ["avalanche_v2"]},

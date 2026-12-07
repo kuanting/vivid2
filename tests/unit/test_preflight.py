@@ -72,8 +72,8 @@ def test_renamed_or_odd_sized_targets_fail(blocks_spec):
 
 
 def test_runs_are_grouped_by_map(root):
-    blocks = Campaign.load(root / "campaigns/blocks_v1.jsonc").runs()
-    forest = Campaign.load(root / "campaigns/forest_sar_v1.jsonc").runs()
+    blocks = Campaign.load(root / "campaigns/blocks_v0.1.jsonc").runs()
+    forest = Campaign.load(root / "campaigns/forest_sar_v0.1.jsonc").runs()
     ordered = order_runs(forest[:2] + blocks[:2] + forest[2:4] + blocks[2:4])
     maps = [r.spec["scene"]["map"] for r in ordered]
     assert maps == sorted(maps) and maps.count("BlocksMap") == 4

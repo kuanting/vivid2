@@ -46,7 +46,7 @@ FILMS = {
     "avalanche": {"level": "/Game/VIVID2/Maps/Avalanche",
                   "run": "films_v3_avalanche/films_v3_avalanche/vlm-claude-opus-5-5/avalanche_sar_05-2b41dd2d"},
     # "Under the Canopy": the AI pilot on forest_trail_03 on the clear morning (2026-12-07, films_v3_forest; as
-    # forest_sar_v0.3's first run): one of three found. The 2026-12-03 cut re-enacted forest_sar_v2's
+    # forest_sar_v0.3's first run): one of three found. The 2026-12-03 cut re-enacted forest_sar_v0.2's
     # forest_trail_01-b5623034, with the crouching hiker
     "forest": {"level": "/Game/VIVID2/Maps/ForestTaiwan",
                "run": "films_v3_forest/films_v3_forest/ai_pilot-claude-opus-5-5/forest_trail_03-93ee9c9f"},

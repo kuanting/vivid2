@@ -4,7 +4,7 @@
     vivid2 run --campaign campaigns/smoke.jsonc --agent coverage_gt
     vivid2 run --campaign campaigns/smoke.jsonc --agent vlm --vlm anthropic
     vivid2 run --campaign campaigns/smoke.jsonc --agent vlm --vlm local --vlm-model Qwen/Qwen2.5-VL-7B-Instruct
-    vivid2 run --campaign campaigns/blocks_v1.jsonc --agent survey --frame-bank rgb
+    vivid2 run --campaign campaigns/blocks_v0.1.jsonc --agent survey --frame-bank rgb
     vivid2 run --campaign campaigns/forest_smoke.jsonc --agent coverage_gt --view
     vivid2 eval-frames runs/blocks_v1/survey --vlm anthropic --vlm-model claude-sonnet-5-5
     vivid2 rescore runs/smoke

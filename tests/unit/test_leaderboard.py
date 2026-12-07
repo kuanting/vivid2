@@ -43,7 +43,7 @@ def test_boards_rank_stacks_at_the_current_scoring_version(tmp_path, blocks_run,
     blind = _fly(tmp_path, SearchAgent("vlm-claude-test-1-0", LawnmowerPlanner(), Blind(), frame_period_s=0.0),
                  blocks_run)
     monkeypatch.setattr(lb, "campaign_scenarios", lambda campaign: {blocks_run.scenario_id})
-    board = {"env": "Blocks", "title": "test", "campaign": "blocks_v1", "about": "A test.", "folders": ["board"]}
+    board = {"env": "Blocks", "title": "test", "campaign": "blocks_v0.1", "about": "A test.", "folders": ["board"]}
 
     rows = lb.board_rows(tmp_path, board)
     assert [r["stack"] for r in rows] == ["VLM search", "Oracle"]

@@ -1,8 +1,8 @@
-// Wildfire S&R on the ForestFire map, v2 (static fires; see docs/missions.md): wildfire_hiker_02, harder,
+// Wildfire S&R on the ForestFire map, v0.2 (static fires; see docs/missions.md): wildfire_hiker_02, harder,
 // in smoke haze; and wildfire_hiker_03, wildfire_hiker_01 with its hiker in the burnt area where a
-// survey sees them (wildfire_hiker_01 stays unchanged in wildfire_v1, so its saved runs stay valid).
+// survey sees them (wildfire_hiker_01 stays unchanged in wildfire_v0.1, so its saved runs stay valid).
 {
-  "name": "wildfire_v2",
+  "name": "wildfire_v0.2",
   "sim_config_dir": "../sim_config",
   "scenarios": ["../scenarios/wildfire/wildfire_hiker_02.jsonc", "../scenarios/wildfire/wildfire_hiker_03.jsonc"]
 }

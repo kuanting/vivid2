@@ -1,6 +1,6 @@
 // Wildfire S&R on the ForestFire map (static fires; see docs/missions.md).
 {
-  "name": "wildfire_v1",
+  "name": "wildfire_v0.1",
   "sim_config_dir": "../sim_config",
   "scenarios": ["../scenarios/wildfire/wildfire_hiker_01.jsonc"]
 }

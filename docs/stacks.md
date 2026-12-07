@@ -30,7 +30,7 @@ among trees.
 
 Scenarios can be flown by teams of up to four drones (`fleet.size`), as one central agent
 commanding every drone (`--team central`) or one agent per drone that shares only what it sends
-over a simulated radio (`--team dist`). `campaigns/forest_team_v1.jsonc` flies a 650 × 550 m
+over a simulated radio (`--team dist`). `campaigns/forest_team_v0.1.jsonc` flies a 650 × 550 m
 search with 1, 2 and 4 drones and reports how each team stack scales. See
 [Teams of drones](teams.md).
 

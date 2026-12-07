@@ -50,10 +50,10 @@ record the frames once with the `survey` agent, then evaluate every model
 offline on them. A local model can then use the whole GPU with Unreal closed.
 
 ```powershell
-vivid2 run --campaign campaigns\blocks_v1.jsonc --agent survey
-vivid2 eval-frames runs\blocks_v1\survey --vlm anthropic --vlm-model claude-sonnet-5-5
-vivid2 eval-frames runs\blocks_v1\survey --vlm local --vlm-model qwen2.5vl:7b --vlm-base-url http://localhost:11434/v1 --vlm-point-format pixels --concurrency 1
-vivid2 report runs\blocks_v1                                              # adds an open-loop comparison table
+vivid2 run --campaign campaigns\blocks_v0.1.jsonc --agent survey
+vivid2 eval-frames runs\blocks_v0.1\survey --vlm anthropic --vlm-model claude-sonnet-5-5
+vivid2 eval-frames runs\blocks_v0.1\survey --vlm local --vlm-model qwen2.5vl:7b --vlm-base-url http://localhost:11434/v1 --vlm-point-format pixels --concurrency 1
+vivid2 report runs\blocks_v0.1                                              # adds an open-loop comparison table
 ```
 
 Add `--vlm-cache runs\vlm_cache.jsonl` to save every answer. Rerunning the same

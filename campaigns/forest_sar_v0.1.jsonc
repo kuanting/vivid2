@@ -1,8 +1,8 @@
-// Forest S&R benchmark v1 on the VIVID2Env ForestSAR map.
+// Forest S&R benchmark v0.1 on the VIVID2Env ForestSAR map.
 {
-  "name": "forest_sar_v1",
+  "name": "forest_sar_v0.1",
   "sim_config_dir": "../sim_config",
-  // Listed one by one, so a new scenario in this folder doesn't join v1 (forest_sar_v2 has the new ones).
+  // Listed one by one, so a new scenario in this folder doesn't join v0.1 (forest_sar_v0.2 has the new ones).
   "scenarios": ["../scenarios/forest_sar/forest_clearing_01.jsonc", "../scenarios/forest_sar/forest_fog_01.jsonc",
                 "../scenarios/forest_sar/forest_hiker_01.jsonc", "../scenarios/forest_sar/forest_hiker_02.jsonc",
                 "../scenarios/forest_sar/forest_hiker_03.jsonc"]

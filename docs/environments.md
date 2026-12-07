@@ -57,17 +57,17 @@ Scenarios spawn targets by **asset name** through `spawn-objects`. Project
 AirSim looks names up in the asset registry: static meshes, skeletal meshes and
 blueprints.
 
-**Built (v3, 2026-11-23):** 48 blueprints in `/Game/VIVID2/Targets` (60 with the 2026-12-07 poses), named
+**Built (v0.3, 2026-11-23):** 48 blueprints in `/Game/VIVID2/Targets` (60 with the 2026-12-07 poses), named
 `VIVID2_Hiker_<Outfit>_<Pose>`: realistic people in hiking clothes (jacket,
-trousers, boots, a dark backpack with a harness), with faces and hair. In v2
-(2026-11-18, `SIM_VERSION` 8) they replaced the v1 hikers, which were UE5
+trousers, boots, a dark backpack with a harness), with faces and hair. In v0.2
+(2026-11-18, `SIM_VERSION` 8) they replaced the v0.1 hikers, which were UE5
 mannequins in flat colours, under the same names, so scenarios didn't change.
-v3 (`SIM_VERSION` 9) gave `Waving` VIVID 2's own two-arm wave and added
+v0.3 (`SIM_VERSION` 9) gave `Waving` VIVID 2's own two-arm wave and added
 `WavingOneArm`. `tools/build_hikers.py` builds them through the editor's MCP
 server. Rebuilding a blueprint doesn't change copies already saved in a map
 with the old values; scenarios spawn hikers from the blueprint, so they always
 get the current one.
-- **Outfits:** the jacket and trouser colours are those of the v1 hikers and of
+- **Outfits:** the jacket and trouser colours are those of the v0.1 hikers and of
   the decoys, so the decoys still match. `BlackJacket` and `GreyJacket` were added
   for the avalanche: ski tourers' shells that stand out less on snow (light grey is
   about as bright as snow in shade).
@@ -97,8 +97,8 @@ get the current one.
   | `LyingHurt` | `anim_22` at 2 s (Morbid Motions) | lying hurt on the side, knees drawn up, an arm held to the body |
   | `Sitting` | `anim_03_B` at 2 s (Morbid Motions) | sitting on the ground, propped on both hands, legs out |
 
-  `LyingSide` and `Waving` are new in v2, `WavingOneArm` in v3, `Unconscious`
-  on 2026-11-27 (the avalanche's injured people in `avalanche_v2`: the pack's
+  `LyingSide` and `Waving` are new in v0.2, `WavingOneArm` in v0.3, `Unconscious`
+  on 2026-11-27 (the avalanche's injured people in `avalanche_v0.2`: the pack's
   lying clips look relaxed, propped on an arm or resting on folded arms). `LyingHurt` and
   `Sitting` are new on 2026-12-07 (`forest_trail_03`: the template's crouch looked odd). Their
   clips are near-still loops (breathing). The hiker faces +X (north at `yaw_deg` 0) in the
@@ -399,7 +399,7 @@ the trail. Its terrain is ForestSAR's (`sim_config/maps/ForestTaiwan/terrain.jso
   - **Speed:** a recorded photo takes 0.41 s of real time (median), against 0.39 s
     on ForestSAR, over the same route in the editor.
 - **Scenarios:** `forest_trail_01` (a lost party) and `forest_trail_02` (a fall
-  below the trail), campaign `forest_sar_v2` ([missions.md](missions.md#campaigns)).
+  below the trail), campaign `forest_sar_v0.2` ([missions.md](missions.md#campaigns)).
   `forest_trail_03` (campaign `forest_sar_v0.3`) is `forest_trail_01` with Hiker2 lying hurt
   and Hiker3 sitting: `_01`'s crouch (the Third Person template's) looked odd.
 
@@ -447,10 +447,10 @@ lighting, with the east side burnt. It is the map of the Wildfire S&R mission
 - **Hiker1 hard to see in `wildfire_hiker_01` (found 2026-11-27):** Hiker1 stands under the charred
   crowns at (-60, 165), where a full survey showed them at 160 px or more in only one photo (none at
   dusk). `wildfire_hiker_01` stays unchanged, so its saved runs stay valid (a changed scenario is flown
-  again on resume). `wildfire_hiker_03` (campaign `wildfire_v2`, one seed) is the same scenario with
+  again on resume). `wildfire_hiker_03` (campaign `wildfire_v0.2`, one seed) is the same scenario with
   Hiker1 in a gap in the crowns at (58, 182): 324-331 px, about 10 photos. The ground-truth agent
   scores 97.6 at noon and at dusk on the packaged build.
-- **Harder scenario (wildfire v2):** `wildfire_hiker_02`, campaign `campaigns/wildfire_v2.jsonc`: the
+- **Harder scenario (wildfire v0.2):** `wildfire_hiker_02`, campaign `campaigns/wildfire_v0.2.jsonc`: the
   same fires in smoke haze (fog 0.02), at 08:30 and 15:30.
   - **People:** a forestry crew of three in light grey: one lies injured just behind the front, inside
     the no-fly area (a closer look must stay above its 30 m ceiling), and two shelter under the charred
@@ -546,18 +546,18 @@ and a null control (nothing damaged).
     brightens bare ground against the dark forest, so at their own colour they look pale tan from
     the air.
   - It replaced the pale look in the Landslide map itself (no second map version). Runs flown before
-    2026-11-28 (landslide v1's Claude campaign, the landslide film's first run `films_v2_landslide`) saw
+    2026-11-28 (landslide v0.1's Claude campaign, the landslide film's first run `films_v2_landslide`) saw
     the pale look; the landslide film was flown again on the mud look (`films_v3_landslide`, 2026-11-29).
 - **Cars** (Velocity Cars Pack, no drivers or passengers, lights off): four parked by the houses
   and one on the road before the slide; after it, B03's car lies on its side down the debris,
   one is sunk in the debris on the road, and two have stopped either side of the blockage, the
   east one with its driver's door open.
 - **Scenarios:** `scenarios/landslide/landslide_sar_01.jsonc` (noon) and `_02` (dusk, light
-  fog), campaign `campaigns/landslide_v1.jsonc`. The slide falls 185 m from the scar to its toe,
+  fog), campaign `campaigns/landslide_v0.1.jsonc`. The slide falls 185 m from the scar to its toe,
   so they fly a terrain-following survey (`search_area.altitude_ref: "terrain"`, see
   [missions.md](missions.md)).
-- **Harder scenarios (landslide v2):** `landslide_sar_03` (morning, low sun) and `_04` (midday
-  haze), campaign `campaigns/landslide_v2.jsonc`.
+- **Harder scenarios (landslide v0.2):** `landslide_sar_03` (morning, low sun) and `_04` (midday
+  haze), campaign `campaigns/landslide_v0.2.jsonc`.
   - **People:** buried to the chest or shoulders, in grey, black and olive, beside boulders and
     logs; one lies in black on the dark debris.
   - **Decoys:** a tarp, a barrel and a tent on the debris.
@@ -608,10 +608,10 @@ pre-event DEM comes from the same layout (`--stage post` also writes `pre_event_
   bindings (`tools/build_avalanche.py --steps gear`). VIVID 2's own looked plain next to the hikers.
   There, all clues are laid on the slope (`"align": "ground"`, as for people), so a ski's ends touch.
 - **Scenarios:** `scenarios/avalanche/avalanche_sar_01.jsonc` (late April, late morning, clear) and
-  `_02` (afternoon, light snowfall and haze), campaign `campaigns/avalanche_v1.jsonc`: four people
+  `_02` (afternoon, light snowfall and haze), campaign `campaigns/avalanche_v0.1.jsonc`: four people
   a camera can see (one buried to the chest with one arm up; black and light grey jackets as well as
   bright ones; some beside rocks, blocks or dwarf pine), two buried out of sight, two or three pieces
-  of gear. `avalanche_sar_03` and `_04` (campaign `avalanche_v2`, 2026-11-27) are `_01` and `_02`
+  of gear. `avalanche_sar_03` and `_04` (campaign `avalanche_v0.2`, 2026-11-27) are `_01` and `_02`
   with the person lying on the debris in the `Unconscious` pose instead of `LyingSide` / `LyingBack`;
   `_01` and `_02` stay unchanged, so their saved runs stay valid.
   `avalanche_sar_05` and `_06` (campaign `avalanche_v0.3`, 2026-12-07) are `_03` and `_04` with that

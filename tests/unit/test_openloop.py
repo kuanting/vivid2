@@ -36,7 +36,7 @@ class BrightnessVLM(VLMProvider):
 
 
 def _banked_run(tmp_path, blocks_run, n=6):
-    run_dir = tmp_path / "runs" / "blocks_v1" / "survey" / blocks_run.run_id
+    run_dir = tmp_path / "runs" / "blocks_v0.1" / "survey" / blocks_run.run_id
     run_dir.mkdir(parents=True)
     frames = []
     rng = np.random.default_rng(0)
@@ -85,7 +85,7 @@ def test_open_loop_record_then_replay_is_exact(tmp_path, blocks_run):
 def test_open_loop_resumes_per_frame(tmp_path, blocks_run):
     run_dir = _banked_run(tmp_path, blocks_run)
     vlm = BrightnessVLM()
-    out_root = tmp_path / "runs" / "blocks_v1" / "openloop"
+    out_root = tmp_path / "runs" / "blocks_v0.1" / "openloop"
     evaluate_run(run_dir, VLMReasoner(vlm), out_root, "vlm-b", {"agent": "vlm-b"}, log=lambda _: None)
     evaluate_run(run_dir, VLMReasoner(vlm), out_root, "vlm-b", {"agent": "vlm-b"}, log=lambda _: None)
     assert vlm.calls == 6  # the second pass had nothing left to do
@@ -94,7 +94,7 @@ def test_open_loop_resumes_per_frame(tmp_path, blocks_run):
 def test_report_lists_open_loop_models_separately(tmp_path, blocks_run):
     run_dir = _banked_run(tmp_path, blocks_run)
     evaluate_runs([run_dir], VLMReasoner(BrightnessVLM()), "vlm-brightness", {"agent": "vlm-brightness"}, log=lambda _: None)
-    html = write_report(tmp_path / "runs" / "blocks_v1").read_text(encoding="utf-8")
+    html = write_report(tmp_path / "runs" / "blocks_v0.1").read_text(encoding="utf-8")
     assert "Open-loop VLM comparison" in html and "vlm-brightness" in html
 
 

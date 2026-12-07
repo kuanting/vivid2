@@ -83,10 +83,10 @@ def test_clues_can_be_laid_on_the_slope(root):
 
 
 def test_paired_lights_and_frozen_v1(root):
-    v1 = Campaign.load(root / "campaigns/forest_sar_v1.jsonc")  # lists its scenarios: new ones mustn't join it
+    v1 = Campaign.load(root / "campaigns/forest_sar_v0.1.jsonc")  # lists its scenarios: new ones mustn't join it
     assert {s.id for s in v1.scenarios} == {"forest_clearing_01", "forest_fog_01", "forest_hiker_01",
                                             "forest_hiker_02", "forest_hiker_03"}
-    v2 = Campaign.load(root / "campaigns/forest_sar_v2.jsonc")
+    v2 = Campaign.load(root / "campaigns/forest_sar_v0.2.jsonc")
     assert v2.weights == v1.weights
     lights = [(r.scenario_id, r.spec["environment"]["time_of_day"][11:16],
                r.spec["environment"]["weather"].get("fog", 0.0)) for r in v2.runs()]
@@ -103,7 +103,7 @@ def test_invalid_scenario_rejected(root):
 
 
 def test_campaign_glob(root):
-    c = Campaign.load(root / "campaigns/blocks_v1.jsonc")
+    c = Campaign.load(root / "campaigns/blocks_v0.1.jsonc")
     assert {s.id for s in c.scenarios} == {"blocks_hiker_01", "blocks_hiker_02"}
     assert c.sim_config_dir.endswith("sim_config")
     assert len(c.runs()) == 3 + 8

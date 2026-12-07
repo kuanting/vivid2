@@ -8,8 +8,8 @@ layers and weights, plus a team section and a scaling table on the scorecard.
 ## Running a team
 
 ```
-vivid2 run --campaign campaigns/forest_team_v1.jsonc --agent coverage_gt --team central
-vivid2 run --campaign campaigns/forest_team_v1.jsonc --agent coverage_gt --team dist
+vivid2 run --campaign campaigns/forest_team_v0.1.jsonc --agent coverage_gt --team central
+vivid2 run --campaign campaigns/forest_team_v0.1.jsonc --agent coverage_gt --team dist
 ```
 
 `--team` picks one of two modes. Both are listed in separate tables.
@@ -44,7 +44,7 @@ Any reference stack (`coverage_gt`, `coverage_yolo`, `vlm`, `hybrid`, with `--ve
   and their config hashes. Sweeping `fleet.size` from a campaign
   (`"sweep": {"fleet.size": [1, 2, 4]}`) turns any scenario into a team scenario.
 
-`forest_team_01` (`campaigns/forest_team_v1.jsonc`) has four hikers scattered over 650 × 550 m
+`forest_team_01` (`campaigns/forest_team_v0.1.jsonc`) has four hikers scattered over 650 × 550 m
 of ForestSAR at dusk, three times the single-drone area. It is flown with 1, 2 and 4 drones,
 3 seeds each. Its limits are set so that one drone cannot find everyone. Offline (every hiker
 in view counts as seen), with the reference team:

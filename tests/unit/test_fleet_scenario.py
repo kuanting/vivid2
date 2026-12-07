@@ -102,14 +102,14 @@ def test_teams_fly_simple_flight_only(root):
 def test_the_team_campaign_sweeps_team_sizes_and_the_single_drone_one_has_none(root):
     from vivid2.scenario import Campaign
 
-    team = Campaign.load(root / "campaigns/forest_team_v1.jsonc").runs()
+    team = Campaign.load(root / "campaigns/forest_team_v0.1.jsonc").runs()
     assert sorted((r.fleet_size, r.seed) for r in team) == [(n, s) for n in (1, 2, 4) for s in range(3)]
     assert all(r.resolved_fleet()[0]["ned"] != r.resolved_start() for r in team if r.fleet_size > 1)
-    assert not [r for r in Campaign.load(root / "campaigns/forest_sar_v1.jsonc").runs() if r.fleet_size > 1]
+    assert not [r for r in Campaign.load(root / "campaigns/forest_sar_v0.1.jsonc").runs() if r.fleet_size > 1]
 
 
 def test_the_cli_asks_for_a_team_mode(root, capsys):
     from vivid2.cli import main
 
-    code = main(["run", "--campaign", str(root / "campaigns/forest_team_v1.jsonc"), "--agent", "coverage_gt"])
+    code = main(["run", "--campaign", str(root / "campaigns/forest_team_v0.1.jsonc"), "--agent", "coverage_gt"])
     assert code == 2 and "--team central" in capsys.readouterr().err

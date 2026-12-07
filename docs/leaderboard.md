@@ -16,6 +16,8 @@ is not ranked.
   expose that layer.
 - **People found** and **False alarms** add up over the runs. **Minutes** is the mean mission time.
 - **API $ / run** is the mean cost of the model calls (0 for local models and detectors).
+- **Runs** "3 of 4": the stack hasn't flown every run of the campaign yet, and its means cover the
+  runs it has. The README's tables list only the stacks that flew every run.
 
 !!! note "An ideal depth camera"
     The drones currently carry an ideal depth camera: the exact distance at every pixel up to
@@ -29,19 +31,19 @@ saved runs by `tools/leaderboard.py`, which also writes the shorter tables in th
 <!-- leaderboard:start -->
 ### ForestTaiwan: Forest search and rescue, Taiwan
 
-Two usual mountain rescues in a Taiwan forest with a hiking trail: a lost party and a fall below the trail. Each is flown on a clear morning and in afternoon fog. Campaign `forest_sar_v2`, 4 runs per stack, updated 2026-12-03.
+Two usual mountain rescues in a Taiwan forest with a hiking trail: a lost party (one waving, one lying hurt, one sitting in a clearing) and a fall below the trail. Each is flown on a clear morning and in afternoon fog. Campaign `forest_sar_v0.3`, 4 runs per stack, updated 2026-12-07.
 
 | # | Stack | Model | Overall | People found | False alarms | Minutes | Mission | Perception | Reasoning | Planning | Control | Safety | API $ / run | Runs |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| 1 | AI pilot | Claude Opus 5.5 | **54.8** | 8 / 12 | 3 | 11.0 | 50.7 | – | 50.7 | 99.0 | 74.0 | 100.0 | 1.68 | 4 |
-| 2 | VLM search | Claude Opus 5.5 | **42.2** | 5 / 12 | 2 | 5.3 | 35.9 | – | 62.1 | 98.1 | 76.6 | 100.0 | 0.75 | 4 |
-| 3 | Detector search + closer looks | YOLOX-s | **18.6** | 2 / 12 | 0 | 4.5 | 16.1 | 4.7 | 45.4 | 97.7 | 76.1 | 90.0 | 0.00 | 4 |
-| 4 | Detector search | YOLOX-s | **16.2** | 2 / 12 | 2 | 2.4 | 11.1 | 3.5 | 41.8 | 96.4 | 79.1 | 100.0 | 0.00 | 4 |
-| ref. | Oracle | ground truth | 97.9 | 12 / 12 | 0 | 1.4 | 97.3 | 100.0 | 100.0 | 100.0 | 80.6 | 100.0 | 0.00 | 4 |
+| 1 | AI pilot | Claude Opus 5.5 | **47.4** | 5 / 9 | 2 | 10.7 | 42.9 | – | 49.5 | 98.7 | 75.1 | 100.0 | 1.83 | 3 of 4 |
+| 2 | VLM search | Claude Opus 5.5 | **35.2** | 2 / 6 | 1 | 4.7 | 30.5 | – | 51.7 | 100.0 | 76.8 | 100.0 | 0.72 | 2 of 4 |
+| 3 | Detector search + closer looks | YOLOX-s | **13.1** | 1 / 12 | 0 | 4.4 | 8.0 | 3.2 | 43.8 | 96.5 | 76.8 | 100.0 | 0.00 | 4 |
+| 4 | Detector search | YOLOX-s | **10.7** | 1 / 12 | 2 | 2.4 | 2.9 | 3.0 | 41.2 | 96.6 | 79.0 | 100.0 | 0.00 | 4 |
+| ref. | Oracle | ground truth | 98.1 | 12 / 12 | 0 | 1.1 | 97.5 | 100.0 | 100.0 | 100.0 | 82.4 | 100.0 | 0.00 | 4 |
 
 ### ForestFire: Wildfire search and rescue
 
-Hikers trapped near a fire front in Lishan, Taiwan. The fire's no-fly area is off limits, and smoke haze hides people. Campaign `wildfire_v2`, 4 runs per stack, updated 2026-12-03.
+Hikers trapped near a fire front in Lishan, Taiwan. The fire's no-fly area is off limits, and smoke haze hides people. Campaign `wildfire_v0.2`, 4 runs per stack, updated 2026-12-03.
 
 | # | Stack | Model | Overall | People found | False alarms | Minutes | Mission | Perception | Reasoning | Planning | Control | Safety | API $ / run | Runs |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
@@ -51,7 +53,7 @@ Hikers trapped near a fire front in Lishan, Taiwan. The fire's no-fly area is of
 
 ### Landslide: Landslide search and damage mapping
 
-A slide cuts a mountain road. Find the people and map the damage: debris, blocked road, damaged houses and belongings. Campaign `landslide_v2`, 4 runs per stack, updated 2026-12-03.
+A slide cuts a mountain road. Find the people and map the damage: debris, blocked road, damaged houses and belongings. Campaign `landslide_v0.2`, 4 runs per stack, updated 2026-12-03.
 
 | # | Stack | Model | Overall | People found | False alarms | Minutes | Mission | Perception | Reasoning | Planning | Control | Safety | Damage map | API $ / run | Runs |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
@@ -61,7 +63,7 @@ A slide cuts a mountain road. Find the people and map the damage: debris, blocke
 
 ### Avalanche: Avalanche search and debris mapping
 
-A slab avalanche at Tateyama, Japan, buries ski tourers. Find the people, map the debris and report the gear on it. Campaign `avalanche_v2`, 4 runs per stack, updated 2026-12-03.
+A slab avalanche at Tateyama, Japan, buries ski tourers. Find the people, map the debris and report the gear on it. Campaign `avalanche_v0.2`, 4 runs per stack, updated 2026-12-03.
 
 | # | Stack | Model | Overall | People found | False alarms | Minutes | Mission | Perception | Reasoning | Planning | Control | Safety | Damage map | API $ / run | Runs |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|

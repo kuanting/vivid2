@@ -87,7 +87,7 @@ def test_direct_reports_need_no_closer_look(tmp_path, root):
 
 
 def test_the_models_point_is_used_even_when_it_is_unsure(tmp_path, root):
-    # "inspect" or "report" with target_found false is still the model's decision (forest_sar_v2, 2026-12-03:
+    # "inspect" or "report" with target_found false is still the model's decision (forest_sar_v0.2, 2026-12-03:
     # an unsure "inspect" on a red speck was dropped)
     result, _, rec, _ = _fly(tmp_path, root, unsure=True)
     pi = result["metrics"]["ai_pilot"]

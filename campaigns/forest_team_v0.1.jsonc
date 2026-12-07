@@ -1,8 +1,8 @@
-// Team benchmark v1 on ForestSAR: forest_team_01 with teams of 1, 2 and 4 drones (3 seeds each).
+// Team benchmark v0.1 on ForestSAR: forest_team_01 with teams of 1, 2 and 4 drones (3 seeds each).
 // Run it once per team mode: --team central (one agent commands every drone) and --team dist (one agent
 // per drone, radio only). The scorecard's "Team scaling" table compares the sizes.
 {
-  "name": "forest_team_v1",
+  "name": "forest_team_v0.1",
   "sim_config_dir": "../sim_config",
   "scenarios": ["../scenarios/forest_team/forest_team_01.jsonc"]
 }

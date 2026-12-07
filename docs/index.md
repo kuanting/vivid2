@@ -26,12 +26,12 @@ the [Leaderboard](leaderboard.md).
 
 | Environment | Mission | Campaign |
 |---|---|---|
-| **ForestTaiwan**: a mountain forest near Lishan, Taiwan, with a hiking trail | A lost party, and a fall below the trail | `forest_sar_v2` |
-| **ForestFire**: the same site after a forest fire, with a burning front | Hikers trapped near the fire; its no-fly area is off limits | `wildfire_v2` |
-| **Landslide**: a slide across a mountain road at the same site, with a before-and-after twin | Find the people and map the damage | `landslide_v2` |
-| **Avalanche**: a slab avalanche in the Raichosawa valley, Tateyama, Japan | Find buried ski tourers, map the debris, report gear | `avalanche_v2` |
-| **ForestSAR**: the Lishan site from real elevation data, in open, medium and dense forest variants | Missing hikers under canopy; flying low in the woods | `forest_sar_v1` |
-| **TestYard** and **Blocks** | Smoke tests and proxy targets | `smoke`, `blocks_v1` |
+| **ForestTaiwan**: a mountain forest near Lishan, Taiwan, with a hiking trail | A lost party, and a fall below the trail | `forest_sar_v0.2` |
+| **ForestFire**: the same site after a forest fire, with a burning front | Hikers trapped near the fire; its no-fly area is off limits | `wildfire_v0.2` |
+| **Landslide**: a slide across a mountain road at the same site, with a before-and-after twin | Find the people and map the damage | `landslide_v0.2` |
+| **Avalanche**: a slab avalanche in the Raichosawa valley, Tateyama, Japan | Find buried ski tourers, map the debris, report gear | `avalanche_v0.2` |
+| **ForestSAR**: the Lishan site from real elevation data, in open, medium and dense forest variants | Missing hikers under canopy; flying low in the woods | `forest_sar_v0.1` |
+| **TestYard** and **Blocks** | Smoke tests and proxy targets | `smoke`, `blocks_v0.1` |
 
 The scenarios are described in [Missions](missions.md), and how the maps are built in
 [Building environments](environments.md).
