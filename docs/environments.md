@@ -548,6 +548,13 @@ and a null control (nothing damaged).
   - It replaced the pale look in the Landslide map itself (no second map version). Runs flown before
     2026-11-28 (landslide v0.1's Claude campaign, the landslide film's first run `films_v2_landslide`) saw
     the pale look; the landslide film was flown again on the mud look (`films_v3_landslide`, 2026-11-29).
+- **Rubble on the ground (2026-12-07):** the concrete fragments, slabs and boulders around the damaged
+  houses B02 and B03 floated up to 4.4 m over the slope. A fragment's random spin also turned it about
+  the house, away from the ground its height was taken from; fragments beside B02 took its floor height
+  on the downhill side; and the pile against B02's broken end was raised with nothing under it. Now each
+  piece turns about its own centre, and the `houses` step lowers every piece that lies on something until
+  its lowest point touches the ground (or the house's floor), 5 cm in. Fixed in the Landslide map itself,
+  like the mud look: runs flown before 2026-12-07 saw the floating rubble.
 - **Cars** (Velocity Cars Pack, no drivers or passengers, lights off): four parked by the houses
   and one on the road before the slide; after it, B03's car lies on its side down the debris,
   one is sunk in the debris on the road, and two have stopped either side of the blockage, the

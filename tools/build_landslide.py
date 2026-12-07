@@ -576,6 +576,36 @@ CUBE, CYLINDER = "/Engine/BasicShapes/Cube", "/Engine/BasicShapes/Cylinder"
 ROOF_LOOK = {"B01": "Roof", "B02": "RoofGrey", "B03": "Roof", "B04": "RoofGrey", "B05": "RoofGrey"}
 
 
+def _axes(pitch: float, yaw: float, roll: float):
+    """An Unreal rotator's X, Y and Z axes in world coordinates (x north, y east, z up)."""
+    p, y, r = (np.radians(v) for v in (pitch, yaw, roll))
+    sp, cp, sy, cy, sr, cr = np.sin(p), np.cos(p), np.sin(y), np.cos(y), np.sin(r), np.cos(r)
+    return (np.array([cp * cy, cp * sy, sp]), np.array([sr * sp * cy - cr * sy, sr * sp * sy + cr * cy, -sr * cp]),
+            np.array([-(cr * sp * cy + sr * sy), cy * sr - cr * sp * sy, cr * cp]))
+
+
+def _clearance(a: dict, ground, rock_half: float) -> float:
+    """How far the lowest point of a placed piece is above the ground under that point (m; < 0: in it). A box
+    (engine cube or cylinder, 1 m, centre pivot) by its corners; a rock by the bottom of its bounds."""
+    loc = np.asarray(a["loc"], float) / 100.0
+    ax = _axes(*a["rot"])
+    sc = np.asarray(a["scale"], float)
+    if a["mesh"] in (CUBE, CYLINDER):
+        pts = [np.array([x, y, z]) * 0.5 for x in (-1, 1) for y in (-1, 1) for z in (-1, 1)]
+    else:
+        pts = [np.array([0.0, 0.0, -rock_half])]
+    best = np.inf
+    for k in pts:
+        k = k * sc
+        w = loc + k[0] * ax[0] + k[1] * ax[1] + k[2] * ax[2]
+        best = min(best, float(w[2] - ground(w[0], w[1])))
+    return best
+
+
+SETTLE = ("_Rubble_", "_Boulder_", "_Fallen_", "_Slab_", "_Wall_", "_Sheet_", "_Post_")  # pieces that lie on something
+SETTLE_EMBED_M = 0.05  # a settled piece sinks this far into what it lies on
+
+
 def house_actors(name: str, m: Mcp) -> list:
     """Box houses on their pads: intact in LandslideBefore; in Landslide as the ground truth grades them."""
     from vivid2.damage.layout import _footprint
@@ -593,12 +623,14 @@ def house_actors(name: str, m: Mcp) -> list:
     rock_m = _mesh_path(ROCK_M[0], m)
     out = []
 
-    def part(nm, look, c, yaw, x, y, z, sx, sy, sz, pitch=0.0, roll=0.0, mesh=CUBE):
-        """A box in the house's frame: x along its heading ``yaw``, y to its right, z up (centre, metres)."""
+    def part(nm, look, c, yaw, x, y, z, sx, sy, sz, pitch=0.0, roll=0.0, mesh=CUBE, spin=0.0):
+        """A box in the house's frame: x along its heading ``yaw``, y to its right, z up (centre, metres).
+        ``spin`` turns the box about its own centre (a fallen piece lying at any angle), not about the house: the
+        piece stays where (x, y) puts it, over the ground its height was taken from."""
         cy, sy_ = np.cos(np.radians(yaw)), np.sin(np.radians(yaw))
         n, e = c[0] + x * cy - y * sy_, c[1] + x * sy_ + y * cy
         out.append({"name": nm, "mesh": mesh, "material": None if look is None else f"{PROXY_MI}{look}",
-                    "loc": [n * 100, e * 100, z * 100], "rot": [pitch, yaw, roll], "scale": [sx, sy, sz]})
+                    "loc": [n * 100, e * 100, z * 100], "rot": [pitch, yaw + spin, roll], "scale": [sx, sy, sz]})
 
     for b in lay["buildings"]:
         fp, h = _footprint(b, {})
@@ -621,6 +653,21 @@ def house_actors(name: str, m: Mcp) -> list:
 
         def surf(x, y):
             return -float(post.down_at(*world(x, y)))
+
+        def settle(first: int, ground) -> None:
+            """Lower the pieces from out[first:] that lie on something until they touch it: a piece raised over
+            the ground (heaped against a wall with nothing under it, or on a slope) would float."""
+            for a in out[first:]:
+                if not any(k in a["name"] for k in SETTLE) and not (grade == "collapsed" and a["name"].endswith("_Tank")):
+                    continue
+                gap = _clearance(a, ground, ROCK_M[1] / 2)
+                if gap > 0:
+                    a["loc"][2] -= (gap + SETTLE_EMBED_M) * 100
+
+        def terrain(n, e):
+            return -float(post.down_at(n, e))
+
+        first = len(out)
 
         if grade == "none":
             part(f"LS_House_{bid}_Walls", "Wall", c, yaw, 0, 0, (bottom + top - 0.3) / 2, L, W, top - 0.3 - bottom)
@@ -646,14 +693,15 @@ def house_actors(name: str, m: Mcp) -> list:
             part(f"LS_House_{bid}_EndStub", "Wall", c, yaw, L / 2 - 0.15, -W / 4, (bottom + floor + 1.2) / 2, 0.3, W / 2,
                  floor + 1.2 - bottom, roll=rng.uniform(-8, 8))
             for i in range(3):  # roof slabs fallen in, tilted
-                part(f"LS_House_{bid}_Fallen_{i}", roof, c, yaw + rng.uniform(-15, 15), x0 + open_l * rng.uniform(0.2, 0.8),
+                spin = rng.uniform(-15, 15)
+                part(f"LS_House_{bid}_Fallen_{i}", roof, c, yaw, x0 + open_l * rng.uniform(0.2, 0.8),
                      rng.uniform(-W / 4, W / 4), floor + rng.uniform(0.8, 2.2), rng.uniform(2.0, 3.0), rng.uniform(1.8, 2.8), 0.3,
-                     pitch=rng.uniform(-35, 35), roll=rng.uniform(-30, 30))
+                     pitch=rng.uniform(-35, 35), roll=rng.uniform(-30, 30), spin=spin)
             for i in range(34):  # rubble and boulders piled against the open end and in it
                 s = rng.uniform(0.5, 1.6)
                 x = L / 2 + rng.uniform(-open_l * 0.8, 4.0)
                 y = rng.uniform(-W / 2 - 1, W / 2 + 1)
-                g = max(surf(x, y), floor) if x < L / 2 else surf(x, y)
+                g = max(surf(x, y), floor) if x < L / 2 and abs(y) < W / 2 else surf(x, y)  # on the floor inside
                 pile = max(0.0, 1.6 - abs(x - L / 2) * 0.35)  # heaped against the wall line
                 if i % 3 == 0:
                     n, e = world(x, y)
@@ -662,37 +710,54 @@ def house_actors(name: str, m: Mcp) -> list:
                                 "rot": [rng.uniform(-20, 20), rng.uniform(0, 360), rng.uniform(-20, 20)],
                                 "scale": [s * 0.8, s * 0.8, s * 0.7]})
                 else:
-                    part(f"LS_House_{bid}_Rubble_{i:02d}", "Rubble" if i % 4 else roof, c, yaw + rng.uniform(0, 360), x, y,
+                    spin = rng.uniform(0, 360)
+                    part(f"LS_House_{bid}_Rubble_{i:02d}", "Rubble" if i % 4 else roof, c, yaw, x, y,
                          g + pile * 0.6 + 0.2 * s, s, s * rng.uniform(0.5, 1.2), s * 0.55,
-                         pitch=rng.uniform(-35, 35), roll=rng.uniform(-35, 35))
+                         pitch=rng.uniform(-35, 35), roll=rng.uniform(-35, 35), spin=spin)
+
+            def on_floor(n, e):  # the open end's floor (its dark slab, 0.1 m thick) inside the walls, else the ground
+                dn, de = n - c[0], e - c[1]
+                x, y = dn * cy_ + de * sy_, -dn * sy_ + de * cy_
+                t = terrain(n, e)
+                return max(t, floor + 0.1) if abs(x) < L / 2 and abs(y) < W / 2 else t
+
+            settle(first, on_floor)
             continue
         # collapsed and buried: what pokes out of the debris surface
         shed = L * W < 30
         if not shed:
             for i in range(5):  # roof slabs, broken and tilted, half out of the debris
                 x, y = rng.uniform(-L / 3, L / 3), rng.uniform(-W / 3, W / 3)
-                part(f"LS_House_{bid}_Slab_{i}", roof, c, yaw + rng.uniform(-40, 40), x, y, surf(x, y) + 0.5,
-                     rng.uniform(3.0, 5.0), rng.uniform(2.2, 3.5), 0.3, pitch=rng.uniform(-30, 30), roll=rng.uniform(-30, 30))
+                spin = rng.uniform(-40, 40)
+                part(f"LS_House_{bid}_Slab_{i}", roof, c, yaw, x, y, surf(x, y) + 0.5,
+                     rng.uniform(3.0, 5.0), rng.uniform(2.2, 3.5), 0.3, pitch=rng.uniform(-30, 30), roll=rng.uniform(-30, 30),
+                     spin=spin)
             for i in range(8):  # wall stubs and big concrete fragments
                 x, y = rng.uniform(-L / 2, L / 2), rng.uniform(-W / 2, W / 2)
-                part(f"LS_House_{bid}_Wall_{i}", "Wall", c, yaw + rng.uniform(-25, 25), x, y, surf(x, y) + 0.8,
-                     rng.uniform(2.0, 4.0), 0.3, rng.uniform(1.5, 2.6), pitch=rng.uniform(-25, 25), roll=rng.uniform(-35, 35))
+                spin = rng.uniform(-25, 25)
+                part(f"LS_House_{bid}_Wall_{i}", "Wall", c, yaw, x, y, surf(x, y) + 0.8,
+                     rng.uniform(2.0, 4.0), 0.3, rng.uniform(1.5, 2.6), pitch=rng.uniform(-25, 25), roll=rng.uniform(-35, 35),
+                     spin=spin)
             part(f"LS_House_{bid}_Tank", "Wall", c, yaw, L * 0.3, -W * 0.3, surf(L * 0.3, -W * 0.3) + 0.4, 1.3, 1.3, 1.5,
                  pitch=75.0, roll=rng.uniform(-20, 20), mesh=CYLINDER)  # the water tank, rolled off
             for i in range(45):
                 x, y = rng.uniform(-L / 2 - 3, L / 2 + 3), rng.uniform(-W / 2 - 3, W / 2 + 3)
                 s = rng.uniform(0.5, 1.8)
-                part(f"LS_House_{bid}_Rubble_{i:02d}", "Rubble" if i % 5 else roof, c, yaw + rng.uniform(0, 360), x, y,
+                spin = rng.uniform(0, 360)
+                part(f"LS_House_{bid}_Rubble_{i:02d}", "Rubble" if i % 5 else roof, c, yaw, x, y,
                      surf(x, y) + 0.2 * s, s, s * rng.uniform(0.5, 1.3), s * 0.55,
-                     pitch=rng.uniform(-35, 35), roll=rng.uniform(-35, 35))
+                     pitch=rng.uniform(-35, 35), roll=rng.uniform(-35, 35), spin=spin)
         else:
             for i in range(5):  # the shed's metal sheets, bent and half buried
                 x, y = rng.uniform(-L / 2, L / 2), rng.uniform(-W / 2, W / 2)
-                part(f"LS_House_{bid}_Sheet_{i}", roof, c, yaw + rng.uniform(-50, 50), x, y, surf(x, y) + 0.4,
-                     rng.uniform(2.0, 3.2), rng.uniform(1.0, 1.6), 0.06, pitch=rng.uniform(-45, 45), roll=rng.uniform(-45, 45))
+                spin = rng.uniform(-50, 50)
+                part(f"LS_House_{bid}_Sheet_{i}", roof, c, yaw, x, y, surf(x, y) + 0.4,
+                     rng.uniform(2.0, 3.2), rng.uniform(1.0, 1.6), 0.06, pitch=rng.uniform(-45, 45), roll=rng.uniform(-45, 45),
+                     spin=spin)
             for i in range(2):
                 part(f"LS_House_{bid}_Post_{i}", "Dark", c, yaw, (i - 0.5) * L * 0.8, W / 2 - 0.3, surf((i - 0.5) * L * 0.8, W / 2) + 0.6,
                      0.14, 0.14, 1.4, pitch=rng.uniform(-30, 30), roll=rng.uniform(-30, 30))
+        settle(first, terrain)
     return out
 
 
