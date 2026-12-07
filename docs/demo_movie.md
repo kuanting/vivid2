@@ -121,9 +121,10 @@ the middle of the close-ups):
   on the slope (upright, in the 2026-11-27 run `runs/films_v2_avalanche/...`, the arm flung out downhill hung
   over the snow and he looked as if he floated; that cut is `runs/_film/avalanche/avalanche_v3_floating.mp4`),
   and the Snow Sports pack's skis;
-- landslide: `runs/films_v3_landslide/...`, flown again on 2026-11-29 on the landslide's mud look (2026-11-28,
-  see environments.md), so the photos on screen match the rendered scenery. The 2026-11-27 run
-  (`runs/films_v2_landslide/...`) saw the pale debris. Every word, point, closer look, position and
+- landslide: `runs/films_landslide_rubble/...`, flown on 2026-12-07 after the rubble by the damaged houses
+  was put on the ground (it floated; see environments.md), so the photos on screen match the rendered
+  scenery. The 2026-11-29 run (`runs/films_v3_landslide/...`, cut `runs/_film/landslide/landslide_floating_rubble.mp4`)
+  saw the floating rubble, and the 2026-11-27 run (`runs/films_v2_landslide/...`) the pale debris. Every word, point, closer look, position and
 damage report on screen is Claude's real answer during that run (`decisions.jsonl`, `reports.jsonl`,
 `damage.jsonl`); nothing is asked offline. On screen the films call it "the AI model", never by name:
 VIVID 2 is made to compare AI models, and these runs flew one of them.

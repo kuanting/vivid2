@@ -37,11 +37,12 @@ RUNS = Path(os.environ.get("VIVID2_RUNS_DIR") or ROOT / "runs")
 # re-enact runs of the vlm stack with claude-opus-5-5, flown for the films with campaigns of one run each,
 # after closer looks began aiming at the candidate: the avalanche on 2026-12-07 (films_v3_avalanche:
 # avalanche_sar_05, the injured skier laid on the slope, the Snow Sports pack's skis), the landslide on
-# 2026-11-29 on its mud look (films_v3_landslide).
+# 2026-12-07 with the rubble by the damaged houses on the ground (films_landslide_rubble; before, on 2026-11-29,
+# on its mud look: films_v3_landslide).
 FILMS = {
     "golden_hour": {"level": "/Game/VIVID2/Maps/ForestFire"},
     "landslide": {"level": "/Game/VIVID2/Maps/Landslide",
-                  "run": "films_v3_landslide/films_v3_landslide/vlm-claude-opus-5-5/landslide_sar_01-10a3b3e0"},
+                  "run": "films_landslide_rubble/films_landslide_rubble/vlm-claude-opus-5-5/landslide_sar_01-10a3b3e0"},
     "landslide_before": {"level": "/Game/VIVID2/Maps/LandslideBefore"},
     "avalanche": {"level": "/Game/VIVID2/Maps/Avalanche",
                   "run": "films_v3_avalanche/films_v3_avalanche/vlm-claude-opus-5-5/avalanche_sar_05-2b41dd2d"},
