@@ -111,11 +111,16 @@ class Run:
         return out
 
     def resolved_clues(self, terrain=None) -> List[Dict]:
-        """Clues (damage task) set on the ground like the distractors."""
+        """Clues (damage task) set on the ground like the distractors; with ``align: "ground"`` also laid
+        on the slope there (``rpy_deg``), as targets are."""
         out = copy.deepcopy(self.spec.get("clues", []))
         if terrain is not None:
             for c in out:
                 c["ned"] = _snap(c["ned"], terrain, self.authored_ground_down_m)
+                if c.get("align") == "ground":
+                    from vivid2.terrain import slope_rpy_deg
+
+                    c["rpy_deg"] = slope_rpy_deg(terrain, *c["ned"][:2], float(c.get("yaw_deg", 0.0)))
         return out
 
     def resolved_buried(self, terrain=None) -> List[Dict]:

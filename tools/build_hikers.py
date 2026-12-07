@@ -14,6 +14,7 @@ from these Fab packs (installed locally, never committed; see docs/environments.
                                                   one skeletal mesh each on a MetaHuman-style skeleton
   Lie Down Animation Pack (Content/Fab/...)        Manny clips: on the back, face down, on the side;
                                                   its Manny skeleton also carries the waving clips
+  Morbid Motions (Content/MorbidMotions_Pack)      Manny clips (Unreal format): lying hurt, sitting
 
 the engine's Third Person template (Content/Characters: the crouch), and VIVID 2's own clips
 (unreal/VIVID2Env/SourceData/Hikers/*.fbx: waving, keyframed by tools/wave_clips_blender.py; unconscious,
@@ -64,6 +65,7 @@ SKELETON = f"{PACK}/Humans/Meshes/SK_Human_Skeleton"
 OUTFIT_TEX = f"{PACK}/Outfits/Textures"
 LIE = "/Game/Fab/Lie_Down_Animation_Pack"
 MANNY_SKELETON = f"{LIE}/Sprawling_Out_on_the_Floor_Skeleton"  # the skeleton VIVID 2's own clips go on
+MORBID = "/Game/MorbidMotions_Pack/Animations"  # Morbid Motions (Ursa.Animation): Manny clips and poses
 OWN_FBX = Path(__file__).resolve().parents[1] / "unreal" / "VIVID2Env" / "SourceData" / "Hikers"
 # tools/wave_clips_blender.py, tools/injured_pose_blender.py
 OWN_CLIPS = ["VIVID2_Wave_OneArm", "VIVID2_Wave_TwoArms", "VIVID2_Unconscious"]
@@ -125,6 +127,11 @@ POSES: Dict[str, Dict[str, Any]] = {
     # palm up, one leg drawn up (the pack's lying clips look relaxed); offset from the posed mesh's
     # bounding box in Blender (tools/injured_pose_blender.py)
     "Unconscious": dict(anim=f"{ANIMS}/VIVID2_Unconscious_Anim", t=0.0, offset={"man": (19, -21), "woman": (19, -21)}),
+    # hurt, lying on the side in pain, knees drawn up (Morbid Motions anim_22, a near-still loop); in
+    # place of Crouching in new scenarios. Offsets from the posed bones (head and toes added) in the editor
+    "LyingHurt": dict(anim=f"{MORBID}/anim_22", t=2.0, offset={"man": (-12, -9), "woman": (-12, -9)}),
+    # sitting on the ground, propped on both hands, legs out (Morbid Motions anim_03_B, a near-still loop)
+    "Sitting": dict(anim=f"{MORBID}/anim_03_B", t=2.0, offset={"man": (2, -40), "woman": (2, -40)}),
 }
 
 # The body collides like any obstacle (drones hit hikers) and is query-enabled, so Project AirSim's
@@ -285,8 +292,10 @@ def make_compatible(mcp: Mcp) -> None:
     sk = ref(SKELETON)
     # soft references: {"refPath": ...} for a loaded skeleton, a bare path string for one that isn't
     have = [s["refPath"] if isinstance(s, dict) else s for s in _get(mcp, sk, "compatibleSkeletons")]
-    want = sorted(set(have) | set(pose_skeletons(mcp)))
-    if want != sorted(have) or not _get(mcp, sk, "bUseRetargetModesFromCompatibleSkeleton"):
+    want = have + [s for s in pose_skeletons(mcp) if s not in have]
+    if want != have or not _get(mcp, sk, "bUseRetargetModesFromCompatibleSkeleton"):
+        # clear first: a list that changes size and content in one set is refused as ambiguous
+        _set(mcp, sk, {"CompatibleSkeletons": []})
         _set(mcp, sk, {"CompatibleSkeletons": want, "bUseRetargetModesFromCompatibleSkeleton": True})
         mcp.tool(ASSETS, "save_assets", {"asset_paths": [SKELETON]})
     print(f"{SKELETON}: {len(want)} compatible skeletons, their retarget modes")

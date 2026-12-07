@@ -28,6 +28,7 @@ person and report each one's position.
 | `forest_clearing_01` | ForestSAR | 2 hikers in small clearings at dusk; 3 decoys | fog 0 / 0.02 / 0.05 × 3 seeds |
 | `forest_trail_01` | ForestTaiwan | 3 lost hikers: one waving in bamboo, one in green crouching at a crown's edge, one standing in a clearing; 3 decoys | clear at 10:30 / fog 0.05 at 14:30 |
 | `forest_trail_02` | ForestTaiwan | 3 hikers after a fall: two on a steep slope (one collapsed, one lying injured), one waving from the trail; 3 decoys | clear at 09:00 / fog 0.03 at 15:30 |
+| `forest_trail_03` | ForestTaiwan | `forest_trail_01` with the one in green lying hurt on their side and the one in the clearing sitting on the ground | as `forest_trail_01` |
 | `forest_team_01` (`scenarios/forest_team/`) | ForestSAR | 4 hikers scattered over 650 × 550 m at dusk, light fog; 6 decoys | team of 1 / 2 / 4 drones × 3 seeds ([teams.md](teams.md)) |
 
 ### Campaigns
@@ -38,6 +39,11 @@ person and report each one's position.
 - **`forest_sar_v2`** (2026-11-30): usual mountain rescues in Taiwan, on
   ForestTaiwan. Each of its two scenarios is flown on a clear morning and a foggy
   afternoon (4 runs).
+- **`forest_sar_v0.3`** (2026-12-07): `forest_trail_03` and `forest_trail_02` (4 runs).
+  `forest_trail_03` is `forest_trail_01` with two people in new poses (Morbid Motions):
+  Hiker2 lies hurt on their side where `_01` has the template's crouch, which looked
+  odd, and Hiker3 sits in the clearing instead of standing. `_01` stays unchanged, so
+  its saved runs stay valid.
 
 **Why these two.** In 2025, 531 mountain rescue reports in Taiwan involved 727
 people. The main causes included getting lost (38.6 %), injuries (19.4 %) and
@@ -217,7 +223,7 @@ damage task, its rules and its score are in [damage.md](damage.md).
 | Mission | Map | Damage products | Status |
 |---|---|---|---|
 | `landslide_sar` | Landslide (ForestSAR's slope with a road; LandslideBefore is the map before the slide) | debris areas, blocked roads, buried buildings, clues | **Started**: `scenarios/landslide/landslide_sar_01.jsonc` (noon) and `_02` (dusk, fog), campaign `landslide_v1`; harder `_03` (morning) and `_04` (haze): people buried to the chest in muted colours, decoys, buried victims near the debris edge, campaign `landslide_v2`; also the test map TestYard (`testyard_damage_01`) |
-| `avalanche_sar` | Avalanche (the Raichosawa valley, Tateyama, Japanese Northern Alps) | debris areas, clues (skis, a snowboard, backpacks) | **Started**: `scenarios/avalanche/avalanche_sar_01.jsonc` (clear) and `_02` (light snowfall), campaign `avalanche_v1`; `_03` and `_04` (the same with the injured people collapsed face down), campaign `avalanche_v2` |
+| `avalanche_sar` | Avalanche (the Raichosawa valley, Tateyama, Japanese Northern Alps) | debris areas, clues (skis, a snowboard, backpacks) | **Started**: `scenarios/avalanche/avalanche_sar_01.jsonc` (clear) and `_02` (light snowfall), campaign `avalanche_v1`; `_03` and `_04` (the same with the injured people collapsed face down), campaign `avalanche_v2`; `_05` and `_06` (those people laid on the slope; the Snow Sports pack's skis and snowboard), campaign `avalanche_v0.3` |
 | `earthquake_sar` | CoastQuake (a Hualien coast town) | building grades, blocked roads | Planned |
 | `tsunami_sar` | CoastTsunami (the same town, flooded) | flood extent, blocked roads, building grades | Planned |
 

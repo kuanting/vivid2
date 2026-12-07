@@ -50,7 +50,7 @@ def test_the_avalanche_scenarios_pass_their_placement_checks(root, avalanche):
     lfs_file(root / "sim_config/maps/Avalanche/damage_gt.npz")
     _, post = avalanche
     runs = [run for p in sorted((root / "scenarios/avalanche").glob("*.jsonc")) for run in Scenario.load(p).expand()]
-    assert len(runs) == 8  # v1 (_01, _02) and v2 (_03, _04), two seeds each
+    assert len(runs) == 12  # v0.1 (_01, _02), v0.2 (_03, _04) and v0.3 (_05, _06), two seeds each
     for run in runs:
         dmg = damage_setup(run, str(root / "sim_config"), post)
         assert dmg["task"] is not None and dmg["clues"]

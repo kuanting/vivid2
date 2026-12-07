@@ -45,6 +45,8 @@ the packs themselves are ignored by git.
 | Hiking Collection (Fab) | `Content/Hiking_Collection/` | The hikers: a man and a woman in hiking clothes with a backpack | `tools/build_hikers.py` changes it locally: compatible skeletons, textures capped at 2048 px |
 | Lie Down Animation Pack (Fab, Ailive) | `Content/Fab/Lie_Down_Animation_Pack/` | Hiker poses: on the back, face down, on the side; its Manny skeleton also carries VIVID 2's waving clips | Fab imports it from FBX; save it after adding it to the project |
 | Third Person template (engine) | `Content/Characters/` | Hiker pose: crouching (`MM_Death_Back_01`) | See [Targets](#targets-hikers) |
+| Vehicles VOL 20 - Snow Sports (Fab) | `Content/VEHICLES/VOL20_SnowSports/` | The skis and snowboard of `avalanche_v0.3` (`VIVID2_Clue_SkiPair_*`, `VIVID2_Clue_Board_Blue`) | Its low-poly meshes and printed topsheets; `tools/build_avalanche.py --steps gear` |
+| Morbid Motions: Animations and Poses (Fab, Ursa.Animation) | `Content/MorbidMotions_Pack/` | Hiker poses: lying hurt on the side (`anim_22`), sitting on the ground (`anim_03_B`) | Unreal format only (Manny skeleton in the pack's `Demo/Characters/Mannequins`) |
 | Velocity Cars Pack (Fab) | `Content/Velocity_Cars_Pack/` | The cars in LandslideBefore and Landslide | Only its static blueprints (`Blueprints/Static_Blueprints/BP_Static_Velocity_*`) are placed, so builds carry their meshes and materials, not the drivable cars' skeletal meshes |
 | Poly Haven scans (CC0) | `Content/PolyHaven/Landslide/` | Landslide's debris and scar: Brown Mud 02, Brown Mud 03, Dirt Aerial 02, Dirt Aerial 03 | No account needed: `tools/build_landslide.py --steps textures` downloads the 2K JPGs (into `Saved/cc0`) and imports them |
 | Megascans snow surfaces (Fab, free) | `Content/Megascans/AvalancheSnow/` | Avalanche's ground and snow blocks: Fresh Windswept Snow, Snow Cliff, Trampled Snow, Snowy Road (Fresh Snow is imported but unused) | Download the 8K JPG zips into `unreal/fab/` (kept out of git); `tools/build_avalanche.py --steps textures` imports their colour and normal maps at 2048 px |
@@ -55,7 +57,7 @@ Scenarios spawn targets by **asset name** through `spawn-objects`. Project
 AirSim looks names up in the asset registry: static meshes, skeletal meshes and
 blueprints.
 
-**Built (v3, 2026-11-23):** 48 blueprints in `/Game/VIVID2/Targets`, named
+**Built (v3, 2026-11-23):** 48 blueprints in `/Game/VIVID2/Targets` (60 with the 2026-12-07 poses), named
 `VIVID2_Hiker_<Outfit>_<Pose>`: realistic people in hiking clothes (jacket,
 trousers, boots, a dark backpack with a harness), with faces and hair. In v2
 (2026-11-18, `SIM_VERSION` 8) they replaced the v1 hikers, which were UE5
@@ -92,11 +94,18 @@ get the current one.
   | `Waving` | `VIVID2_Wave_TwoArms` at 0 s (VIVID 2) | waving for help: both arms overhead, open in a V, head up |
   | `WavingOneArm` | `VIVID2_Wave_OneArm` at 0.25 s (VIVID 2) | right arm raised and waving out to the side, left arm down, head up |
   | `Unconscious` | `VIVID2_Unconscious` at 0 s (VIVID 2) | collapsed face down, limp: head turned on the ground, right arm flung out, left arm along the body palm up, right leg drawn up |
+  | `LyingHurt` | `anim_22` at 2 s (Morbid Motions) | lying hurt on the side, knees drawn up, an arm held to the body |
+  | `Sitting` | `anim_03_B` at 2 s (Morbid Motions) | sitting on the ground, propped on both hands, legs out |
 
   `LyingSide` and `Waving` are new in v2, `WavingOneArm` in v3, `Unconscious`
   on 2026-11-27 (the avalanche's injured people in `avalanche_v2`: the pack's
-  lying clips look relaxed, propped on an arm or resting on folded arms). The hiker faces +X
-  (north at `yaw_deg` 0).
+  lying clips look relaxed, propped on an arm or resting on folded arms). `LyingHurt` and
+  `Sitting` are new on 2026-12-07 (`forest_trail_03`: the template's crouch looked odd). Their
+  clips are near-still loops (breathing). The hiker faces +X (north at `yaw_deg` 0) in the
+  packs' standing and waving poses; the lying and sitting clips lie at their own angles.
+  A pose is made on flat ground: a person upright on a slope has the limbs on the downhill side
+  in the air (the `Unconscious` arm flung out hung 20-27 cm over the 8.5 deg debris in
+  `avalanche_sar_03`), so people lying or sitting on a slope get `"align": "ground"`.
 - **Waving clips:** `tools/wave_clips_blender.py` keyframes them in Blender
   (headless) on the Lie Down pack's Manny skeleton: the skeleton's reference
   pose turned to face +X, a two-bone arm solve, forearm twist for a forward
@@ -391,6 +400,8 @@ the trail. Its terrain is ForestSAR's (`sim_config/maps/ForestTaiwan/terrain.jso
     on ForestSAR, over the same route in the editor.
 - **Scenarios:** `forest_trail_01` (a lost party) and `forest_trail_02` (a fall
   below the trail), campaign `forest_sar_v2` ([missions.md](missions.md#campaigns)).
+  `forest_trail_03` (campaign `forest_sar_v0.3`) is `forest_trail_01` with Hiker2 lying hurt
+  and Hiker3 sitting: `_01`'s crouch (the Third Person template's) looked odd.
 
 ## ForestFire (Phase 2)
 
@@ -591,6 +602,11 @@ pre-event DEM comes from the same layout (`--stage post` also writes `pre_event_
   `VIVID2_Clue_Backpack_Red`/`_Orange` (a 35 l touring pack) in `/Game/VIVID2/Clues`, coloured with
   the decoys' materials. A pole, a glove or a helmet would be a few pixels from survey height (the
   Payload camera's pixel is about 4.4 cm at 50 m; a clue counts from 80 px), so none is made.
+  From `avalanche_v0.3` on, the skis and the snowboard are the Snow Sports pack's (Fab), with printed
+  topsheets: `VIVID2_Clue_SkiPair_Orange` (orange and purple) and `_Black` (black with yellow lines),
+  two of its 1.8 m skis splayed as the pair above, and `VIVID2_Clue_Board_Blue`, its snowboard with
+  bindings (`tools/build_avalanche.py --steps gear`). VIVID 2's own looked plain next to the hikers.
+  There, all clues are laid on the slope (`"align": "ground"`, as for people), so a ski's ends touch.
 - **Scenarios:** `scenarios/avalanche/avalanche_sar_01.jsonc` (late April, late morning, clear) and
   `_02` (afternoon, light snowfall and haze), campaign `campaigns/avalanche_v1.jsonc`: four people
   a camera can see (one buried to the chest with one arm up; black and light grey jackets as well as
@@ -598,4 +614,8 @@ pre-event DEM comes from the same layout (`--stage post` also writes `pre_event_
   of gear. `avalanche_sar_03` and `_04` (campaign `avalanche_v2`, 2026-11-27) are `_01` and `_02`
   with the person lying on the debris in the `Unconscious` pose instead of `LyingSide` / `LyingBack`;
   `_01` and `_02` stay unchanged, so their saved runs stay valid.
+  `avalanche_sar_05` and `_06` (campaign `avalanche_v0.3`, 2026-12-07) are `_03` and `_04` with that
+  person laid on the slope (`"align": "ground"`): upright, as in `_03` and `_04`, the arm flung out
+  downhill hangs 20-27 cm over the snow and the body looks as if it floats. Their skis and snowboard
+  are the Snow Sports pack's, laid on the slope too.
   The debris and the lower track fall 140 m, so they fly a terrain-following survey.

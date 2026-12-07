@@ -67,6 +67,21 @@ def test_lying_targets_can_be_laid_on_the_slope(root):
     assert "rpy_deg" not in run.resolved_targets()[0]  # no terrain, nothing to lie on
 
 
+def test_clues_can_be_laid_on_the_slope(root):
+    from vivid2.terrain import TerrainModel, slope_rpy_deg
+
+    spec = Scenario.load(root / "scenarios/avalanche/avalanche_sar_05.jsonc").spec
+    n = np.arange(-20, 21)[:, None]
+    plane = TerrainModel(100 + 0.15 * n + 0.05 * n.T, n0=-20.0, e0=-20.0, cell_m=1.0)
+    clue = dict(spec["clues"][0], ned=[3, -4, 0], yaw_deg=260)
+    run = Scenario(dict(spec, clues=[dict(clue, id="Laid", align="ground"),
+                                     {k: v for k, v in dict(clue, id="Flat").items() if k != "align"}])).expand(seeds=[0])[0]
+    laid, flat = run.resolved_clues(plane)
+    assert "rpy_deg" not in flat and laid["ned"] == flat["ned"]
+    assert laid["rpy_deg"] == pytest.approx(slope_rpy_deg(plane, 3, -4, 260))  # as a target lying there
+    assert "rpy_deg" not in run.resolved_clues()[0]  # no terrain, nothing to lie on
+
+
 def test_paired_lights_and_frozen_v1(root):
     v1 = Campaign.load(root / "campaigns/forest_sar_v1.jsonc")  # lists its scenarios: new ones mustn't join it
     assert {s.id for s in v1.scenarios} == {"forest_clearing_01", "forest_fog_01", "forest_hiker_01",

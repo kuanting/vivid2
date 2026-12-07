@@ -26,6 +26,9 @@ Steps (run some with --steps; each can be rerun):
     clues     the ski gear (tools/ski_gear_blender.py's FBX in SourceData/Clues) as static meshes in
               /Game/VIVID2/Clues and one blueprint per coloured clue (VIVID2_Clue_<Item>_<Colour>), its
               slots filled with the decoys' colour materials
+    gear      the ski gear of avalanche_v0.3 on, from the Snow Sports pack (Fab, local): blueprints
+              VIVID2_Clue_SkiPair_<Orange|Black> (two of its skis, splayed) and VIVID2_Clue_Board_Blue
+              (its snowboard) in /Game/VIVID2/Clues, with the pack's printed topsheets
     debris    about 1,900 snow blocks over the debris, bigger towards the toe and the edges (slow: one
               MCP call per actor, about 20 minutes)
     scatter   rock fragments and broken branches in the debris; rock outcrops, rock bands on steep
@@ -509,6 +512,46 @@ def step_clues(m: Mcp) -> None:
         print(f"{path}: {item}, {', '.join(f'{k} {v}' for k, v in colours.items())}")
 
 
+# The ski gear of avalanche_v0.3 on: the Snow Sports pack's skis and snowboard (Fab, "Vehicles VOL 20 -
+# Snow Sports"; local, not committed), printed topsheets in place of the plain colours of the gear above.
+# The pack's ski lies along Y, so each turns 90 deg (the clues lie along X, as the gear above). A pair
+# lies splayed, about as wide as the pair above (62 cm).
+SNOW = "/Game/VEHICLES/VOL20_SnowSports"
+PACK_SKI, PACK_BOARD = f"{SNOW}/Meshes/LP/SM_Ski_01a", f"{SNOW}/Meshes/LP/SM_Snowboard_01a"
+SKI_PAIR = [("SkiL", (0.0, -14.0, 0.0), 95.0), ("SkiR", (10.0, 14.0, 0.0), 87.0)]  # name, offset cm, yaw
+GEAR = {  # blueprint -> [(component, mesh, material, offset cm, yaw)]
+    "VIVID2_Clue_SkiPair_Orange": [(c, PACK_SKI, f"{SNOW}/Materials/MI_Ski_01b", o, y) for c, o, y in SKI_PAIR],
+    "VIVID2_Clue_SkiPair_Black": [(c, PACK_SKI, f"{SNOW}/Materials/MI_Ski_01a", o, y) for c, o, y in SKI_PAIR],
+    "VIVID2_Clue_Board_Blue": [("Board", PACK_BOARD, f"{SNOW}/Materials/MI_Snow_Board_01b", (0.0, 0.0, 0.0), 0.0)],
+}
+
+
+def step_gear(m: Mcp) -> None:
+    if not m.tool(A, "exists", {"path": PACK_SKI}):
+        raise RuntimeError(f"the Snow Sports pack is not in the project ({PACK_SKI})")
+    for name, parts in GEAR.items():
+        path = f"{CLUE_DIR}/{name}"
+        bp = obj(path)
+        new = not m.tool(A, "exists", {"path": path})
+        if new:
+            m.tool(BP, "create", {"folder_path": CLUE_DIR, "asset_name": name, "asset_type": {"refPath": "/Script/Engine.Actor"}})
+        for comp_name, mesh, mat, (x, y, z), yaw in parts:
+            comp = {"refPath": f"{path}.{name}_C:{comp_name}_GEN_VARIABLE"}
+            if new:
+                comp = m.tool(ACTOR, "add_component", {"owner": bp, "name": comp_name,
+                                                       "component_type": {"refPath": "/Script/Engine.StaticMeshComponent"}})
+            setp(m, comp, OverrideMaterials=[])
+            setp(m, comp, StaticMesh=obj(mesh)["refPath"])
+            setp(m, comp, OverrideMaterials=[obj(mat)["refPath"]])
+            setp(m, comp, RelativeLocation={"X": x, "Y": y, "Z": z}, RelativeRotation={"Pitch": 0, "Yaw": yaw, "Roll": 0})
+            bi = getp(m, comp, "bodyInstance")["bodyInstance"]
+            bi.update(COLLISION)
+            setp(m, comp, BodyInstance=bi)
+        m.tool(BP, "compile_blueprint", {"blueprint": bp})
+        m.tool(A, "save_assets", {"asset_paths": [path]})
+        print(f"{path}: {', '.join(f'{c} {mat.rsplit(chr(47), 1)[-1]}' for c, _, mat, _, _ in parts)}")
+
+
 # -- debris, rocks and dwarf pine ----------------------------------------------------------------------
 
 BLOCK_MAT = "/Game/VIVID2/Materials/M_VIVID2_SnowBlock"
@@ -904,7 +947,7 @@ def step_scatter(m: Mcp) -> None:
 
 
 STEPS = {"level": step_level, "check": step_check, "textures": step_textures, "ground": step_ground,
-         "clues": step_clues, "debris": step_debris, "scatter": step_scatter}
+         "clues": step_clues, "gear": step_gear, "debris": step_debris, "scatter": step_scatter}
 
 
 def main(argv=None) -> int:

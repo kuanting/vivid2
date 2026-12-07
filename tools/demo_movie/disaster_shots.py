@@ -652,11 +652,17 @@ def _wrap(s: str, width: int) -> str:
     return ds._wrap(s, width)
 
 
+CLUE_WORDS = {"SkiPair": "skis", "Board": "snowboard"}  # the Snow Sports pack's gear (avalanche_v0.3)
+
+
 def clue_name(asset: str) -> str:
-    """'VIVID2_Decoy_SleepingBag_Blue' -> 'sleeping bag'; 'VIVID2_Clue_Skis_Orange' -> 'skis'."""
+    """'VIVID2_Decoy_SleepingBag_Blue' -> 'sleeping bag'; 'VIVID2_Clue_Skis_Orange' and
+    'VIVID2_Clue_SkiPair_Orange' -> 'skis'."""
     import re
     parts = asset.split("_")
     word = parts[2] if len(parts) > 2 else asset
+    if word in CLUE_WORDS:
+        return CLUE_WORDS[word]
     return " ".join(w.lower() for w in re.findall(r"[A-Z][a-z]*", word)) or word.lower()
 
 

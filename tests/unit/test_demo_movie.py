@@ -207,6 +207,8 @@ def test_clue_names():
     from demo_movie.disaster_shots import clue_name
     assert clue_name("VIVID2_Decoy_SleepingBag_Blue") == "sleeping bag"
     assert clue_name("VIVID2_Clue_Skis_Orange") == "skis"
+    assert clue_name("VIVID2_Clue_SkiPair_Black") == "skis"
+    assert clue_name("VIVID2_Clue_Board_Blue") == "snowboard"
     assert clue_name("VIVID2_Clue_Backpack_Red") == "backpack"
 
 
@@ -279,6 +281,12 @@ def test_forest_film_reads_the_ai_models_own_words():
     desc = "rocks near (620,215), and a small dark-green figure-like shape near (775,253) is too ambiguous"
     assert described_point(desc, rec, (1458, 344, 1510, 389)) == pytest.approx([1488.0, 364.32])
     assert described_point("rocks near (100,100)", rec, (1458, 344, 1510, 389)) is None
+    # and what it took that shape for, when its words say
+    from demo_movie.forest_plan import described_as
+    desc = "small grey objects near (523,697) and (210,466) look like rocks, no person-colored clothing visible"
+    pt = described_point(desc, rec, (990, 990, 1020, 1020))
+    assert pt is not None and described_as(desc, rec, pt) == "rock"
+    assert described_as("a small object near (885,705) is indistinct", rec, [1699.2, 1015.2]) is None
     # its map: points drawn where the stack's own map images put them (the yellow search-area edge)
     meta = {"search_area": {"polygon_ne": [[-150, -100], [150, -100], [150, 100], [-150, 100]], "ground_down_m": 0},
             "start_ned": [0.0, 0.0, -1.0]}
@@ -315,3 +323,14 @@ def test_films_name_no_model_and_damage_words():
     assert damage_words(run) == {"debris": "half the debris mapped", "gear": "the skis found, not the backpack",
                                  "buried": "one buried victim inside the map"}
     assert found_clue(run, ("Pack1", "Skis1")) == "Skis1"
+
+
+def test_placed_keeps_a_slope_laid_targets_roll_and_pitch():
+    from demo_movie import planlib as pl
+
+    upright = pl.placed({"id": "Hiker1", "asset": "A", "ned": [1, 2, -3], "yaw_deg": 40}, "/Game/T")
+    assert upright["rotation"] == [0.0, 0.0, 40.0]
+    assert upright["location"] == [100.0, 200.0, 300.0]
+    laid = pl.placed({"id": "Hiker2", "asset": "A", "ned": [1, 2, -3], "yaw_deg": 40, "rpy_deg": [5.7, -6.3, 40.0]},
+                     "/Game/T")
+    assert laid["rotation"] == [5.7, -6.3, 40.0]  # an Unreal rotator's roll, pitch, yaw are the NED ones

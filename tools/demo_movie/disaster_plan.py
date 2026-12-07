@@ -26,8 +26,11 @@ from demo_movie.story import Story
 ANIM = {
     "wave2": "/Game/VIVID2/Targets/Anims/VIVID2_Wave_TwoArms_Anim",
     "wave1": "/Game/VIVID2/Targets/Anims/VIVID2_Wave_OneArm_Anim",
+    "hurt": "/Game/MorbidMotions_Pack/Animations/anim_22",   # near-still loops (breathing, pain): Morbid Motions
+    "sit": "/Game/MorbidMotions_Pack/Animations/anim_03_B",
 }
 WAVES = {"Waving": ANIM["wave2"], "WavingOneArm": ANIM["wave1"]}
+MOVES = dict(WAVES, LyingHurt=ANIM["hurt"], Sitting=ANIM["sit"])  # poses whose clip plays in a shot
 PROPS = pl.PROP_DEG_PER_FRAME
 DRONE = "Drone1"
 MAP_HALF_EXTENT_M = 488.0  # the maps are 1008 m square around the origin: keep the plate inside them
@@ -78,9 +81,10 @@ def pose_kind(asset: str) -> str:
 
 
 def person_track(p: Dict[str, Any], n: int) -> Dict[str, Any]:
-    """A person in a shot: waving people wave (their benchmark pose is a still of the same clip)."""
+    """A person in a shot: waving people wave, and the hurt and the sitting breathe and stir (their benchmark
+    pose is a still of the same clip; each loops seamlessly from its start)."""
     tr = {"actor": p["id"]}
-    clip = WAVES.get(pose_kind(p["asset"]))
+    clip = MOVES.get(pose_kind(p["asset"]))
     if clip:
         tr["anims"] = [{"clip": clip, "start": 0, "end": n}]
     return tr

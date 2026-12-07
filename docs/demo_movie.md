@@ -117,9 +117,10 @@ Two more two-minute films, one per disaster scene, made with the same tools (`--
 of the `vlm` stack with `claude-opus-5-5`, flown for the films with one-run campaigns (the defaults in
 `film.py`'s `FILMS`), after closer looks began aiming the search camera at the candidate (so the person is in
 the middle of the close-ups):
-- avalanche: `runs/films_v2_avalanche/...`, flown on 2026-11-27 with the injured skier in the `Unconscious`
-  pose (it flew `avalanche_sar_01` edited that way; that setup is now `avalanche_sar_03`, and `_01` is back
-  as `avalanche_v1` flew it);
+- avalanche: `runs/films_v3_avalanche/...`, flown on 2026-12-07 on `avalanche_sar_05`: the injured skier laid
+  on the slope (upright, in the 2026-11-27 run `runs/films_v2_avalanche/...`, the arm flung out downhill hung
+  over the snow and he looked as if he floated; that cut is `runs/_film/avalanche/avalanche_v3_floating.mp4`),
+  and the Snow Sports pack's skis;
 - landslide: `runs/films_v3_landslide/...`, flown again on 2026-11-29 on the landslide's mud look (2026-11-28,
   see environments.md), so the photos on screen match the rendered scenery. The 2026-11-27 run
   (`runs/films_v2_landslide/...`) saw the pale debris. Every word, point, closer look, position and
@@ -131,7 +132,8 @@ Each film has four acts:
 1. the disaster:
    - landslide: a before/after wipe on the twin maps LandslideBefore and Landslide;
    - avalanche: the aftermath;
-   - then the people in their benchmark places, waving with VIVID 2's own clips;
+   - then the people in their benchmark places, waving with VIVID 2's own clips (people lying hurt or sitting,
+     in the Morbid Motions poses, play those clips: they breathe and stir; `disaster_plan.MOVES`);
 2. the search: one drone, terrain following (logged height profile), the time-lapse map, live search photos,
    then one of two live captures (the sensor quad over the landslide debris; the gimbal zooming onto the
    buried skier);
@@ -185,21 +187,24 @@ a run does), and fly over the terrain (`transit`) instead of straight through a 
 
 A film of about two and a half minutes (`--name forest`) about the [AI pilot](ai_pilot.md): the AI model plans its
 own routes and heights on a map of its own photos, and decides every closer look. It re-enacts
-`forest_trail_01-b5623034`, the clear-morning run of the AI pilot's `forest_sar_v2` campaign (flown 2026-12-03:
-the run with the most route plans, eight, and no false alarm). Every route, height, word, point and decision on
-screen is the AI model's real answer during that run (`plans.jsonl`, `decisions.jsonl`, and the map images it
-was sent, `agent_files/pilot_maps/`). On screen it is "the AI model", never named.
+`forest_trail_03-93ee9c9f` (`runs/films_v3_forest/...`, flown 2026-12-07): `forest_trail_03` on the clear
+morning, the setup of `forest_sar_v0.3`'s first run, with one hiker lying hurt and one sitting in a clearing. The
+AI model found one of the three: it had both others in plain view (up to 661 and 488 pixels) and flew on. Every
+route, height, word, point and decision on screen is the AI model's real answer during that run (`plans.jsonl`,
+`decisions.jsonl`, and the map images it was sent, `agent_files/pilot_maps/`). On screen it is "the AI model",
+never named. The 2026-12-03 cut (`runs/_film/forest/forest_v1_crouch.mp4`) re-enacted `forest_sar_v2`'s
+`forest_trail_01-b5623034`, two finds and one miss, with the crouching hiker.
 
 It has five acts:
 1. the call: the forest and the trail; the three hikers where the scenario puts them; what the AI model knows at
    take-off (the search area and the launch point, nothing else);
 2. an AI pilot: the take-off; its first plan (the map image it was sent, the route and height it chose, its note);
-   a lane 60 m up with the run's photos; its photo map growing as it flies;
+   a lane at its survey height with the run's photos; its photo map growing as it flies;
 3. its decisions: a sighting and its decision to fly closer, the closer look, the report and the return to its
-   route, a closer look at a red backpack it dismisses, the second find;
-4. the third hiker: its new plan (lower), the drone passing 40 m over the hiker in green, the AI model's words on
-   the photos in which it described a shape there and flew on, its last plans, and its last closer look, at a
-   green tent it had dismissed before, after which it ends the mission;
+   route, a closer look at a red backpack it dismisses, and a second find if the run has one;
+4. the hikers it missed: its new plan, then for each of them the drone passing over them and the AI model's own
+   words on its photo of them (with the shape it described there, if it did; its words on another spot are left
+   out), its last plans, and its last closer look and how the mission ended;
 5. the scorecard and the ForestTaiwan leaderboard (stacks, not models).
 
 The growing map is rebuilt for the film from the run's photos and camera poses, the way the stack builds it

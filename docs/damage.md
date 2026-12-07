@@ -31,7 +31,8 @@ A scenario turns the task on with a `damage` block and asks for some of four pro
 Reports go through `ctx.report_damage(report)` (all four types are in `vivid2.stack.base`).
 
 ```jsonc
-"clues": [{"id": "Pack1", "asset": "...", "ned": [42, -48, 0], "kind": "backpack"}],
+"clues": [{"id": "Pack1", "asset": "...", "ned": [42, -48, 0], "kind": "backpack",
+           "align": "ground"}],               // optional: laid on the slope, like a target lying there
 "damage": {
   "products": ["areas", "roads", "buildings", "clues"],
   "area_classes": ["debris"],             // default: every class in the map's ground truth

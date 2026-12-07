@@ -35,20 +35,21 @@ RUNS = Path(os.environ.get("VIVID2_RUNS_DIR") or ROOT / "runs")
 
 # the films: the run each one re-enacts by default, and the map the editor opens for it. The disaster films
 # re-enact runs of the vlm stack with claude-opus-5-5, flown for the films with campaigns of one run each,
-# after closer looks began aiming at the candidate: the avalanche on 2026-11-27 (films_v2_avalanche; the
-# injured skier in the Unconscious pose: today's avalanche_sar_03), the landslide on 2026-11-29 on its mud
-# look (films_v3_landslide).
+# after closer looks began aiming at the candidate: the avalanche on 2026-12-07 (films_v3_avalanche:
+# avalanche_sar_05, the injured skier laid on the slope, the Snow Sports pack's skis), the landslide on
+# 2026-11-29 on its mud look (films_v3_landslide).
 FILMS = {
     "golden_hour": {"level": "/Game/VIVID2/Maps/ForestFire"},
     "landslide": {"level": "/Game/VIVID2/Maps/Landslide",
                   "run": "films_v3_landslide/films_v3_landslide/vlm-claude-opus-5-5/landslide_sar_01-10a3b3e0"},
     "landslide_before": {"level": "/Game/VIVID2/Maps/LandslideBefore"},
     "avalanche": {"level": "/Game/VIVID2/Maps/Avalanche",
-                  "run": "films_v2_avalanche/films_v2_avalanche/vlm-claude-opus-5-5/avalanche_sar_01-018c61f1"},
-    # "Under the Canopy": the AI pilot's clear-morning run of forest_sar_v2 (2026-12-03), the run of the four
-    # with the most route plans (8) and no false alarm
+                  "run": "films_v3_avalanche/films_v3_avalanche/vlm-claude-opus-5-5/avalanche_sar_05-2b41dd2d"},
+    # "Under the Canopy": the AI pilot on forest_trail_03 on the clear morning (2026-12-07, films_v3_forest; as
+    # forest_sar_v0.3's first run): one of three found. The 2026-12-03 cut re-enacted forest_sar_v2's
+    # forest_trail_01-b5623034, with the crouching hiker
     "forest": {"level": "/Game/VIVID2/Maps/ForestTaiwan",
-               "run": "forest_sar_v2_ai_pilot/forest_sar_v2/ai_pilot-claude-opus-5-5/forest_trail_01-b5623034"},
+               "run": "films_v3_forest/films_v3_forest/ai_pilot-claude-opus-5-5/forest_trail_03-93ee9c9f"},
 }
 DISASTERS = ("landslide", "avalanche")
 

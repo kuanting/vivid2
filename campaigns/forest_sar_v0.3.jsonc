@@ -1,0 +1,9 @@
+// Forest S&R benchmark v0.3 on the ForestTaiwan map: forest_trail_03 is v2's forest_trail_01 with Hiker2
+// lying hurt on their side (v2: the template's crouch, which looked odd) and Hiker3 sitting in the
+// clearing (v2: standing), both from the Morbid Motions pack; forest_trail_02 is as in v2. v2's
+// scenarios stay unchanged, so their saved runs stay valid.
+{
+  "name": "forest_sar_v0.3",
+  "sim_config_dir": "../sim_config",
+  "scenarios": ["../scenarios/forest_sar/forest_trail_03.jsonc", "../scenarios/forest_sar/forest_trail_02.jsonc"]
+}

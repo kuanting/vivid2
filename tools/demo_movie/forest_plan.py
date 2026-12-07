@@ -1,6 +1,6 @@
 """The story shots of "Under the Canopy" (ForestTaiwan), planned from a real run of the AI pilot
 (``film.FILMS["forest"]``: the agent ``ai_pilot`` with the AI model planning its own routes and heights and
-deciding every closer look, in campaign ``forest_sar_v2``).
+deciding every closer look; forest_trail_03 in campaign ``films_v3_forest``, as in ``forest_sar_v0.3``).
 
 Built like the disaster films (``disaster_plan.py``): the drone flies its logged path (one key per film
 frame), people and decoys stand where the run placed them, and a shot that re-enacts part of the run maps
@@ -31,9 +31,12 @@ FRAMES = {"forest": {"T01": 240, "T02": 105, "T03": 105, "T04": 120, "T05": 150,
 # ground at the eye m, aim height above the person's feet m, focal mm), chosen from the probe renders
 PEOPLE_CAMS: Dict[str, Tuple[float, float, float, float, float]] = {
     "Hiker1": (270.0, 8.0, 2.0, 1.1, 35.0),   # waving, facing the camera, bamboo in front
-    "Hiker3": (240.0, 8.0, 2.0, 1.0, 35.0),   # standing in the clearing between the thickets
-    "Hiker2": (300.0, 8.0, 1.8, 0.6, 35.0),   # crouching under the trees, ferns in front
+    "Hiker3": (110.0, 7.0, 1.6, 0.5, 35.0),   # sitting in the clearing, a bamboo thicket behind (forest_trail_03)
+    "Hiker2": (240.0, 7.0, 1.6, 0.25, 35.0),  # lying hurt at the crown's edge, seen from the feet (forest_trail_03)
 }
+# forest_trail_01 (the 2026-12-03 film) had Hiker3 standing, camera (240, 8, 2.0, 1.0), and Hiker2 crouching,
+# (300, 8, 1.8, 0.6)
+INTRO = ("Hiker1", "Hiker3", "Hiker2")  # the order the film introduces the party in
 LAUNCH_CAM = (30.0, 7.0)  # the take-off, seen from this bearing (deg) and distance (m) off the pad
 
 
@@ -106,7 +109,7 @@ def forest_plan(story: Story, film: Dict[str, Any]) -> Dict[str, Any]:
 
     sh.add("T01", crane(rig, F["T01"]), focal=24.0, aperture=11.0)
     # the three hikers where the run placed them, in the order the film introduces them
-    for sid, tid in (("T02", film["first"]), ("T03", film["second"]), ("T04", film["missed"])):
+    for sid, tid in zip(("T02", "T03", "T04"), film["intro"]):
         person_shot(sh, rig, sid, P[tid], PEOPLE_CAMS[tid])
 
     # T05 the take-off from the launch clearing (real time)
@@ -124,11 +127,15 @@ def forest_plan(story: Story, film: Dict[str, Any]) -> Dict[str, Any]:
     t0 = first_goto(story, v1["start"]) + 1.0
     drone_follow(sh, rig, "T08", story, P[film["first"]]["ned"], t0, v1["end"] - 1.0, P[film["first"]])
 
-    # T09 the second person found: the end of its closer look, over the drone's shoulder (real time)
-    v2 = look_of(story, film["second_sighting"])
-    t1 = v2["end"] - 1.0
-    drone_follow(sh, rig, "T09", story, P[film["second"]]["ned"], t1 - F["T09"] / 30.0, t1, P[film["second"]],
-                 back=8.0, up=4.0, aim=0.5, orbit_deg=35.0)
+    # T09 the second person found: the end of its closer look, over the drone's shoulder (real time); with one
+    # find, the drone passing over the second person it missed, as T11
+    if film["second"]:
+        v2 = look_of(story, film["second_sighting"])
+        t1 = v2["end"] - 1.0
+        drone_follow(sh, rig, "T09", story, P[film["second"]]["ned"], t1 - F["T09"] / 30.0, t1, P[film["second"]],
+                     back=8.0, up=4.0, aim=0.5, orbit_deg=35.0)
+    elif len(film["missed"]) > 1:
+        miss_pass(sh, rig, "T09", story, P[film["missed"][1]], film["miss_t"][film["missed"][1]])
 
     # T10 a closer look at a red speck: a backpack (4x)
     vd = look_of(story, film["dismissed"])
@@ -136,21 +143,25 @@ def forest_plan(story: Story, film: Dict[str, Any]) -> Dict[str, Any]:
     t1 = vd["end"] - 1.0
     drone_follow(sh, rig, "T10", story, spot, t1 - 4 * F["T10"] / 30.0, t1)
 
-    # T11 the miss: riding behind the drone as it passes 40 m over the crouching hiker (real time)
-    tm = film["miss_t"]
-    drone_follow(sh, rig, "T11", story, P[film["missed"]]["ned"], tm - F["T11"] / 60.0, tm + F["T11"] / 60.0,
-                 P[film["missed"]], back=8.0, up=6.0, aim=0.55, focal=35.0)
+    # T11 the miss: riding behind the drone as it passes over the (first) hiker it missed (real time)
+    miss_pass(sh, rig, "T11", story, P[film["missed"][0]], film["miss_t"][film["missed"][0]])
 
-    # T12 the last closer look and the end of the mission: the AI model ends it there (4x)
+    # T12 the last closer look (4x), up to its end (or the mission's, if the AI model ended it there)
     vl = look_of(story, film["last"])
     spot = D.get(film.get("last_decoy") or "", {}).get("ned") or vl["candidate"]
-    t1 = story.end_rt
+    t1 = min(story.end_rt, (vl["end"] or story.end_rt) + 1.0)
     drone_follow(sh, rig, "T12", story, spot, t1 - 4 * F["T12"] / 30.0, t1, orbit_deg=25.0)
 
     keys, plate = map_plate(meta, ground)
     sh.add("MAP", keys, focal=plate["focal"], aperture=16.0, map_plate=plate)
     return pl.plan_doc("forest", actors + sh.cams, sh.shots, story_notes=story.notes,
                        level=pl.film_levels(meta.get("map") or "ForestTaiwan"))
+
+
+def miss_pass(sh: Shots, rig: Rig2, sid: str, story: Story, p: Dict[str, Any], tm: float) -> None:
+    """Riding behind the drone as it passes over a person it missed, around run time ``tm`` (real time)."""
+    n = sh.frames[sid]
+    drone_follow(sh, rig, sid, story, p["ned"], tm - n / 60.0, tm + n / 60.0, p, back=8.0, up=6.0, aim=0.55, focal=35.0)
 
 
 def nearest(items: Sequence[Dict[str, Any]], ne: Sequence[float], within: float) -> Optional[str]:
@@ -168,6 +179,27 @@ def described_point(desc: str, rec: Dict[str, Any], box: Sequence[float], pad: f
         u, v = int(m.group(1)) / 1000.0 * rec["width"], int(m.group(2)) / 1000.0 * rec["height"]
         if box[0] - pad <= u <= box[2] + pad and box[1] - pad <= v <= box[3] + pad:
             return [u, v]
+    return None
+
+
+def described_as(desc: str, rec: Dict[str, Any], point: Sequence[float], tol: float = 2.0) -> Optional[str]:
+    """What the AI model took the shape at ``point`` (frame pixels, from ``described_point``) for, if its words say:
+    "small grey objects near (523,697) and (210,466) look like rocks" -> "rock"; else None."""
+    import re
+    pat = r"\((\d{1,4})\s*,\s*(\d{1,4})(?:\s*px)?\)"
+    desc = desc or ""
+    flat = re.sub(pat, lambda m: "(" + "x" * (len(m.group(0)) - 2) + ")", desc)  # no commas inside coordinates
+    for m in re.finditer(pat, desc):
+        u, v = int(m.group(1)) / 1000.0 * rec["width"], int(m.group(2)) / 1000.0 * rec["height"]
+        if abs(u - point[0]) > tol or abs(v - point[1]) > tol:
+            continue
+        start = max(flat.rfind(d, 0, m.start()) for d in ";.,") + 1
+        ends = [k for k in (flat.find(d, m.end()) for d in ";.,") if k >= 0]
+        clause = flat[start:min(ends) if ends else len(flat)]
+        k = re.search(r"\blooks? like (?:a |an )?([a-z]+)", clause)
+        if k:
+            w = k.group(1)
+            return w[:-1] if w.endswith("s") and not w.endswith("ss") else w
     return None
 
 
@@ -226,29 +258,31 @@ def calm_time(story: Story, until: float, dur: float = 5.0, margin: float = 3.0)
 
 
 def forest_beats(story: Story) -> Dict[str, Any]:
-    """What the film follows in this run: the two people found (in the order found), the person missed and
-    the photos of them the film shows (``miss_photos``), a dismissed closer look at a decoy (the first), the
-    last closer look (which ended the mission), and a calm stretch of the first route for the chase."""
+    """What the film follows in this run: the people found (in the order found: one or two), the people missed
+    (in the order its photos first show them) and the photos of them the film shows (``miss_photos``), a
+    dismissed closer look at a decoy (the first), the last closer look, and a calm stretch of the first route
+    for the chase."""
     run = story.run
     found = sorted(story.finds, key=lambda t: story.finds[t].report_rt)
-    if len(found) < 2:
-        raise ValueError(f"the film follows two finds; this run found {found}")
-    missed = [t["id"] for t in run.meta["targets"] if t["id"] not in story.finds]
-    if not missed:
+    if not found:
+        raise ValueError("the film follows a find; this run found no one")
+    photos = {t["id"]: miss_photos(story, t["id"]) for t in run.meta["targets"] if t["id"] not in story.finds}
+    if not photos:
         raise ValueError("the film follows a person the run missed; this run found everyone")
-    miss = missed[0]
+    missed = sorted(photos, key=lambda t: photos[t][0][0]["rt"])
     decoys = run.meta.get("distractors") or []
     empty = [v for v in story.looks if v["found"] is None and not v.get("confirmed")]
     if len(empty) < 2:
         raise ValueError("the film needs two dismissed closer looks")
-    photos = miss_photos(story, miss)
     plans = [run.rt(p["t"]) for p in run.log["plans"]]
-    return {"first": found[0], "second": found[1], "missed": miss,
+    second = found[1] if len(found) > 1 else None
+    return {"intro": list(INTRO), "first": found[0], "second": second, "missed": missed,
             "first_sighting": story.finds[found[0]].survey_frame,
-            "second_sighting": story.finds[found[1]].survey_frame,
+            "second_sighting": story.finds[second].survey_frame if second else None,
             "dismissed": empty[0]["frame_id"], "dismissed_decoy": nearest(decoys, empty[0]["candidate"], 5.0),
             "last": story.looks[-1]["frame_id"], "last_decoy": nearest(decoys, story.looks[-1]["candidate"], 5.0),
-            "miss_frames": [[f["frame_id"], pt] for f, pt in photos], "miss_t": float(photos[0][0]["rt"]),
+            "miss_frames": {t: [[f["frame_id"], pt] for f, pt in photos[t]] for t in missed},
+            "miss_t": {t: float(photos[t][0][0]["rt"]) for t in missed},
             "chase_t": float(calm_time(story, plans[1] if len(plans) > 1 else story.end_rt))}
 
 

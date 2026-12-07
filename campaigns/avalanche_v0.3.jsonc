@@ -1,0 +1,10 @@
+// Avalanche S&R and damage mapping on the Avalanche map, v0.3: avalanche_sar_05 and _06 are v2's _03 and _04
+// with the people collapsed face down laid on the slope ("align": "ground"; upright on the debris's
+// 8 deg slope, the arm flung out downhill hung 20-27 cm over the snow), and the Snow Sports pack's skis
+// and snowboard in place of VIVID 2's plain-coloured ones. v2's scenarios stay unchanged, so their saved
+// runs stay valid.
+{
+  "name": "avalanche_v0.3",
+  "sim_config_dir": "../sim_config",
+  "scenarios": ["../scenarios/avalanche/avalanche_sar_05.jsonc", "../scenarios/avalanche/avalanche_sar_06.jsonc"]
+}

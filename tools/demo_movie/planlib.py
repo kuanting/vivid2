@@ -28,9 +28,14 @@ def sun_of(time_of_day: str) -> Dict[str, Any]:
 
 
 def placed(meta_obj: Dict[str, Any], folder: str, name: Optional[str] = None, asset: Optional[str] = None) -> Dict[str, Any]:
-    """A benchmark blueprint where the run spawned it (meta positions are terrain-snapped NED)."""
+    """A benchmark blueprint where the run spawned it (meta positions are terrain-snapped NED).
+
+    A target laid on the slope (``align: "ground"``) keeps the run's roll and pitch: an Unreal rotator's
+    roll, pitch and yaw are the NED ones (see ``ue_coords.quat_ned_to_rotator``)."""
+    rpy = meta_obj.get("rpy_deg")
+    rotation = [float(v) for v in rpy] if rpy else [0.0, 0.0, float(meta_obj.get("yaw_deg", 0.0))]
     return {"name": name or meta_obj["id"], "kind": "bp", "class": f"{folder}/{asset or meta_obj['asset']}",
-            "location": list(uc.ned_to_ue_cm(meta_obj["ned"])), "rotation": [0.0, 0.0, float(meta_obj.get("yaw_deg", 0.0))]}
+            "location": list(uc.ned_to_ue_cm(meta_obj["ned"])), "rotation": rotation}
 
 
 def scene_actors(meta: Dict[str, Any], hikers: bool = True, decoys: bool = True, fires: bool = True,

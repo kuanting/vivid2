@@ -154,6 +154,8 @@
           "yaw_deg": {"type": "number", "default": 0},
           "scale": {"$ref": "#/$defs/vec3"},
           "kind": {"enum": ["ski", "ski_pole", "glove", "backpack", "helmet", "clothing", "vehicle", "other"]},
+          "align": {"enum": ["upright", "ground"], "default": "upright",
+                    "description": "upright (default): only turned by yaw_deg; ground: also tilted to the slope under it, so a ski lies flat on it"},
           "description": {"type": "string"}
         }
       }
