@@ -61,6 +61,7 @@ nav:
       - Reference stacks: stacks.md
       - The AI pilot: ai_pilot.md
       - Adding your stack: adding_a_dut.md
+      - VIVID 2 Lite: lite.md
   - Internals:
       - Architecture: architecture.md
       - Building environments: environments.md

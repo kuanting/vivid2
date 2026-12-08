@@ -5,6 +5,7 @@
     vlm            lawnmower + VLM reasoner on raw frames            (VLM-only stack)
     hybrid         lawnmower + ONNX YOLO detector + VLM verification (detector proposes, VLM decides)
     survey         lawnmower, records every frame, no decisions      (frame bank for offline VLM comparison)
+    plan           flies a VIVID 2 Lite plan (--plan FILE), optional detector (--yolo-model)  (course fly-off)
 
 With ``--team central`` or ``--team dist`` (scenarios with ``fleet.size``), any of the search stacks
 flies as a team: each drone searches its own strip at its own height and shares its finds
@@ -24,7 +25,7 @@ from vivid2.stack.reference.lowflight import DipSettings, LookAround
 from vivid2.stack.reference.planners import LawnmowerPlanner, StripPlanner
 from vivid2.stack.reference.reasoners import DetectionThresholdReasoner, VLMReasoner
 
-AGENTS = ("coverage_gt", "coverage_yolo", "vlm", "hybrid", "survey", "ai_pilot")
+AGENTS = ("coverage_gt", "coverage_yolo", "vlm", "hybrid", "survey", "ai_pilot", "plan")
 TEAM_MODES = {"central": "central", "dist": "distributed"}  # --team value -> team_mode
 
 
@@ -96,6 +97,14 @@ class AgentFactory:
             raise ValueError("--look-around on looks round from the bottom of each dip: add --dip on")
         if self.look_around and self.kind == "survey":
             raise ValueError("the survey agent records frames; look-around is for the search agents")
+        if self.kind == "plan":
+            if not self.opts.get("plan"):
+                raise ValueError("--agent plan needs --plan FILE (a plan, or a CSV with mission_id,plan)")
+            unsupported = [flag for flag, on in (("--team", self.team is not None), ("--dip", self.dip),
+                                                 ("--look-around", self.look_around),
+                                                 ("--verify", self.opts.get("verify") is not None)) if on]
+            if unsupported:
+                raise ValueError(f"the plan follower flies the plan as given: {', '.join(unsupported)} not supported")
         if self.kind == "ai_pilot":
             unsupported = [flag for flag, on in (("--team", self.team is not None), ("--dip", self.dip),
                                                  ("--look-around", self.look_around),
@@ -110,6 +119,11 @@ class AgentFactory:
     @property
     def name(self) -> str:
         name = vlm_agent_name(self.kind, self._vlm, self.tiles) if self._vlm is not None else self.kind
+        if self.kind == "plan":  # plan-<file stem>[-<detector>]: one folder per student and detector
+            name += "-" + re.sub(r"[^A-Za-z0-9._-]+", "_", Path(self.opts["plan"]).stem)
+            if self.opts.get("yolo_model"):
+                name += "-" + re.sub(r"[^A-Za-z0-9._-]+", "_", Path(self.yolo_model).stem)
+            return name
         if self.kind == "coverage_yolo":
             name += "-" + re.sub(r"[^A-Za-z0-9._-]+", "_", Path(self.yolo_model).stem if Path(self.yolo_model).suffix
                                  else self.yolo_model)
@@ -174,6 +188,8 @@ class AgentFactory:
 
     def __call__(self, run: Run):
         """One Agent, or for ``--team`` a TeamOf (central) or DistributedTeam of one agent per drone."""
+        if self.kind == "plan":
+            return self._plan_agent(run)
         if self.kind == "ai_pilot":
             from vivid2.stack.reference.ai_pilot import PilotAgent, PilotReasoner
 
@@ -188,6 +204,29 @@ class AgentFactory:
         agents = [self._agent(run, StripPlanner(i, n, sidelap=self.sidelap), TeamSearchAgent, index=i, size=n)
                   for i in range(n)]
         return TeamOf(self.name, agents) if TEAM_MODES[self.team] == "central" else DistributedTeam(self.name, agents)
+
+    def _plan_agent(self, run: Run):
+        """The course fly-off: the plan for this run's scenario (``--plan-id``, else the scenario id, picks the
+        row of a CSV), flown as given; with ``--yolo-model`` its detections are reported."""
+        import csv
+
+        from vivid2.stack.reference.plan_follower import PlanFollowerAgent
+        from vivid2.terrain import TerrainModel, terrain_file
+
+        path = Path(self.opts["plan"])
+        text = path.read_text(encoding="utf-8")
+        label = path.stem
+        if path.suffix.lower() == ".csv":
+            want = self.opts.get("plan_id") or run.scenario_id
+            rows = {r["mission_id"]: r["plan"] for r in csv.DictReader(text.splitlines())}
+            if want not in rows:
+                raise ValueError(f"{path} has no plan for mission {want!r}")
+            text, label = rows[want], f"{path.stem}:{want}"
+        tf = terrain_file(Path(__file__).resolve().parents[2] / "sim_config", run.spec["scene"].get("map"))
+        terrain = TerrainModel.load(tf) if tf is not None else None
+        perception = self._yolo() if self.opts.get("yolo_model") else None
+        return PlanFollowerAgent(self.name, text, terrain, frame_period_s=float(self.opts.get("frame_period_s", 1.0)),
+                                 perception=perception, threshold=self.yolo_threshold, plan_label=label)
 
     @property
     def sidelap(self) -> float:

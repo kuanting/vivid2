@@ -1,0 +1,360 @@
+"""Search missions for VIVID 2 Lite: areas, a probability prior, hidden people that can be found, conditions.
+
+A mission gives the student what a search team would know (the area, the home pad, no-fly areas, how many
+people are missing, a probability map of where they may be, the time of day and fog) and hides where the people
+are. People are drawn from the prior itself, so a good prior is worth following, and only where some camera
+position above the trees sees them (``findable``), so every person can be found.
+
+The map knowledge (home pads, candidate areas, features the priors use) comes from VIVID 2's maps:
+the damage ground truth (landslide debris and scar, avalanche deposit, burnt forest), roads and buildings,
+and the ForestTaiwan trail.
+"""
+from __future__ import annotations
+
+import json
+import math
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any, Callable, Dict, List, Optional, Tuple
+
+import numpy as np
+
+from vivid2.lite.core import Camera, Mission, NoFly, Person, Rasters, SensorParams, photo_visibility, point_in_polygon
+
+ROOT = Path(__file__).resolve().parents[3]
+PRIOR_CELL_M = 5.0
+MIN_SEPARATION_M = 15.0
+FIND_MARGIN = 1.25  # a person must reach FIND_MARGIN x the visible threshold from some viewpoint
+
+
+@dataclass
+class MapSetup:
+    name: str
+    home_ne: Tuple[float, float]
+    areas: List[Tuple[float, float, float, float]]  # candidate search boxes n0, n1, e0, e1
+    poses: Dict[str, float]  # pose -> weight
+    times: List[str]  # time of day choices
+    story: str
+    features: Callable[[Rasters], Dict[str, np.ndarray]] = None
+    no_fly: Callable[[np.random.RandomState, Tuple[float, float, float, float]], List[NoFly]] = None
+    lkp_on: Optional[str] = None  # feature the last known point is drawn on
+
+
+def _grid(r: Rasters):
+    nn, ne = r.ground_down.shape
+    return np.meshgrid(r.n0 + np.arange(nn) * r.cell_m, r.e0 + np.arange(ne) * r.cell_m, indexing="ij")
+
+
+def _damage_bits(r: Rasters, map_name: str) -> Dict[int, np.ndarray]:
+    """Area-class bits of the map's damage ground truth, on the rasters' grid."""
+    z = np.load(ROOT / "sim_config" / "maps" / map_name / "damage_gt.npz")
+    cls, n0, e0, cell = z["classes"], float(z["n0"]), float(z["e0"]), float(z["cell_m"])
+    gn, ge = _grid(r)
+    i = np.clip(np.rint((gn - n0) / cell).astype(int), 0, cls.shape[0] - 1)
+    j = np.clip(np.rint((ge - e0) / cell).astype(int), 0, cls.shape[1] - 1)
+    c = cls[i, j]
+    return {b: (c >> b) & 1 > 0 for b in range(4)}
+
+
+def _near_polylines(r: Rasters, lines, dist_m: float) -> np.ndarray:
+    gn, ge = _grid(r)
+    out = np.zeros(gn.shape, bool)
+    for line in lines:
+        pts = np.asarray(line, float)
+        for a, b in zip(pts[:-1], pts[1:]):
+            ab = b - a
+            L2 = float(ab @ ab) or 1e-9
+            t = np.clip(((gn - a[0]) * ab[0] + (ge - a[1]) * ab[1]) / L2, 0, 1)
+            d2 = (gn - a[0] - t * ab[0]) ** 2 + (ge - a[1] - t * ab[1]) ** 2
+            out |= d2 <= dist_m ** 2
+    return out
+
+
+def _landslide_features(r: Rasters) -> Dict[str, np.ndarray]:
+    bits = _damage_bits(r, "Landslide")
+    gt = json.loads((ROOT / "sim_config/maps/Landslide/damage_gt.json").read_text(encoding="utf-8"))
+    roads = _near_polylines(r, [x["polyline_ne"] for x in gt["roads"]], 8.0)
+    houses = _near_polylines(r, [x["footprint_ne"] + x["footprint_ne"][:1] for x in gt["buildings"]], 15.0)
+    return {"debris": bits[1], "scar": bits[0], "road": roads, "houses": houses}
+
+
+def _avalanche_features(r: Rasters) -> Dict[str, np.ndarray]:
+    return {"debris": _damage_bits(r, "Avalanche")[0]}
+
+
+def _wildfire_features(r: Rasters) -> Dict[str, np.ndarray]:
+    burnt = _damage_bits(r, "ForestFire")[0]
+    import cv2
+
+    edge = cv2.dilate(burnt.astype(np.uint8), np.ones((61, 61), np.uint8)) > 0
+    return {"burnt": burnt, "fire_edge": edge & ~burnt}
+
+
+def _taiwan_features(r: Rasters) -> Dict[str, np.ndarray]:
+    lay = json.loads((ROOT / "unreal/VIVID2Env/SourceData/ForestTaiwan/layout.json").read_text(encoding="utf-8"))
+    return {"trail": _near_polylines(r, lay["trail"]["polylines_ne"], 10.0)}
+
+
+def _fire_front_no_fly(rng, box):
+    """The active fire front of the ForestFire map runs north-south 70-130 m east of the start."""
+    n0, n1, e0, e1 = box
+    ceiling = float(rng.choice([30.0, 40.0, 50.0]))
+    return [NoFly([[n0 - 10, 40.0], [n1 + 10, 40.0], [n1 + 10, 130.0], [n0 - 10, 130.0]], ceiling)]
+
+
+def _helicopter_no_fly(rng, box):
+    """Sometimes a rescue helicopter works part of the area: no drones there at any height."""
+    if rng.rand() < 0.5:
+        return []
+    n0, n1, e0, e1 = box
+    w = 40.0
+    if rng.rand() < 0.5:
+        c = rng.uniform(n0 + 0.3 * (n1 - n0), n0 + 0.7 * (n1 - n0))
+        return [NoFly([[c - w, e0 - 30], [c + w, e0 - 30], [c + w, e0 + 0.45 * (e1 - e0)], [c - w, e0 + 0.45 * (e1 - e0)]])]
+    c = rng.uniform(e0 + 0.3 * (e1 - e0), e0 + 0.7 * (e1 - e0))
+    return [NoFly([[n1 + 30, c - w], [n1 - 0.45 * (n1 - n0), c - w], [n1 - 0.45 * (n1 - n0), c + w], [n1 + 30, c + w]])]
+
+
+MAPS: Dict[str, MapSetup] = {
+    "Landslide": MapSetup(
+        "Landslide", (-85.0, 430.5), [(-420, -75, 210, 455), (-460, -180, 180, 420), (-380, -120, 240, 470)],
+        {"waving": 3, "lying": 3, "crouching": 2, "standing": 1}, ["09:30", "12:00", "13:00", "16:00"],
+        "A landslide buried a mountain road and farmhouses. Residents and drivers are missing.",
+        _landslide_features, _helicopter_no_fly, lkp_on="road"),
+    "Avalanche": MapSetup(
+        "Avalanche", (175.0, -425.0), [(-130, 190, -440, -60), (-170, 150, -400, -100), (-100, 230, -460, -160)],
+        {"lying": 3, "crouching": 2, "waving": 2, "standing": 1}, ["10:00", "12:30", "15:30"],
+        "An avalanche ran down a slope used by ski tourers. A party is missing.",
+        _avalanche_features, _helicopter_no_fly, lkp_on="debris"),
+    "ForestFire": MapSetup(
+        "ForestFire", (0.0, 0.0), [(-150, 150, -100, 230), (-200, 100, -120, 200), (-100, 200, -80, 240)],
+        {"standing": 2, "crouching": 2, "lying": 2, "waving": 2}, ["08:30", "13:00", "15:30", "17:00"],
+        "A wildfire is burning east of the trailhead. A fire crew and hikers are out of contact.",
+        _wildfire_features, _fire_front_no_fly, lkp_on="fire_edge"),
+    "ForestTaiwan": MapSetup(
+        "ForestTaiwan", (0.0, 0.0), [(-150, 150, -100, 100), (-100, 250, -120, 120), (-250, 100, -100, 120)],
+        {"standing": 2, "crouching": 2, "sitting": 1, "lying": 2, "waving": 2}, ["09:00", "10:30", "14:30", "17:00"],
+        "Hikers left the trail in a mountain forest and did not come back.",
+        _taiwan_features, _helicopter_no_fly, lkp_on="trail"),
+}
+
+
+# ----------------------------------------------------------------------------------------------------------
+# Priors
+
+
+@dataclass
+class Prior:
+    grid: np.ndarray  # (nN, nE) probability per PRIOR_CELL_M cell, sums to 1 inside the area
+    n0: float
+    e0: float
+    cell_m: float
+    about: Dict[str, Any] = field(default_factory=dict)
+
+    def sample(self, rng: np.random.RandomState) -> Tuple[float, float]:
+        flat = self.grid.ravel()
+        k = int(rng.choice(len(flat), p=flat / flat.sum()))
+        i, j = divmod(k, self.grid.shape[1])
+        return (self.n0 + (i + rng.uniform(-0.5, 0.5)) * self.cell_m,
+                self.e0 + (j + rng.uniform(-0.5, 0.5)) * self.cell_m)
+
+    def meta(self) -> Dict[str, Any]:
+        return {"n0": self.n0, "e0": self.e0, "cell_m": self.cell_m, "shape": list(self.grid.shape), **self.about}
+
+
+def polygon_mask(gn, ge, poly) -> np.ndarray:
+    poly = np.asarray(poly, float)
+    inside = np.zeros(gn.shape, bool)
+    j = len(poly) - 1
+    for i in range(len(poly)):
+        (ni, ei), (nj, ej) = poly[i], poly[j]
+        cond = ((ei > ge) != (ej > ge)) & (gn < (nj - ni) * (ge - ei) / (ej - ei + 1e-12) + ni)
+        inside ^= cond
+        j = i
+    return inside
+
+
+def make_prior(rng, setup: MapSetup, rasters: Rasters, feats: Dict[str, np.ndarray], area) -> Prior:
+    """Mixture of a last-known-point Gaussian, the map's features (blurred) and a uniform floor."""
+    poly = np.asarray(area, float)
+    n0, e0 = poly[:, 0].min(), poly[:, 1].min()
+    nn = int(math.ceil((poly[:, 0].max() - n0) / PRIOR_CELL_M))
+    ne = int(math.ceil((poly[:, 1].max() - e0) / PRIOR_CELL_M))
+    gn, ge = np.meshgrid(n0 + (np.arange(nn) + 0.5) * PRIOR_CELL_M, e0 + (np.arange(ne) + 0.5) * PRIOR_CELL_M,
+                         indexing="ij")
+    inside = polygon_mask(gn, ge, poly)
+    i = np.clip(np.rint((gn - rasters.n0) / rasters.cell_m).astype(int), 0, rasters.ground_down.shape[0] - 1)
+    j = np.clip(np.rint((ge - rasters.e0) / rasters.cell_m).astype(int), 0, rasters.ground_down.shape[1] - 1)
+    names = [k for k, m in feats.items() if m[i, j][inside].any()]
+    lkp_name = setup.lkp_on if setup.lkp_on in names else None
+    # last known point: on the map's lkp feature inside the area if there is one
+    cand = np.argwhere(inside & (feats[lkp_name][i, j] if lkp_name else inside))
+    ci, cj = cand[rng.randint(len(cand))]
+    lkp = (float(gn[ci, cj]), float(ge[ci, cj]))
+    sigma = float(rng.uniform(50, 110))
+    g = np.exp(-((gn - lkp[0]) ** 2 + (ge - lkp[1]) ** 2) / (2 * sigma ** 2))
+    feat = np.zeros_like(g)
+    picked = []
+    if names:
+        for name in rng.permutation(names)[: max(1, rng.randint(1, len(names) + 1))]:
+            feat += feats[name][i, j].astype(float)
+            picked.append(str(name))
+        import cv2
+
+        feat = cv2.GaussianBlur(feat.astype(np.float32), (0, 0), 2.0).astype(float)
+    w_lkp, w_feat = rng.dirichlet([2.0, 2.0 if names else 0.01])
+    w_uni = 0.15
+    parts = [(w_lkp, g), (w_feat, feat), (w_uni, np.ones_like(g))]
+    prior = np.zeros_like(g)
+    for w, comp in parts:
+        s = comp[inside].sum()
+        if s > 0:
+            prior += w * comp / s
+    prior[~inside] = 0
+    prior /= prior.sum()
+    about = {"last_known_ne": [round(lkp[0], 1), round(lkp[1], 1)], "lkp_sigma_m": round(sigma, 1),
+             "features": picked, "weights": {"last_known": round(float(w_lkp), 3),
+                                             "features": round(float(w_feat), 3), "uniform": w_uni}}
+    return Prior(prior.astype(np.float32), float(n0), float(e0), PRIOR_CELL_M, about)
+
+
+# ----------------------------------------------------------------------------------------------------------
+# People
+
+
+def best_view(person: Person, rasters: Rasters, params: SensorParams, camera: Camera, fog: float,
+              clearance_m: float = 5.0) -> Tuple[float, float]:
+    """Highest visible pixels (with its contrast) over a set of camera positions at least ``clearance_m``
+    above everything: straight above at 10-60 m over the local top, and oblique looks from 8 directions."""
+    ground = float(rasters.ground(person.n, person.e)) if person.down is None else person.down
+    pt = np.array([[person.n, person.e, ground - params.centre_m[person.pose]]])
+    best = (0.0, 0.0)
+    for h in (10.0, 20.0, 35.0, 60.0):
+        top = rasters.top_near(person.n, person.e, 3.0)
+        cam = (person.n, person.e, min(top, ground) - h)
+        v = photo_visibility(cam, 0.0, -90.0, [person], pt, rasters, camera, params, fog)[0]
+        if v and v[0] > best[0]:
+            best = v
+    for off in (25.0, 40.0):
+        for az in range(0, 360, 45):
+            a = math.radians(az)
+            cn, ce = person.n + off * math.cos(a), person.e + off * math.sin(a)
+            top = rasters.top_near(cn, ce, 2.0)
+            cd = min(top - clearance_m, ground - 15.0)
+            dn, de, dd = person.n - cn, person.e - ce, pt[0, 2] - cd
+            yaw = math.degrees(math.atan2(de, dn))
+            tilt = -math.degrees(math.atan2(dd, math.hypot(dn, de)))
+            v = photo_visibility((cn, ce, cd), yaw, max(-90.0, tilt), [person], pt, rasters, camera, params, fog)[0]
+            if v and v[0] > best[0]:
+                best = v
+    return best
+
+
+def sample_contrast(rng, tod: str) -> float:
+    """Clear-air contrast of a person against their surroundings (CIELAB Delta E): lognormal fitted to VIVID 2
+    photos (median 22.8, 10th percentile 8.1); a little lower early and late in the day."""
+    hour = int(tod.split(":")[0])
+    median = 22.8 * (0.8 if hour < 9 or hour >= 16 else 1.0)
+    return float(np.clip(median * math.exp(0.81 * rng.randn()), 7.0, 60.0))
+
+
+def place_people(rng, setup: MapSetup, rasters: Rasters, prior: Prior, area, k: int, tod: str, fog: float,
+                 params: SensorParams, camera: Camera, tries: int = 400) -> List[Person]:
+    poses = list(setup.poses)
+    pw = np.array([setup.poses[p] for p in poses], float)
+    people: List[Person] = []
+    for _ in range(tries):
+        if len(people) == k:
+            break
+        n, e = prior.sample(rng)
+        if not point_in_polygon(n, e, area):  # the prior's edge cells overhang the area by half a cell
+            continue
+        if any(math.hypot(n - p.n, e - p.e) < MIN_SEPARATION_M for p in people):
+            continue
+        if math.hypot(n - setup.home_ne[0], e - setup.home_ne[1]) < 30:
+            continue
+        p = Person(f"P{len(people) + 1}", round(n, 2), round(e, 2), str(rng.choice(poses, p=pw / pw.sum())),
+                   round(sample_contrast(rng, tod), 2))
+        px, c = best_view(p, rasters, params, camera, fog)
+        if px >= FIND_MARGIN * camera.min_visible_px and c >= 6.0 * FIND_MARGIN:
+            people.append(p)
+    if len(people) < k:
+        raise RuntimeError(f"could only place {len(people)} of {k} findable people")
+    return people
+
+
+# ----------------------------------------------------------------------------------------------------------
+# Missions
+
+
+def coverage_time_s(area, alt_m: float = 40.0, speed: float = 8.0, sidelap: float = 0.2,
+                    camera: Optional[Camera] = None) -> float:
+    """Time a lawnmower needs to photograph the whole area's bounding box from ``alt_m`` (no transit)."""
+    camera = camera or Camera()
+    poly = np.asarray(area, float)
+    dn, de = np.ptp(poly[:, 0]), np.ptp(poly[:, 1])
+    swath = 2 * alt_m * math.tan(math.radians(camera.fov_deg) / 2) * (1 - sidelap)
+    lanes = math.ceil(min(dn, de) / swath) + 1
+    return (lanes * max(dn, de) + (lanes - 1) * swath) / speed
+
+
+def geofence(area, home_ne, pad_m: float = 15.0) -> List[List[float]]:
+    """Convex hull of the search area and a square around the home pad (counter-clockwise, rounded)."""
+    pts = [tuple(map(float, p)) for p in area]
+    hn, he = home_ne
+    pts += [(hn - pad_m, he - pad_m), (hn + pad_m, he - pad_m), (hn + pad_m, he + pad_m), (hn - pad_m, he + pad_m)]
+    pts = sorted(set(pts))
+
+    def cross(o, a, b):
+        return (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0])
+
+    lower, upper = [], []
+    for p in pts:
+        while len(lower) >= 2 and cross(lower[-2], lower[-1], p) <= 0:
+            lower.pop()
+        lower.append(p)
+    for p in reversed(pts):
+        while len(upper) >= 2 and cross(upper[-2], upper[-1], p) <= 0:
+            upper.pop()
+        upper.append(p)
+    return [[round(a, 1), round(b, 1)] for a, b in lower[:-1] + upper[:-1]]
+
+
+def generate(map_name: str, rasters: Rasters, mission_id: str, seed: int, hard: bool = False,
+             params: Optional[SensorParams] = None, camera: Optional[Camera] = None) -> Tuple[Mission, Prior]:
+    """One mission. ``hard``: dusk or fog, more people under trees, less time."""
+    rng = np.random.RandomState(seed)
+    params = params or SensorParams()
+    camera = camera or Camera()
+    setup = MAPS[map_name]
+    feats = setup.features(rasters) if setup.features else {}
+    n0, n1, e0, e1 = setup.areas[rng.randint(len(setup.areas))]
+    # jitter and shrink the box a little so missions differ
+    dn, de = n1 - n0, e1 - e0
+    s = rng.uniform(0.75, 1.0)
+    cn, ce = (n0 + n1) / 2 + rng.uniform(-0.1, 0.1) * dn, (e0 + e1) / 2 + rng.uniform(-0.1, 0.1) * de
+    box = (round(cn - s * dn / 2), round(cn + s * dn / 2), round(ce - s * de / 2), round(ce + s * de / 2))
+    area = [[box[0], box[2]], [box[1], box[2]], [box[1], box[3]], [box[0], box[3]]]
+    times = setup.times
+    tod = str(rng.choice([t for t in times if int(t[:2]) >= 15 or int(t[:2]) < 9] or times) if hard
+              else rng.choice(times))
+    fog_density = float(rng.choice([0.02]) if hard else rng.choice([0.0, 0.0, 0.02]))
+    fog_k = 0.00075 if fog_density > 0 else 0.0  # tools/lite_calibrate.py on VIVID 2 photos
+    prior = make_prior(rng, setup, rasters, feats, area)
+    k = int(rng.choice([2, 3, 3, 4]))
+    people = place_people(rng, setup, rasters, prior, area, k, tod, fog_k, params, camera)
+    ratio = rng.uniform(0.55, 0.75) if hard else rng.uniform(0.7, 0.95)
+    transit = 2 * max(math.hypot(x - setup.home_ne[0], y - setup.home_ne[1]) for x, y in area) / 8.0
+    t_limit = 30.0 * round((ratio * coverage_time_s(area) + transit + 60.0) / 30.0)
+    wind_dir = rng.uniform(0, 2 * math.pi)
+    wind = rng.uniform(0.0, 3.0)
+    mission = Mission(
+        id=mission_id, map=map_name, area_ne=area, home_ne=tuple(setup.home_ne), time_limit_s=t_limit,
+        geofence_ne=geofence(area, setup.home_ne),
+        n_people=k, no_fly=setup.no_fly(rng, box) if setup.no_fly else [],
+        fog_per_m=fog_k, gust_mps=round(float(rng.uniform(0.5, 2.5)), 2),
+        wind_ne=(round(wind * math.cos(wind_dir), 2), round(wind * math.sin(wind_dir), 2)),
+        seed=int(rng.randint(1, 2 ** 31 - 1)),
+        conditions={"time_of_day": tod, "fog": fog_density, "story": setup.story, "hard": bool(hard)},
+        people=people)
+    return mission, prior

@@ -50,7 +50,7 @@ def cmd_run(args) -> int:
     if args.seeds is not None:
         campaign.seeds = args.seeds
     opts = {k: v for k, v in vars(args).items()
-            if k.startswith(("vlm", "yolo", "sidelap", "frame_period", "verify", "dip", "team", "look_around"))
+            if k.startswith(("vlm", "yolo", "sidelap", "frame_period", "verify", "dip", "team", "look_around", "plan"))
             and v is not None}
     try:
         factory = AgentFactory(args.agent, opts)
@@ -465,6 +465,8 @@ def main(argv=None) -> int:
     _add_yolo_args(s)
     s.add_argument("--sidelap", type=float)
     s.add_argument("--frame-period-s", dest="frame_period_s", type=float)
+    s.add_argument("--plan", help="--agent plan: a VIVID 2 Lite plan file, or a CSV with columns mission_id,plan")
+    s.add_argument("--plan-id", dest="plan_id", help="--agent plan with a CSV: the row to fly (default: the scenario id)")
     s.add_argument("--frame-bank", choices=["off", "rgb", "rgbd"], default="rgb",
                    help="save each frame the agent fetches (JPEG at camera resolution; rgbd adds depth)")
     s.add_argument("--verify", choices=["on", "off"],

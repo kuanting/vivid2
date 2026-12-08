@@ -1,0 +1,167 @@
+"""VIVID 2 Lite: plans, flight model, crash and airspace checks, sensor model, scoring."""
+import math
+
+import numpy as np
+import pytest
+
+from vivid2.lite.core import (Gains, Mission, NoFly, Person, PlanError, Rasters, SensorParams, evaluate, fly,
+                              format_plan, mission_score, parse_plan, photo_visibility)
+
+AREA = [[-100, -100], [100, -100], [100, 150], [-100, 150]]
+
+
+@pytest.fixture(scope="module")
+def forest():
+    """Flat ground (down 0); 20 m trees for east >= 60 m, with a 40x40 m clearing at n 0, e 100."""
+    g = np.zeros((401, 401), np.float32)
+    top = g.copy()
+    top[:, 260:] = -20.0
+    top[180:221, 280:321] = 0.0
+    return Rasters(g, top, -200.0, -200.0, 1.0, "test")
+
+
+def mission(**kw):
+    base = dict(id="m", map="test", area_ne=AREA, time_limit_s=300, gust_mps=0.0, seed=1)
+    base.update(kw)
+    return Mission(**base)
+
+
+# --- plans -------------------------------------------------------------------------------------------------
+
+def test_parse_waypoints_and_gains():
+    p = parse_plan("gains 1.5 3 0.5 0.1; wp 0 0 40 3\nwp 10 20 40 8 -60 90  # oblique look right")
+    assert p.kind == "wp" and p.points.shape == (2, 6)
+    assert p.gains == Gains(1.5, 3, 0.5, 0.1)
+    assert list(p.points[0, 4:]) == [-90.0, 0.0] and list(p.points[1, 4:]) == [-60.0, 90.0]
+
+
+def test_parse_setpoints_with_velocity():
+    p = parse_plan("sp 0 0 0 10 0 0 1; sp 1 0 0 11 0 0 1")
+    assert p.kind == "sp" and p.has_vel and p.points.shape == (2, 9)
+
+
+@pytest.mark.parametrize("text, msg", [
+    ("", "no wp or sp"),
+    ("wp 0 0 40", "wp needs"),
+    ("wp 0 0 40 30", "speed"),
+    ("wp 0 0 40 5; sp 1 0 0 40", "not both"),
+    ("gains 9 2 0 0; wp 0 0 40 5", "kp_pos"),
+    ("fly 0 0 40 5", "unknown keyword"),
+    ("sp 0 0 0 40; sp 0.1 0 0 40", "increase"),
+    ("wp 0 0 40 5 -120", "tilt"),
+    ("wp 0 0 nan 5", "finite"),
+])
+def test_parse_errors(text, msg):
+    with pytest.raises(PlanError, match=msg):
+        parse_plan(text)
+
+
+def test_format_round_trip():
+    text = format_plan(Gains(1, 2, 0.2, 0), "wp", [[0, 0, 40, 3, -90, 0], [12.5, -3.25, 41, 8, -45, 30]])
+    p = parse_plan(text)
+    assert p.points[1].tolist() == [12.5, -3.25, 41, 8, -45, 30]
+
+
+# --- flight ------------------------------------------------------------------------------------------------
+
+def test_hover_holds_position_in_gusts(forest):
+    m = mission(gust_mps=2.5, time_limit_s=60)
+    res = fly(m, "sp 0 0 0 30; sp 60 0 0 30", forest, with_people=False)
+    tail = res.track[res.track[:, 0] > 20]
+    err = np.hypot(tail[:, 1], tail[:, 2])
+    assert res.crash is None and err.max() < 1.5
+
+
+def test_waypoints_reached_and_plan_done(forest):
+    res = fly(mission(), "wp 0 0 40 3; wp 50 0 40 8; wp 50 -50 40 8", forest, with_people=False)
+    assert res.end_reason == "plan_done" and res.crash is None
+    assert math.dist(res.track[-1, 1:3], (50, -50)) < 1.5
+
+
+def test_faster_corners_overshoot_more(forest):
+    def overshoot(speed):
+        res = fly(mission(), f"wp 0 0 40 3; wp 80 0 40 {speed}; wp 80 -80 40 {speed}", forest, with_people=False)
+        return float((res.track[:, 1] - 80).max())
+    assert overshoot(15) > overshoot(4) + 1.0
+
+
+def test_flying_into_trees_crashes(forest):
+    res = fly(mission(), "wp 0 0 10 3; wp 0 100 10 8", forest, with_people=False)
+    assert res.crash and res.crash["what"] == "tree or obstacle" and 55 < res.crash["ne"][1] < 61
+    over = fly(mission(), "wp 0 0 30 3; wp 0 100 30 8", forest, with_people=False)
+    assert over.crash is None
+
+
+def test_airspace_accounting(forest):
+    zone = NoFly([[20, -10], [40, -10], [40, 10], [20, 10]], ceiling_agl_m=50)
+    m = mission(no_fly=[zone], ceiling_agl_m=45)
+    res = fly(m, "wp 0 0 40 3; wp 60 0 40 5", forest, with_people=False)
+    assert 3.0 < res.no_fly_s < 6.0  # 20 m of zone at 5 m/s
+    hi = fly(m, "wp 0 0 60 4; wp 60 0 60 5", forest, with_people=False)
+    assert hi.no_fly_s == 0.0 and hi.ceiling_s > 10
+    out = fly(mission(), "wp 0 0 40 4; wp 0 -150 40 10; wp 0 0 40 10", forest, with_people=False)
+    assert out.geofence_s > 0
+
+
+def test_deterministic(forest):
+    m = mission(gust_mps=2.0, people=[Person("A", 50, 0, "lying")])
+    a = fly(m, "wp 0 0 40 3; wp 50 0 40 6", forest)
+    b = fly(m, "wp 0 0 40 3; wp 50 0 40 6", forest)
+    assert np.array_equal(a.track, b.track) and a.found == b.found
+
+
+# --- sensor model --------------------------------------------------------------------------------------------
+
+def _vis(forest, person, cam, fog=0.0, tilt=-90.0, yaw=0.0):
+    from vivid2.lite.core import Camera
+    p = SensorParams()
+    pts = np.array([[person.n, person.e, -p.centre_m[person.pose]]])
+    return photo_visibility(cam, yaw, tilt, [person], pts, forest, Camera(), p, fog)[0]
+
+
+def test_open_ground_person_visible_from_above(forest):
+    px, c = _vis(forest, Person("A", 0, 0, "lying", 25), (0, 0, -40))
+    assert px > 160 and c == pytest.approx(25)
+    px_hi, _ = _vis(forest, Person("A", 0, 0, "lying", 25), (0, 0, -80))
+    assert px_hi == pytest.approx(px / 4, rel=0.01)  # pixels fall with range squared
+
+
+def test_canopy_hides_and_fog_fades(forest):
+    open_px, _ = _vis(forest, Person("A", 0, 100, "lying"), (0, 100, -40))  # clearing
+    hidden_px, _ = _vis(forest, Person("B", 0, 70, "lying"), (0, 70, -40))  # under 20 m crowns
+    assert hidden_px < 0.5 * open_px
+    _, c = _vis(forest, Person("A", 0, 0, "lying", 25), (0, 0, -40), fog=0.02)
+    assert c == pytest.approx(25 * math.exp(-0.02 * 39.8), rel=0.01)
+
+
+def test_outside_photo_is_none(forest):
+    assert _vis(forest, Person("A", 100, 0, "lying"), (0, 0, -40)) is None
+
+
+# --- scoring -------------------------------------------------------------------------------------------------
+
+def test_score_rewards_early_finds_and_halves_crashes(forest):
+    people = [Person("A", 50, 0, "lying", 25), Person("B", 0, 100, "standing", 25)]
+    m = mission(people=people, time_limit_s=400)
+    res = fly(m, "wp 0 0 40 3; wp 50 0 40 8; wp 50 100 40 8; wp 0 100 40 8", forest)
+    s = mission_score(m, res)
+    assert s["found"] == 2 and s["crashed"] is False
+    expected = 100 * np.mean([1 - 0.5 * res.found[p] / 400 for p in ("A", "B")])
+    assert s["score"] == pytest.approx(expected, abs=1e-3)
+    crash = fly(m, "wp 0 0 40 3; wp 50 0 40 8; wp 50 100 10 8", forest)
+    sc = mission_score(m, crash)
+    assert sc["crashed"] and sc["score"] == pytest.approx(100 * (1 - 0.5 * crash.found["A"] / 400) / 2 / 2, abs=1e-3)
+
+
+def test_evaluate_bad_plan_scores_zero(forest):
+    out = evaluate(mission(people=[Person("A", 0, 0, "lying")]), "wp 0 0", forest)
+    assert out["score"] == 0.0 and "wp needs" in out["error"]
+
+
+def test_rasters_text_round_trip(forest):
+    r = Rasters.from_b64(forest.to_b64())
+    assert np.allclose(r.top_down, forest.top_down) and r.n0 == forest.n0 and r.name == "test"
+    rough = Rasters(np.random.RandomState(0).uniform(-300, -200, (50, 60)), np.full((50, 60), -400.0), 3.0, -7.0)
+    back = Rasters.from_b64(rough.to_b64())
+    assert np.abs(back.ground_down - rough.ground_down).max() <= 0.006
+    assert np.abs(back.top_down - rough.top_down).max() <= 0.06
