@@ -5,8 +5,10 @@ the visible pixels and contrast the Lite model gives and pairs them with the pho
 (visible_px, contrast). It then fits
 
 - each pose's projected area seen from above and from the side (people with a clear line of sight),
-- the canopy extinction ``canopy_mu`` (people behind tree crowns),
-- the fog extinction per metre for each fog density,
+- the canopy extinction (people behind tree crowns) of each map with enough samples (``canopy_mu_map``: a
+  forest of thin crowns on bare trunks lets more through than a dense one), and ``canopy_mu`` for the others,
+- the fog extinction per metre: for each fog density from each person's contrast against range, and the one
+  Lite uses (``fog_levels``) from how much lower contrast is in fog than in clear air over the same scenes,
 
 and reports, on runs held out from the fit, how often Lite and VIVID 2 agree that a person is *visible* in a
 photo and that a run *finds* a person (>= 2 visible photos).
@@ -145,20 +147,41 @@ def fit_areas(rows, params: SensorParams):
 def predicted_px(r, p: SensorParams):
     sin = math.sqrt(max(0.0, 1 - r["cos"] ** 2))
     area = p.area_top[r["pose"]] * r["cos"] + p.area_side[r["pose"]] * sin
-    return area * (r["f_px"] / r["dist"]) ** 2 * math.exp(-p.canopy_mu * r["canopy_m"])
+    return area * (r["f_px"] / r["dist"]) ** 2 * math.exp(-p.mu(r["map"]) * r["canopy_m"])
+
+
+MU_MIN_SAMPLES = 100  # samples behind crowns a map needs for a canopy_mu of its own
 
 
 def fit_mu(rows, p: SensorParams):
+    """The canopy extinction that best tells visible from hidden behind tree crowns: one for each map with at
+    least MU_MIN_SAMPLES samples (forests differ), and one for the other maps: fitted on their samples if
+    they have enough, else the median of the maps' own (a typical forest, not the most sampled one). Returns
+    (mu, {map: mu}, {"other maps" or map: agreement})."""
     s = [r for r in rows if r["canopy_m"] > 0 and not r["edge"]]
+
+    def best(samples):
+        out = (p.canopy_mu, -1.0)
+        for mu in np.arange(0.0, 1.5001, 0.02):
+            q = SensorParams(**{**p.to_dict(), "canopy_mu": float(mu), "canopy_mu_map": {}})
+            agree = float(np.mean([(predicted_px(r, q) >= 80) == (r["px"] >= 80) for r in samples]))
+            if agree > out[1]:
+                out = (round(float(mu), 3), round(agree, 4))
+        return out
+
     if not s:
-        return p.canopy_mu, None
-    best = (None, -1.0)
-    for mu in np.arange(0.0, 1.5001, 0.02):
-        q = SensorParams(**{**p.to_dict(), "canopy_mu": float(mu)})
-        agree = np.mean([(predicted_px(r, q) >= 80) == (r["px"] >= 80) for r in s])
-        if agree > best[1]:
-            best = (round(float(mu), 3), float(agree))
-    return best
+        return p.canopy_mu, {}, {}
+    per_map, agreement_of = {}, {}
+    for m in sorted({r["map"] for r in s}):
+        sm = [r for r in s if r["map"] == m]
+        if len(sm) >= MU_MIN_SAMPLES:
+            per_map[m], agreement_of[m] = best(sm)
+    rest = [r for r in s if r["map"] not in per_map]
+    if len(rest) >= MU_MIN_SAMPLES or not per_map:
+        mu, agreement_of["other maps"] = best(rest or s)
+    else:
+        mu = round(float(np.median(list(per_map.values()))), 3)
+    return mu, per_map, agreement_of
 
 
 def fit_fog(rows):
@@ -187,6 +210,41 @@ def fit_fog(rows):
         k = -float((x * y).sum() / max((x * x).sum(), 1e-9))
         out[fog] = {"k_per_m": round(max(0.0, k), 5), "samples": int(len(x))}
     return out
+
+
+FOG_LEVEL_MIN_PEOPLE = 3  # people seen in each of fog and clear air for a scene to count
+
+
+def fit_fog_levels(rows):
+    """Fog's contrast loss from the level of contrast, the number Lite uses (missions.FOG_PER_M_002). For
+    each map and time of day flown both in clear air and in fog, the median contrast of the people seen in
+    fog over that of the people seen in clear air (other people, same scene) gives k = -ln(ratio) / median
+    range, scaled to fog 0.02 (Lite scales linearly with the density); the median over those scenes. The
+    per-person fit (fit_fog) finds far less: over the ranges of a survey VIVID 2's fog lowers contrast more
+    than the range alone explains."""
+    def scene(r):
+        return r["map"], (r["tod"] or "").split(" ")[-1][:5]
+
+    groups = defaultdict(lambda: defaultdict(list))
+    for r in rows:
+        if r["contrast"] and r["px"] >= 80:
+            groups[scene(r) + (r["fog"],)][(r["run"], r["person"])].append(r)
+
+    def level(people):
+        return (float(np.median([np.median([r["contrast"] for r in s]) for s in people.values()])),
+                float(np.median([r["dist"] for s in people.values() for r in s])))
+
+    pairs = []
+    for (m, tod, fog), people in sorted(groups.items()):
+        clear = groups.get((m, tod, 0.0))
+        if fog <= 0 or not clear or min(len(people), len(clear)) < FOG_LEVEL_MIN_PEOPLE:
+            continue
+        (c, d), (c_clear, _) = level(people), level(clear)
+        pairs.append({"map": m, "time": tod, "fog": fog, "people": len(people), "ratio": round(c / c_clear, 3),
+                      "k_per_m_002": round(-math.log(c / c_clear) / d * 0.02 / fog, 5)})
+    if not pairs:
+        return {}
+    return {"k_per_m_002": round(float(np.median([p["k_per_m_002"] for p in pairs])), 5), "scenes": pairs}
 
 
 def person_contrast0(rows, fog_k):
@@ -261,11 +319,12 @@ def main(argv=None) -> int:
           f"{sorted({r['map'] for r in rows})}")
     top, side = fit_areas(train, params)
     params = SensorParams(**{**params.to_dict(), "area_top": top, "area_side": side})
-    mu, mu_agree = fit_mu(train, params)
-    params = SensorParams(**{**params.to_dict(), "canopy_mu": mu})
+    mu, mu_map, mu_agree = fit_mu(train, params)
+    params = SensorParams(**{**params.to_dict(), "canopy_mu": mu, "canopy_mu_map": mu_map})
     fog_k = fit_fog(fog_rows)
     c0 = person_contrast0(rows, fog_k)
     report = {"params": params.to_dict(), "fog": {str(k): v for k, v in fog_k.items()},
+              "fog_levels": fit_fog_levels(fog_rows),
               "canopy_fit_agreement": mu_agree,
               "held_out": agreement(test, params, fog_k, c0),
               "fit": agreement(train, params, fog_k, c0),

@@ -132,6 +132,14 @@ def test_canopy_hides_and_fog_fades(forest):
     assert hidden_px < 0.5 * open_px
     _, c = _vis(forest, Person("A", 0, 0, "lying", 25), (0, 0, -40), fog=0.02)
     assert c == pytest.approx(25 * math.exp(-0.02 * 39.8), rel=0.01)
+    # a map of thin crowns has its own, lower extinction; other maps keep the common one
+    from vivid2.lite.core import Camera
+    pts = np.array([[0.0, 70.0, -0.2]])
+    for name, expect in (("test", 1.0), ("other", hidden_px / open_px)):
+        r = Rasters(forest.ground_down, forest.top_down, forest.n0, forest.e0, 1.0, name)
+        px, _ = photo_visibility((0, 70, -40), 0.0, -90.0, [Person("B", 0, 70, "lying")], pts, r, Camera(),
+                                 SensorParams(canopy_mu_map={"test": 0.0}), 0.0)[0]
+        assert px / open_px == pytest.approx(expect, rel=0.02)
 
 
 def test_outside_photo_is_none(forest):
@@ -171,7 +179,7 @@ def test_rasters_text_round_trip(forest):
 
 
 def test_mission_from_a_vivid2_scenario(forest):
-    from vivid2.lite.missions import from_scenario
+    from vivid2.lite.missions import FOG_PER_M_002, from_scenario
 
     spec = {"id": "flyoff_01", "scene": {"map": "test"}, "dut_start": {"ned": [-90, -90, -1]},
             "search_area": {"polygon_ne": AREA},
@@ -188,7 +196,7 @@ def test_mission_from_a_vivid2_scenario(forest):
                                                                                       (-90.0, -90.0), 1200.0, 25.0, 2)
     assert [z.ceiling_agl_m for z in m.no_fly] == [30.0, 1e9, 1e9]  # 1000 m: above Lite's 120 m limit
     assert m.wind_ne == (2.0, 1.0)
-    assert m.fog_per_m == pytest.approx(2 * 0.00075) and m.conditions["time_of_day"] == "15:30"
+    assert m.fog_per_m == pytest.approx(2 * FOG_PER_M_002) and m.conditions["time_of_day"] == "15:30"
     assert [(p.id, p.pose, p.n, p.e) for p in m.people] == [("H1", "lying", 10.0, 20.0), ("H2", "waving", -40.0, 50.0)]
     assert prior.grid.sum() == pytest.approx(1.0, abs=1e-5)
     again, prior2 = from_scenario(spec, forest, with_people=False)

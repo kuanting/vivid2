@@ -25,16 +25,20 @@ benchmark; use Lite to learn, to try many plans, and to score plans where VIVID 
 ### The sensor model's fit
 
 `tools/lite_calibrate.py` fits the sensor model on VIVID 2 photos with ground truth (each photo's
-segmentation tells how many pixels of each person show) and checks it on held-out runs. On 2026-12-08, with
-the Landslide, Avalanche and ForestFire maps:
+segmentation tells how many pixels of each person show) and checks it on held-out runs. On 2026-12-09, with
+the four maps (7,900 person-in-photo samples, a third of the runs held out):
 
 | | Held out |
 |---|---|
-| Photos where Lite and VIVID 2 agree on visible or not | 85 % (precision 0.91, recall 0.86) |
-| People where Lite and VIVID 2 agree on found or not | 96 % |
-| By map (photos) | Avalanche 96 %, ForestFire 90 %, Landslide 80 % |
+| Photos where Lite and VIVID 2 agree on visible or not | 86 % (precision 0.88, recall 0.93) |
+| People where Lite and VIVID 2 agree on found or not | 97 % (131 people in runs) |
+| By map (photos / people) | Avalanche 96 / 100 %, ForestFire 87 / 91 %, ForestTaiwan 84 / 100 %, Landslide 82 / 97 % |
 
-Landslide agrees least: Lite treats houses and cars like tree crowns (partly see-through).
+Each forest has its own canopy extinction: ForestTaiwan's birches (thin crowns on bare trunks) hide almost
+nobody, ForestFire's conifers the most. Landslide agrees least: Lite treats houses and cars like tree crowns
+(partly see-through). Fog is fitted from how much lower people's contrast is in fog than in clear air over the
+same scenes (14 scenes, fog 0.02 to 0.04): about 20 % lower at 50 m in fog 0.02, and the loss grows with the
+density. How it changes with range is less certain: within one person's photos it falls more slowly.
 
 ### The maps' rasters
 
@@ -121,11 +125,10 @@ python tools/lite_from_scenario.py scenarios/forest_sar/forest_trail_01.jsonc --
 
 It writes `flyoff/flyoff/missions.json` and the priors in the planning competition's layout: the scenario's
 search area, home, time limit, geofence margin, no-fly areas, wind and light, a prior drawn from the map's
-features, and no people (`--with-people` keeps them, so Lite can score a plan). VIVID 2 gives every no-fly area
-a ceiling: write one above Lite's 120 m height limit (e.g. 1000) for an area closed at every height, and Lite
-reads it as having no ceiling. Lite puts every person on the
-map's ground: people authored partly buried, or on a roof, are easier in Lite than in VIVID 2. Fog other than
-0.02 is scaled from the calibrated 0.02.
+features, and no people (`--with-people` keeps them, so Lite can score a plan). VIVID 2's no-fly areas all have a
+ceiling below the survey height (the drone may cross above it); Lite keeps it. Lite puts every person on the
+map's ground: people authored partly buried, or on a roof, are easier in Lite than in VIVID 2. Fog is
+scaled linearly with its density.
 
 ## The photo competition's tools
 

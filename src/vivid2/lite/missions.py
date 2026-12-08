@@ -26,7 +26,9 @@ from vivid2.lite.core import (Camera, Mission, NoFly, Person, Rasters, SensorPar
 ROOT = Path(__file__).resolve().parents[3]
 PRIOR_CELL_M = 5.0
 MIN_SEPARATION_M = 15.0
-FOG_PER_M_002 = 0.00075  # Lite contrast loss per metre in VIVID 2's fog 0.02 (tools/lite_calibrate.py)
+# Lite's contrast loss per metre in VIVID 2's fog 0.02, and linear in the density (tools/lite_calibrate.py
+# fog_levels: the median of 14 scenes in fog 0.02-0.04, each scaled to 0.02)
+FOG_PER_M_002 = 0.0043
 FIND_MARGIN = 1.25  # a person must reach FIND_MARGIN x the visible threshold from some viewpoint
 
 

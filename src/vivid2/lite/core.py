@@ -230,20 +230,27 @@ def pose_class(asset_or_pose: str) -> str:
 
 @dataclass
 class SensorParams:
-    """Calibrated on VIVID 2 photos with ground truth (tools/lite_calibrate.py, 2026-12-08: on held-out runs
-    85% of photos and 96% of who-was-found agree with VIVID 2; "sitting" has no samples and keeps its guess)."""
+    """Calibrated on VIVID 2 photos with ground truth (tools/lite_calibrate.py, 2026-12-09, four maps: on
+    held-out runs 86% of photos and 97% of who-was-found agree with VIVID 2)."""
     # projected area seen from straight above / from the side (m^2) and the body's centre height (m)
     area_top: Dict[str, float] = field(default_factory=lambda: {
-        "standing": 0.128, "crouching": 0.127, "sitting": 0.25, "lying": 0.524, "waving": 0.147})
+        "standing": 0.115, "crouching": 0.18, "sitting": 0.252, "lying": 0.462, "waving": 0.149})
     area_side: Dict[str, float] = field(default_factory=lambda: {
-        "standing": 1.05, "crouching": 1.085, "sitting": 0.42, "lying": 0.632, "waving": 0.969})
+        "standing": 1.054, "crouching": 1.045, "sitting": 1.05, "lying": 0.89, "waving": 0.977})
     centre_m: Dict[str, float] = field(default_factory=lambda: {
         "standing": 0.9, "crouching": 0.5, "sitting": 0.5, "lying": 0.2, "waving": 0.9})
-    canopy_mu: float = 0.08  # 1/m: light through tree crowns falls as exp(-mu x path length inside them)
+    canopy_mu: float = 0.06  # 1/m: light through tree crowns falls as exp(-mu x path length inside them)
+    # the same for a map whose trees differ (by Rasters.name): thin crowns on bare trunks let more through
+    canopy_mu_map: Dict[str, float] = field(default_factory=lambda: {
+        "ForestFire": 0.08, "ForestTaiwan": 0.0, "Landslide": 0.06})
     min_canopy_m: float = 1.0  # surface this little above the ground is not canopy (grass, the person)
     skip_near_m: float = 1.0  # the ray's first metre from the person is not checked (own body, ground snags)
     step_m: float = 0.5
     max_contrast: float = 60.0
+
+    def mu(self, map_name: str) -> float:
+        """The canopy extinction (1/m) on a map."""
+        return float(self.canopy_mu_map.get(map_name, self.canopy_mu))
 
     def to_dict(self) -> Dict[str, Any]:
         return asdict(self)
@@ -328,7 +335,7 @@ def photo_visibility(cam_pos: Sequence[float], yaw_deg: float, tilt_deg: float, 
         area = params.area_top[person.pose] * cos_a + params.area_side[person.pose] * sin_a
         px = area * (f / dist) ** 2
         if px >= 1.0:
-            px *= math.exp(-params.canopy_mu * canopy_path_m(rasters, people_pts[k], c, params))
+            px *= math.exp(-params.mu(rasters.name) * canopy_path_m(rasters, people_pts[k], c, params))
         contrast = min(params.max_contrast, person.contrast) * math.exp(-fog_per_m * dist)
         out.append((px, contrast))
     return out
