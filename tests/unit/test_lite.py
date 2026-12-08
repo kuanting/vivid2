@@ -165,6 +165,9 @@ def test_rasters_text_round_trip(forest):
     back = Rasters.from_b64(rough.to_b64())
     assert np.abs(back.ground_down - rough.ground_down).max() <= 0.006
     assert np.abs(back.top_down - rough.top_down).max() <= 0.06
+    # the compact form is stable: the competition gives students these maps, so they score as the metric does
+    again = Rasters.from_npz_bytes(Rasters.from_b64(back.to_b64()).to_npz_bytes())
+    assert np.array_equal(again.ground_down, back.ground_down) and np.array_equal(again.top_down, back.top_down)
 
 
 def test_mission_from_a_vivid2_scenario(forest):

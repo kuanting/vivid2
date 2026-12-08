@@ -63,8 +63,8 @@ def _rasters(name):
 
 
 def score(solution: pd.DataFrame, submission: pd.DataFrame, row_id_column_name: str) -> float:
-    """Mean mission score (0-100) of the submitted plans. A plan that cannot be read scores 0 for its
-    mission; check plans with vivid2_lite.parse_plan before submitting."""
+    """Mean mission score (0-100) of the submitted plans; a missing plan scores 0. A plan that cannot be
+    read fails the submission with its mission and the reason (check plans with vivid2_lite.parse_plan)."""
     if "plan" not in submission.columns:
         raise ParticipantVisibleError("the submission needs the columns mission_id,plan")
     plans = dict(zip(submission[row_id_column_name].astype(str), submission["plan"]))
@@ -75,7 +75,10 @@ def score(solution: pd.DataFrame, submission: pd.DataFrame, row_id_column_name: 
             scores.append(0.0)
             continue
         mission = Mission.from_dict(json.loads(mission_json))
-        scores.append(float(evaluate(mission, plan, _rasters(mission.map))["score"]))
+        result = evaluate(mission, plan, _rasters(mission.map))
+        if "error" in result:
+            raise ParticipantVisibleError(f"mission {mid}: {result['error']}")
+        scores.append(float(result["score"]))
     return float(np.mean(scores)) if scores else 0.0
 '''
 
@@ -86,7 +89,9 @@ def build(rasters_dir: Path, out: Path, seed: int, maps, practice: int, public: 
     for m in maps:
         p = rasters_dir / f"{m}.npz"
         if p.exists():
-            rasters[m] = Rasters.load(p)
+            # The metric holds the maps in their compact form (ground to 1 cm, heights to 1 dm). Use that form
+            # everywhere, so the students' maps, the missions and the baseline score as the leaderboard does.
+            rasters[m] = Rasters.from_b64(Rasters.load(p).to_b64())
         else:
             print(f"skipping {m}: no rasters at {p}")
     if not rasters:
@@ -94,8 +99,10 @@ def build(rasters_dir: Path, out: Path, seed: int, maps, practice: int, public: 
     data, priv, met = out / "data", out / "private", out / "metric"
     for d in (data / "maps", data / "train" / "priors", data / "test" / "priors", priv, met):
         d.mkdir(parents=True, exist_ok=True)
-    for m in rasters:
-        shutil.copy2(rasters_dir / f"{m}.npz", data / "maps" / f"{m}.npz")
+    for m, r in rasters.items():
+        with np.load(rasters_dir / f"{m}.npz", allow_pickle=False) as z:
+            keep = {k: z[k] for k in z.files if k not in ("ground_down", "top_down")}  # observed, source, ...
+        np.savez_compressed(data / "maps" / f"{m}.npz", ground_down=r.ground_down, top_down=r.top_down, **keep)
     shutil.copy2(CORE, data / "vivid2_lite.py")
 
     rng = np.random.RandomState(seed)
