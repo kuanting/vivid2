@@ -34,10 +34,11 @@ BOARDS: List[Dict[str, Any]] = [
               "and in afternoon fog.",
      "folders": ["forest_sar_v2_ai_pilot", "films_v3_forest", "forest_sar_v2_rejoin", "forest_sar_v2_yolo",
                  "forest_sar_v0.3_yolo", "forest_sar_v2_oracle", "forest_sar_v0.3_oracle"]},
-    {"env": "WildFire", "title": "Wildfire search and rescue", "campaign": "wildfire_v0.2",
+    # wildfire_v0.3: wildfire_v0.2's scenarios with the fire map (burnt area, its size, every fire)
+    {"env": "WildFire", "title": "Wildfire search and fire mapping", "campaign": "wildfire_v0.3",
      "about": "Hikers trapped near a fire front in Lishan, Taiwan. The fire's no-fly area is off limits, and smoke "
-              "haze hides people.",
-     "folders": ["wildfire_v2"]},
+              "haze hides people. Map the fire for the incident commander: the burnt area, its size and every fire.",
+     "folders": ["wildfire_v0.3"]},
     {"env": "Landslide", "title": "Landslide search and damage mapping", "campaign": "landslide_v0.2",
      "about": "A slide cuts a mountain road. Find the people and map the damage: debris, blocked road, damaged "
               "houses and belongings.",

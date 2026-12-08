@@ -24,8 +24,9 @@ allow="accelerometer; encrypted-media; gyroscope; picture-in-picture" allowfulls
 Lishan, Taiwan, 1,985 m. Two hikers have accidents in a forest where a fire is burning, and at 17:02
 a team of four drones is sent to search, each sweeping its own strip while the fire's no-fly area
 stays off limits. The film then shows, on the run's real photos, how the AI model finds a hiker,
-and ends with the scores. About 2 minutes. The video above is an earlier cut; the current cut is
-coming to YouTube.
+how it maps the fire (the burnt ground, its size and every fire) and how that map compares with the
+truth, and ends with the scores. About 2.5 minutes. The video above is an earlier cut; the current
+cut is coming to YouTube.
 
 ## The Road Is Cut
 

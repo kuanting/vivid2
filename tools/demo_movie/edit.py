@@ -13,6 +13,7 @@ import numpy as np
 
 from demo_movie import compose as cp
 from demo_movie import data_shots as ds
+from demo_movie import fire_shots as fs
 from demo_movie import typo as ty
 from demo_movie.story import CHEN, LIN, Story
 
@@ -90,8 +91,9 @@ def _find_words(story: Story, tid: str, claude: Dict[int, Dict[str, Any]], found
 
 def timeline(story: Story, plan: Dict[str, Any], render_root: Path, quad_dir: Optional[Path] = None,
              claude: Optional[Dict[int, Dict[str, Any]]] = None, gimbal_dir: Optional[Path] = None,
-             contrast_run: Optional[Any] = None) -> List[cp.Item]:
-    """The cut. ``contrast_run``: another run whose false alarm is shown as a counter-example (optional)."""
+             contrast_run: Optional[Any] = None, fire: Optional[fs.FireData] = None) -> List[cp.Item]:
+    """The cut. ``contrast_run``: another run whose false alarm is shown as a counter-example (optional).
+    ``fire``: the AI model's fire map of the run's photos (``film.py fire-map``), shown after the finds."""
     run = story.run
     claude = claude or {}
     shots = {s["id"]: s for s in plan["shots"]}
@@ -208,6 +210,8 @@ def timeline(story: Story, plan: Dict[str, Any], render_root: Path, quad_dir: Op
             items.append(cp.Item("Y1", yz, [cp.Caption("Not every AI gets it right",
                                                        "another stack: a detector took a spot fire for a person — scored as a false alarm", 14)],
                                  "dissolve:8"))
+    if fire is not None:
+        items += fire_items(story, plate, fire)
     items.append(cp.Item("S15", seq("S15", 60, label="landing at dusk"), [], "dissolve:8"))
 
     # Act IV - scored
@@ -221,4 +225,28 @@ def timeline(story: Story, plan: Dict[str, Any], render_root: Path, quad_dir: Op
     ty.text(end, (ty.W // 2, ty.H - 58), "The AI model's words are its real answers on the recorded photos. All on-screen data is real.",
             22, "light", color=(170, 170, 170), anchor="ma", shadow=False)
     items.append(cp.Item("S17", cp.Fn(120, lambda i: end), [], "dissolve:12", grade=False))
+    return items
+
+
+def fire_items(story: Story, plate: ds.MapPlate, fire: fs.FireData) -> List[cp.Item]:
+    """The fire map: the AI model maps the burnt ground and the fires from the team's photos, photo by photo,
+    and its map is checked against the truth. Captions come from the map's scores."""
+    run, m = story.run, fire.metrics
+    items = [cp.Item("F1", fs.FireMap(run, plate, fire, 210, story.takeoff_rt),
+                     [cp.Caption("The fire map", "from the team's photos, the AI model maps the burnt ground and every fire", 14)],
+                     "dissolve:10", grade=False)]
+    fid = fire.best_photo()
+    if fid is not None:
+        items.append(cp.Item("F2", fs.FirePhoto(run, fire, fid, 240),
+                             [cp.Caption("Photo by photo", "burnt cells on a grid and a point on each fire: its real answer", 14)],
+                             "dissolve:8"))
+    fr, sz = m.get("fires") or {}, (m.get("size") or {}).get("burnt") or {}
+    caps = [cp.Caption("Checked against the truth",
+                       f"{fr.get('found', 0)} of {fr.get('fires', 0)} fires found · fire size {sz.get('reported_ha', 0):.1f} of "
+                       f"{sz.get('true_ha', 0):.1f} ha", 14, 160)]
+    n_in, blank = fire.inside_photos()
+    if blank and (sz.get("error_pct") or 0) < -25:
+        caps.append(cp.Caption("Where it falls short",
+                               f"no burnt ground marked in {blank} of {n_in} photos taken inside the burn, away from the flames", 166))
+    items.append(cp.Item("F3", fs.FireCheck(run, plate, fire, 330), caps, "dissolve:8", grade=False))
     return items

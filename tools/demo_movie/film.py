@@ -6,6 +6,7 @@ with --name (default golden_hour).
     python tools/demo_movie/film.py probe                       # P0: what the editor side has
     python tools/demo_movie/film.py plan    --run RUN_DIR       # plan.json from the real run
     python tools/demo_movie/film.py claude  --run RUN_DIR       # Claude on the hiker frames
+    python tools/demo_movie/film.py fire-map                    # the AI model maps the fire on the run's photos
     python tools/demo_movie/film.py ue-build                    # film level + sequences
     python tools/demo_movie/film.py ue-render --preset preview  # Movie Render Queue
     python tools/demo_movie/film.py compose --run RUN_DIR       # data shots + edit + encode
@@ -183,8 +184,11 @@ def cmd_compose(a) -> None:
         from demo_movie import forest_edit
         items = forest_edit.timeline(story, plan, root, film_dir(a.name), RUNS)
     else:
+        from demo_movie.fire_shots import FireData
+        fire = FireData.load(story.run, film_dir(a.name))
+        print("fire map:", "yes" if fire else "none (film.py fire-map)")
         items = timeline(story, plan, root, quad if quad.exists() else None, claude_frames.load(film_dir(a.name)),
-                         gimbal if gimbal.exists() else None, contrast)
+                         gimbal if gimbal.exists() else None, contrast, fire)
     print(f"cut: {len(items)} shots, {sum(it.n for it in items)} frames ({sum(it.n for it in items) / 30:.1f} s)")
     out = Path(a.out) if a.out else film_dir(a.name) / f"{a.name}{'' if a.preset == 'final' else '_' + a.preset}.mp4"
     w, h = (1920, 1080) if not a.half else (960, 540)
@@ -207,6 +211,16 @@ def cmd_claude(a) -> None:
     picks = claude_frames.pick_frames(story)
     print(f"{len(picks)} photos: {picks}")
     claude_frames.assess(story.run, picks, film_dir(a.name), model=a.model, max_cost=a.max_cost)
+
+
+def cmd_fire_map(a) -> None:
+    import os
+    from demo_movie import fire_map
+    if a.answers == "anthropic" and not os.environ.get("ANTHROPIC_API_KEY"):
+        sys.exit("ANTHROPIC_API_KEY is not set")
+    plan = json.loads((film_dir(a.name) / "plan.json").read_text(encoding="utf-8"))
+    out = film_dir(a.name) / ("fire_map" if a.answers == "anthropic" else "fire_map_truth")
+    fire_map.map_fire(Path(a.run or plan["run_dir"]), out, a.answers, a.model, a.effort, a.max_cost)
 
 
 def cmd_ue_assets(a) -> None:
@@ -285,6 +299,15 @@ def main(argv=None) -> None:
     s.add_argument("--model", default=None)
     s.add_argument("--max-cost", type=float, default=0.25)
     s.set_defaults(fn=cmd_claude)
+    s = sub.add_parser("fire-map", help="the AI model maps the fire on the run's photos (real answers, cached)")
+    s.add_argument("--name", default="golden_hour")
+    s.add_argument("--run", help="run directory (default: the plan's)")
+    s.add_argument("--answers", choices=["anthropic", "truth"], default="anthropic",
+                   help="truth: answers from the ground truth (free; the mapper's best on these photos)")
+    s.add_argument("--model", default=None)
+    s.add_argument("--effort", default="low")
+    s.add_argument("--max-cost", type=float, default=3.0)
+    s.set_defaults(fn=cmd_fire_map)
     s = sub.add_parser("ue-assets", help="create/update the film's materials in the editor")
     s.set_defaults(fn=cmd_ue_assets)
     s = sub.add_parser("ue-build", help="build the film level and shot sequences in the editor")

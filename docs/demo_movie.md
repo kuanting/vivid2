@@ -13,7 +13,10 @@ searches and finds them. It has four acts:
    - point + depth → position;
    - the team is told;
    - a detector's false alarm as a counter-example;
-4. the scores.
+4. the fire map: the AI model maps the burnt ground and every fire from the team's photos (time-lapse), one
+   photo as it was shown it (the grid, the cells it called burnt, its fire points, its words), and its map
+   checked against the truth;
+5. the scores.
 The tools are in `tools/demo_movie/`; everything they produce goes to `runs/_film/<name>/`
 (git-ignored), and the Unreal side lives in `/Game/VIVID2/Demo` (git-ignored, never cooked).
 
@@ -31,6 +34,12 @@ photo and AI sentence on screen comes from that run or from real model answers:
   `vivid2.geo.pixel_to_world`, compared with the hiker's true position;
 * the counter-example: a false alarm of another stack (`coverage_yolo`) in another run of the same
   scenario (`--contrast-run`);
+* the fire map: the benchmark's VLM damage mapper on the run's recorded photos (`film.py fire-map`,
+  `tools/demo_movie/fire_map.py`), offline like the AI's words above. The run was flown without a damage
+  task, so it is given `wildfire_v0.3`'s (the burnt area, its size and the fires, on ForestFire's ground
+  truth, the run's search area and fires); the mapper picks the photos as in flight (one mapper for the team;
+  each report goes out through the drone whose photo it cites) and its reports are scored with the
+  benchmark's damage metrics. Every cell, point, word and score on screen is that map's;
 * green boxes: the simulator's ground truth;
 * the AI's words and point: a VLM's real answer to a recorded photo (Claude Opus 5.5's, offline),
   through the benchmark's own VLM reasoner (same prompt, schema and image bytes as a live run). On
@@ -58,6 +67,8 @@ python tools/demo_movie/capture_gimbal.py          # the search camera tilting, 
 # 2. plan the story shots from the run, then Claude's assessment of the hiker photos (~$0.10, cached)
 python tools/demo_movie/film.py plan --run runs\demo\demo_golden_hour\<agent>\<run>
 python tools/demo_movie/film.py claude
+python tools/demo_movie/film.py fire-map           # the AI model maps the fire on the run's photos (~$0.80, cached)
+python tools/demo_movie/film.py fire-map --answers truth   # free: the mapper's best on these photos
 
 # 3. build and render in the editor (stop PIE first)
 python tools/demo_movie/film.py ue-assets          # the film's materials
@@ -85,12 +96,20 @@ Without `imageio-ffmpeg` the MP4 is written by OpenCV (H.264 via Media Foundatio
 | `ue/film_render.py` | editor side: Movie Render Queue (PIE executor, GameModeBase: Project AirSim does not launch) |
 | `ue/film_assets.py` | the film's materials (drone paint, nav-light glow, translucent no-fly volume) |
 | `data_shots.py` | map, time-lapse, camera feeds, gimbal feed, sensor quad, detection zoom with the AI's words and point, geolocation, radio, scorecard |
+| `fire_map.py`, `fire_shots.py` | the fire map: the run given the wildfire's damage task and mapped offline; the map growing (`FireMap`), one mapped photo (`FirePhoto`), the check against the truth (`FireCheck`) |
 | `edit.py`, `compose.py`, `typo.py`, `encode.py` | the cut (about 2 minutes), captions, transitions, MP4 |
 | `ue_exec.py` | runs a Python file in the editor (Python Remote Execution; the MCP sandbox can't `import unreal`) |
 
 The registration check (`film.py probe-plan`): a film camera placed at a recorded photo's pose
 renders the same trees, rocks and shadows as the photo, pixel for pixel. That is what makes the
 match cuts (render → real photo) in the AI steps work.
+
+The fire map of 2026-12-08 (Claude Opus 5.5, effort low, 29 photos, $0.81): 11 of the 13 fires found with 4
+false alarms, but 1.1 ha of the 4.2 ha burnt area marked (overlap 0.26; fire map score 43.6). The AI model marked
+burnt ground where the fire's edge was in the photo; in 5 of the 7 photos taken inside the burn it marked none
+("a dry, autumn-coloured conifer/birch forest"): the burnt forest's brown crowns and grey ground read as autumn
+woods without the flames beside them. With answers from the ground truth the same 29 photos score 86.6 (overlap
+0.81, 12 of 13 fires).
 
 The first reference-team run missed Lin when she stood under 9 m burnt snags:
 - its closer look had to stay at obstacle + 10 m = 36 m;
