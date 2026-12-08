@@ -35,6 +35,7 @@ import shutil
 import sys
 from collections import defaultdict
 from pathlib import Path
+from typing import Dict, Optional
 
 import numpy as np
 
@@ -91,7 +92,10 @@ def flight_id(salt: str, run_dir: Path) -> str:
     return "F" + hashlib.sha1((salt + "|" + run_dir.as_posix()).encode()).hexdigest()[:8]
 
 
-def export(split: str, flights, out: Path, salt: str, thin_m: float, public_share: float, sim_config: Path):
+def export(split: str, flights, out: Path, salt: str, thin_m: float, public_share: float, sim_config: Path,
+           usage: Optional[Dict[str, str]] = None):
+    """``usage``: scenario id -> "Public" or "Private" for the test split's board; flights it doesn't list are
+    drawn at random with ``public_share``."""
     data = out / "data"
     sd = data / split
     (sd / "images").mkdir(parents=True, exist_ok=True)
@@ -150,7 +154,8 @@ def export(split: str, flights, out: Path, salt: str, thin_m: float, public_shar
         else:
             found = [[round(float(n[0]), 2), round(float(n[1]), 2)] for pid, n, _ in people if seen[pid] >= 1]
             dc = [[round(float(n[0]), 2), round(float(n[1]), 2)] for pid, n, _ in people if seen[pid] == 0]
-            rows_sol.append([fid, "Public" if rng.rand() < public_share else "Private", json.dumps(found),
+            drawn = "Public" if rng.rand() < public_share else "Private"
+            rows_sol.append([fid, (usage or {}).get(str(meta.get("scenario_id")), drawn), json.dumps(found),
                              json.dumps(dc)])
 
     def write(path, head, rows):
@@ -192,12 +197,15 @@ def main(argv=None) -> int:
     ap.add_argument("--min-sim-version", type=int, default=8, help="8 = the realistic hikers")
     ap.add_argument("--thin-m", type=float, default=12.0)
     ap.add_argument("--public-share", type=float, default=0.3)
+    ap.add_argument("--usage", help="test split: JSON file of scenario id -> Public or Private (e.g. the hardest "
+                                    "flights private); flights it doesn't list are drawn with --public-share")
     ap.add_argument("--sim-config", default=str(ROOT / "sim_config"))
     ap.add_argument("--exclude", nargs="*", default=[], help="scenario ids to leave out")
     a = ap.parse_args(argv)
     flights = [(d, m) for d, m in find_flights(a.runs, set(a.maps), a.min_sim_version)
                if m.get("scenario_id") not in a.exclude]
-    print(json.dumps(export(a.split, flights, Path(a.out), a.salt, a.thin_m, a.public_share, Path(a.sim_config)),
+    usage = json.loads(Path(a.usage).read_text(encoding="utf-8")) if a.usage else None
+    print(json.dumps(export(a.split, flights, Path(a.out), a.salt, a.thin_m, a.public_share, Path(a.sim_config), usage),
                      indent=1))
     return 0
 

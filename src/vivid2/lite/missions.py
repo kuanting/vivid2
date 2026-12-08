@@ -11,6 +11,7 @@ and the ForestTaiwan trail.
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import math
 from dataclasses import dataclass, field
@@ -19,11 +20,13 @@ from typing import Any, Callable, Dict, List, Optional, Tuple
 
 import numpy as np
 
-from vivid2.lite.core import Camera, Mission, NoFly, Person, Rasters, SensorParams, photo_visibility, point_in_polygon
+from vivid2.lite.core import (Camera, Mission, NoFly, Person, Rasters, SensorParams, photo_visibility, point_in_polygon,
+                              pose_class)
 
 ROOT = Path(__file__).resolve().parents[3]
 PRIOR_CELL_M = 5.0
 MIN_SEPARATION_M = 15.0
+FOG_PER_M_002 = 0.00075  # Lite contrast loss per metre in VIVID 2's fog 0.02 (tools/lite_calibrate.py)
 FIND_MARGIN = 1.25  # a person must reach FIND_MARGIN x the visible threshold from some viewpoint
 
 
@@ -339,7 +342,7 @@ def generate(map_name: str, rasters: Rasters, mission_id: str, seed: int, hard: 
     tod = str(rng.choice([t for t in times if int(t[:2]) >= 15 or int(t[:2]) < 9] or times) if hard
               else rng.choice(times))
     fog_density = float(rng.choice([0.02]) if hard else rng.choice([0.0, 0.0, 0.02]))
-    fog_k = 0.00075 if fog_density > 0 else 0.0  # tools/lite_calibrate.py on VIVID 2 photos
+    fog_k = FOG_PER_M_002 if fog_density > 0 else 0.0
     prior = make_prior(rng, setup, rasters, feats, area)
     k = int(rng.choice([2, 3, 3, 4]))
     people = place_people(rng, setup, rasters, prior, area, k, tod, fog_k, params, camera)
@@ -356,5 +359,55 @@ def generate(map_name: str, rasters: Rasters, mission_id: str, seed: int, hard: 
         wind_ne=(round(wind * math.cos(wind_dir), 2), round(wind * math.sin(wind_dir), 2)),
         seed=int(rng.randint(1, 2 ** 31 - 1)),
         conditions={"time_of_day": tod, "fog": fog_density, "story": setup.story, "hard": bool(hard)},
+        people=people)
+    return mission, prior
+
+
+# ----------------------------------------------------------------------------------------------------------
+# VIVID 2 scenarios
+
+
+def from_scenario(spec: Dict[str, Any], rasters: Rasters, with_people: bool = True,
+                  seed: Optional[int] = None) -> Tuple[Mission, Prior]:
+    """A VIVID 2 scenario (as ``load_jsonc`` reads it) as a Lite mission, so a plan can be made for it in Lite
+    and flown in VIVID 2 (``--agent plan``): same NED frame, search polygon, home, time limit, geofence
+    margin, no-fly areas, wind and light. The prior is drawn from the map's features as for Lite's own
+    missions (``seed``: default from the scenario id). Fog other than 0.02 is scaled from the calibrated
+    0.02 (an approximation). ``with_people``: the scenario's people (positions as authored, before any
+    jitter; contrast drawn as Lite's), else none, as a mission given to a student."""
+    sid = str(spec["id"])
+    if seed is None:
+        seed = int(hashlib.sha1(sid.encode()).hexdigest()[:8], 16) % (2 ** 31 - 1)
+    rng = np.random.RandomState(seed)
+    map_name = spec["scene"]["map"]
+    area = [[float(n), float(e)] for n, e in spec["search_area"]["polygon_ne"]]
+    home = tuple(float(x) for x in spec["dut_start"]["ned"][:2])
+    lim = spec.get("limits", {})
+    env = spec.get("environment", {})
+    fog = float((env.get("weather") or {}).get("fog", 0.0))
+    tod = str(env.get("time_of_day", "2026-09-28 12:00:00")).split(" ")[-1][:5]
+    setup = MAPS.get(map_name)
+    feats = setup.features(rasters) if setup is not None and setup.features else {}
+    prior = make_prior(rng, setup or MapSetup(map_name, home, [], {}, [], ""), rasters, feats, area)
+    people = []
+    if with_people:
+        for t in spec.get("targets", []):
+            people.append(Person(str(t["id"]), float(t["ned"][0]), float(t["ned"][1]), pose_class(t["asset"]),
+                                 round(sample_contrast(rng, tod), 2)))
+    wind = env.get("wind_ned") or [0.0, 0.0, 0.0]
+
+    def ceiling(z):  # VIVID 2 needs a number: one above Lite's height ceiling means no drones at any height
+        c = float(z.get("ceiling_agl_m", 1e9))
+        return 1e9 if c >= Mission.ceiling_agl_m else c
+
+    mission = Mission(
+        id=sid, map=map_name, area_ne=area, home_ne=home, time_limit_s=float(lim.get("timeout_s", 900.0)),
+        geofence_ne=geofence(area, home, pad_m=0.0), geofence_margin_m=float(lim.get("geofence_margin_m", 20.0)),
+        n_people=len(spec.get("targets", [])),
+        no_fly=[NoFly([[float(n), float(e)] for n, e in z["polygon_ne"]], ceiling(z)) for z in lim.get("no_fly", [])],
+        fog_per_m=FOG_PER_M_002 * fog / 0.02, gust_mps=1.0, wind_ne=(float(wind[0]), float(wind[1])),
+        seed=int(rng.randint(1, 2 ** 31 - 1)),
+        conditions={"time_of_day": tod, "fog": fog, "story": spec.get("brief", ""), "hard": False,
+                    "scenario": sid},
         people=people)
     return mission, prior

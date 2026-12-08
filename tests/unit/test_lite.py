@@ -165,3 +165,29 @@ def test_rasters_text_round_trip(forest):
     back = Rasters.from_b64(rough.to_b64())
     assert np.abs(back.ground_down - rough.ground_down).max() <= 0.006
     assert np.abs(back.top_down - rough.top_down).max() <= 0.06
+
+
+def test_mission_from_a_vivid2_scenario(forest):
+    from vivid2.lite.missions import from_scenario
+
+    spec = {"id": "flyoff_01", "scene": {"map": "test"}, "dut_start": {"ned": [-90, -90, -1]},
+            "search_area": {"polygon_ne": AREA},
+            "targets": [{"id": "H1", "asset": "VIVID2_Hiker_RedJacket_LyingBack", "ned": [10, 20, 0]},
+                        {"id": "H2", "asset": "VIVID2_Hiker_BlueHoodie_Waving", "ned": [-40, 50, 0]}],
+            "environment": {"time_of_day": "2026-09-28 15:30:00", "weather": {"fog": 0.04}, "wind_ned": [2, 1, 0]},
+            "limits": {"timeout_s": 1200, "geofence_margin_m": 25,
+                       "no_fly": [{"polygon_ne": [[0, 0], [50, 0], [50, 50], [0, 50]], "ceiling_agl_m": 30},
+                                  {"polygon_ne": [[60, 60], [90, 60], [90, 90]]},
+                                  {"polygon_ne": [[-60, -60], [-30, -60], [-30, -30]], "ceiling_agl_m": 1000}]},
+            "brief": "Find them."}
+    m, prior = from_scenario(spec, forest)
+    assert (m.id, m.map, m.home_ne, m.time_limit_s, m.geofence_margin_m, m.n_people) == ("flyoff_01", "test",
+                                                                                      (-90.0, -90.0), 1200.0, 25.0, 2)
+    assert [z.ceiling_agl_m for z in m.no_fly] == [30.0, 1e9, 1e9]  # 1000 m: above Lite's 120 m limit
+    assert m.wind_ne == (2.0, 1.0)
+    assert m.fog_per_m == pytest.approx(2 * 0.00075) and m.conditions["time_of_day"] == "15:30"
+    assert [(p.id, p.pose, p.n, p.e) for p in m.people] == [("H1", "lying", 10.0, 20.0), ("H2", "waving", -40.0, 50.0)]
+    assert prior.grid.sum() == pytest.approx(1.0, abs=1e-5)
+    again, prior2 = from_scenario(spec, forest, with_people=False)
+    assert again.people == [] and again.n_people == 2 and np.array_equal(prior.grid, prior2.grid)
+    assert from_scenario({**spec, "id": "flyoff_02"}, forest)[1].meta() != prior.meta()  # its own prior

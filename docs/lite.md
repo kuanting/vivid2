@@ -112,11 +112,28 @@ vivid2 run --campaign <campaign> --agent plan --plan alice.csv --yolo-model alic
 `--plan` takes a plan file, or a CSV with the columns `mission_id,plan` (the row for the scenario's id, or
 `--plan-id`).
 
+To plan for a VIVID 2 scenario in Lite, turn it into a Lite mission first: `vivid2.lite.missions.from_scenario`,
+or for files
+
+```
+python tools/lite_from_scenario.py scenarios/forest_sar/forest_trail_01.jsonc --rasters <rasters folder> --out flyoff
+```
+
+It writes `flyoff/flyoff/missions.json` and the priors in the planning competition's layout: the scenario's
+search area, home, time limit, geofence margin, no-fly areas, wind and light, a prior drawn from the map's
+features, and no people (`--with-people` keeps them, so Lite can score a plan). VIVID 2 gives every no-fly area
+a ceiling: write one above Lite's 120 m height limit (e.g. 1000) for an area closed at every height, and Lite
+reads it as having no ceiling. Lite puts every person on the
+map's ground: people authored partly buried, or on a roof, are easier in Lite than in VIVID 2. Fog other than
+0.02 is scaled from the calibrated 0.02.
+
 ## The photo competition's tools
 
 - `tools/export_photos.py` exports recorded VIVID 2 flights as a photo dataset: photos (thinned to one every
   12 m of flight), camera poses, depth, the map's ground model; for training flights the people's boxes and
-  positions; for test flights a private answer file. Flight ids are salted hashes.
+  positions; for test flights a private answer file. Flight ids are salted hashes. `--usage` (a JSON file of
+  scenario id to `Public` or `Private`) chooses each test flight's board, e.g. the hardest flights private;
+  the rest are drawn with `--public-share`.
 - `tools/photo_metric.py` is the competition's metric: average precision of reported ground positions,
   matched within 8 m.
 - `src/vivid2/lite/photo_utils.py` puts a pixel on the ground (depth, or the ray down to the ground model) and
