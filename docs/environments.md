@@ -4,6 +4,13 @@ All maps live in `unreal/VIVID2Env` and use `ProjectAirSimGameMode`. Maps are
 **authored in UE 5.8**: 5.8 assets can't be opened in 5.7, so 5.7 users run
 packaged builds. See [unreal_versions.md](unreal_versions.md).
 
+The leaderboards name **environments** (ForestSAR, WildFire, Landslide, Avalanche); each has one
+or more **maps**, the Unreal levels below, and more maps will join each
+([missions.md](missions.md#mission-catalog) lists which map belongs to which environment). A map
+keeps its level name once runs use it, so the **ForestSAR** environment's current map is
+`ForestTaiwan`, and the **WildFire** environment's map is `ForestFire`; `ForestSAR` is also the
+name of that environment's first map. The headings below say both.
+
 ## Setup
 
 1. Get a UE 5.8 Project AirSim plugin and render the 5.8 project, using either:
@@ -199,7 +206,7 @@ press Play, or start any packaged build without a map.
 - The level is a copy of ForestSAR_Dense without its landscape and forest, so
   it has the same sun, sky and fog.
 
-## ForestSAR (Phase 1)
+## ForestSAR: map `ForestSAR` (Phase 1)
 
 - **Site:** a forest-zone bench near Lishan, Taichung, Taiwan, centred on
   24.2436 N, 121.2467 E (2242 m mean elevation). The central 400 m search area
@@ -271,8 +278,8 @@ press Play, or start any packaged build without a map.
   flown into a crown at 8 m reported a collision. The volume is
   set to **Generate On Demand**, so it never regenerates at runtime: generate it
   in the editor and save the level, which then stores every instance.
-  Not done yet: thinning trees on steep slopes. ForestTaiwan keeps a trail clear
-  ([below](#foresttaiwan-phase-1)).
+  Not done yet: thinning trees on steep slopes. `ForestTaiwan` keeps a trail clear
+  ([below](#forestsar-map-foresttaiwan-phase-1)).
 - **Canopy variants (built):** `ForestSAR_Open` and `ForestSAR_Dense` are copies
   of the level, each with its own marker (`BP_VIVID2Map_ForestSAR_Open` /
   `_Dense`) and these forest volume parameters:
@@ -316,12 +323,13 @@ press Play, or start any packaged build without a map.
   scenario asks for a terrain-following survey (`search_area.altitude_ref`,
   [missions.md](missions.md#writing-a-scenario)), as the landslide scenarios do.
 
-## ForestTaiwan (Phase 1)
+## ForestSAR: map `ForestTaiwan` (Phase 1)
 
-ForestSAR's site as a Taiwan mountain forest with a hiking trail, for searches
-for lost hikers and for falls. It has the same landscape, terrain model and
-lighting as ForestSAR, and a tree stands wherever ForestSAR has one, except on
-the trail. Its terrain is ForestSAR's (`sim_config/maps/ForestTaiwan/terrain.json`).
+The **ForestSAR** environment's current map (`forest_sar_v0.2` on): the `ForestSAR` map's site as
+a Taiwan mountain forest with a hiking trail, for searches for lost hikers and for falls. It has
+the same landscape, terrain model and lighting as `ForestSAR`, and a tree stands wherever
+`ForestSAR` has one, except on the trail. Its terrain is `ForestSAR`'s
+(`sim_config/maps/ForestTaiwan/terrain.json`).
 
 - **Trees: realism first.** Most trees are the Forest Fire pack's birches, and
   1 in 8 is one of VIVID 2's own Taiwan trees, which stand above them. Both shares
@@ -403,11 +411,11 @@ the trail. Its terrain is ForestSAR's (`sim_config/maps/ForestTaiwan/terrain.jso
   `forest_trail_03` (campaign `forest_sar_v0.3`) is `forest_trail_01` with Hiker2 lying hurt
   and Hiker3 sitting: `_01`'s crouch (the Third Person template's) looked odd.
 
-## ForestFire (Phase 2)
+## WildFire: map `ForestFire` (Phase 2)
 
-ForestSAR after a forest fire: the same landscape, terrain model, trees and
-lighting, with the east side burnt. It is the map of the Wildfire S&R mission
-([missions.md](missions.md#wildfire-sr-mission-wildfire_sar)).
+The **WildFire** environment's map: `ForestSAR` after a forest fire, with the same landscape,
+terrain model, trees and lighting, and the east side burnt. It is the map of the Wildfire S&R
+mission ([missions.md](missions.md#wildfire-sr-mission-wildfire_sar-the-wildfire-environment)).
 
 - **The burn.** A fire came up the steep eastern valley and burnt everything
   east of an irregular front 70-130 m east of the start: 30 % of the map. The
@@ -415,6 +423,14 @@ lighting, with the east side burnt. It is the map of the Wildfire S&R mission
   `unreal/VIVID2Env/SourceData/ForestFire/burn_layout.json`;
   `tools/burn_mask.py` turns them into `burn_mask.png` (edges roughened by
   fixed noise), imported as `/Game/VIVID2/Textures/T_VIVID2_ForestFire_BurnMask`.
+- **The fire map's ground truth** (the damage task, `wildfire_v0.3`; [damage.md](damage.md#wildfire-the-fire-map)):
+  `SourceData/ForestFire/layout.json` holds the same burn polygon and edge as one region, `burn`,
+  and its one area class, `burnt`; `vivid2 damage build --map ForestFire` writes
+  `sim_config/maps/ForestFire/damage_gt.*`. The region's field equals `burn_mask.png` pixel for pixel
+  (`tests/unit/test_wildfire_damage.py`), and a cell is burnt where it is at least 0.5, the middle of
+  the 6 m soft edge, where the forest graph also switches to charred trees: 30.7 ha of the map, 4.2 ha
+  of the 9.9 ha search area of the wildfire scenarios. Fires are not in the map: the scenarios list
+  them, and the task's fires product scores them.
 - **Ground:** `M_VIVID2_Landscape_Fire`, a copy of `M_VIVID2_Landscape` that
   blends to the pack's burnt-grass texture where the mask says so (parameters
   in group "VIVID2 Burn").

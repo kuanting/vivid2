@@ -1,6 +1,7 @@
 # The damage task
 
-In the disaster scenes (landslide, avalanche, earthquake, tsunami) a drone has two jobs:
+In the disaster scenes (landslide, avalanche, earthquake, tsunami) and, from `wildfire_v0.3`, in the
+wildfire a drone has two jobs:
 
 1. **Find people**, scored exactly as in the forest and wildfire missions.
 2. **Map the damage**: what the disaster did, for the crews who follow. This document is about
@@ -17,18 +18,23 @@ buildings, the clues on the surface. So:
 - **Fully buried people** are hidden ground-truth points (`damage.buried`). They are never
   targets. They score how well the damage map would send rescuers to them.
 
+In a wildfire the map is of the fire itself: how much has burnt and where it burns now
+([below](#wildfire-the-fire-map)).
+
 ## Products
 
-A scenario turns the task on with a `damage` block and asks for some of four products:
+A scenario turns the task on with a `damage` block and asks for some of these products:
 
 | Product | What the stack reports | Report type |
 |---|---|---|
-| `areas` | polygons of ground of an area class (`debris`, `flood`, ...), added or removed in order | `AreaReport(area_class, polygon_ne, frame_id, t_ns, op="add"\|"remove")` |
+| `areas` | polygons of ground of an area class (`debris`, `flood`, `burnt`, ...), added or removed in order | `AreaReport(area_class, polygon_ne, frame_id, t_ns, op="add"\|"remove")` |
+| `size` | nothing more: each area class's size in the area of interest, scored from the `areas` reports (needs `areas`) | — |
 | `roads` | whether a known road segment is blocked (the last report counts) | `RoadReport(segment, blocked, frame_id, t_ns)` |
 | `buildings` | a known building's damage grade: `none`, `partial` or `collapsed` (the last report counts) | `BuildingReport(building, grade, frame_id, t_ns)` |
 | `clues` | where a surface clue lies (a ski, a backpack...) and its kind | `ClueReport(ned, kind, frame_id, t_ns)` |
+| `fires` | where a single fire meets the ground, and its kind: `flaming` or `smouldering` | `FireReport(ned, kind, frame_id, t_ns)` |
 
-Reports go through `ctx.report_damage(report)` (all four types are in `vivid2.stack.base`).
+Reports go through `ctx.report_damage(report)` (all five types are in `vivid2.stack.base`).
 
 ```jsonc
 "clues": [{"id": "Pack1", "asset": "...", "ned": [42, -48, 0], "kind": "backpack",
@@ -39,19 +45,21 @@ Reports go through `ctx.report_damage(report)` (all four types are in `vivid2.st
   "aoi_ne": [[...], ...],                 // default: the search area (must lie inside it)
   "buried": [{"id": "Buried1", "ned": [35, -50, 0], "building": "B07"}],
   "weights": {"buried": 0.5},             // per component, see Scoring
-  "clue_tolerance_m": 5
+  "clue_tolerance_m": 5,
+  "fire_tolerance_m": 10                  // fires product: a report this near a fire's centre matches it
 }
 ```
 
 The mission must be a disaster mission (`landslide_sar`, `avalanche_sar`, `earthquake_sar`,
-`tsunami_sar`); each of these also finds people.
+`tsunami_sar`) or `wildfire_sar`; each of these also finds people. The `fires` product scores the
+scenario's own `fires`, so it needs some in the area of interest.
 
 ## What the stack is told
 
 `ctx.mission.damage` is what responders would have before the event, never the damage:
 
 - `products`, `aoi_ne`;
-- `area_classes` (`{name: description}`), `building_grades`, `clue_kinds`;
+- `area_classes` (`{name: description}`), `building_grades`, `clue_kinds`, `fire_kinds`;
 - `roads`: every segment in the area of interest, `{id, road, polyline_ne, width_m, kind}`;
 - `buildings`: every building in it, `{id, footprint_ne, height_m, roof, use}`;
 - `terrain`: `"pre_event"` when `ctx.mission.terrain` is the DEM from before the event. A map
@@ -61,9 +69,9 @@ The mission must be a disaster mission (`landslide_sar`, `avalanche_sar`, `earth
 ## Rules
 
 Each report must cite one of the drone's own recorded search-camera photos (as target reports
-do, [rules.md](rules.md)). A road, building or clue report must also show its item in that
+do, [rules.md](rules.md)). A road, building, clue or fire report must also show its item in that
 photo: at least one cell of the road's corridor, a quarter of the building's footprint, or the
-clue's position must be in the photo's observed ground (below). A report that breaks a rule is a
+clue's or fire's position must be in the photo's observed ground (below). A report that breaks a rule is a
 violation in `result.json`'s `rule_violations`:
 
 | Violation | When |
@@ -71,10 +79,10 @@ violation in `result.json`'s `rule_violations`:
 | `uncited_damage_report` | the photo was never recorded |
 | `damage_cites_nav_frame` | it is a navigation-camera photo |
 | `damage_cites_other_drone` | in a team, another drone's photo |
-| `damage_not_in_cited_frame` | the road, building or clue is not in that photo |
-| `invalid_damage_report` | an unknown segment, building, area class, grade or clue kind, or a polygon with fewer than 3 or more than 2000 vertices |
+| `damage_not_in_cited_frame` | the road, building, clue or fire is not in that photo |
+| `invalid_damage_report` | an unknown segment, building, area class, grade, clue kind or fire kind, or a polygon with fewer than 3 or more than 2000 vertices |
 
-A road, building or clue report that breaks a rule counts as a false positive. An area report
+A road, building, clue or fire report that breaks a rule counts as a false positive. An area report
 that breaks one is dropped.
 
 ## What a photo observes
@@ -98,27 +106,31 @@ All on the area of interest's 2 m cells:
 | Component | Score |
 |---|---|
 | `areas` | per class, IoU of the ground truth and the reported area clipped to the observed ground; the mean over classes |
+| `size` | per class, 1 − \|reported − true\| / true, at least 0: the area the class's reports cover in the area of interest, observed or not (an outline may close across ground the drone did not see), against its true area there; the mean over classes. Half or twice the true size scores 0.5 or 0 |
 | `roads` | F1 of "blocked" over the segments whose midpoint is in the area of interest |
 | `buildings` | ½ F1(damaged: partial or collapsed) + ½ F1(collapsed), over the buildings whose centre is in it |
 | `clues` | F1; a report matches the nearest unclaimed clue within `clue_tolerance_m` (a repeat report of a found clue is not a false alarm) |
+| `fires` | F1 as for clues, within `fire_tolerance_m` of a fire's centre, over the fires in the area of interest; a report of a fire outside it (one on its edge, say) is neither a hit nor a false alarm |
 | `buried` | the share of buried victims within 3 m of a reported area cell, or in a building reported partial or collapsed |
 
 - F1 when there is nothing to find: 1 if nothing was claimed, 0 otherwise.
 - The **damage score** is 100 × the weighted mean of the components the task asks for and the
-  ground truth has, default weights 1 each and 0.5 for `buried`.
+  ground truth has, default weights 1 each and 0.5 for `buried`. A wildfire task asking for
+  `areas`, `size` and `fires` weighs the burnt area twice (where, and how much) and the fires once.
 - A stack that reports nothing scores **0**, not "n/a": skipping the task never pays.
 - The damage score is an extra weighted layer, `damage` (weight 0.25 next to the other six
   layers' 0.90 total, so about 22 % of a damage run's overall score). Runs without a damage task have no
   `damage` layer and score as before.
 - `metrics.damage` also holds per-class precision and recall, the share of each class the run
-  observed, a 3 × 3 building confusion matrix, clue kind accuracy, which buried victims were
-  covered, and the damage mapper's model calls and cost.
+  observed, each class's true and reported size in hectares and the error in per cent, a 3 × 3
+  building confusion matrix, clue and fire kind accuracy, the fires missed, which buried victims
+  were covered, and the damage mapper's model calls and cost.
 
 ## Reference stacks
 
 Every reference search agent can carry a damage layer (`vivid2.stack.base.DamageMapper`). It
 looks at the survey photos it picks (`wants`), after the person search or in the background, and
-its reports go out as it goes (roads, buildings, clues) or at the end of the survey (area
+its reports go out as it goes (roads, buildings, clues, fires) or at the end of the survey (area
 outlines). With a damage layer the agent flies the whole survey even after everyone is found.
 
 | Stack | Damage layer |
@@ -132,7 +144,8 @@ outlines). With a damage layer the agent flies the whole survey even after every
 `vivid2.stack.reference.damage_vlm.VLMDamageMapper` uses the stack's own VLM (the same model, effort
 and record/replay cache as its person search) with its own prompt, `vlm/prompts/<mission>_damage.md`
 (an intro and one `@@` section per product; a mission needs sections only for the products its
-scenarios ask for: the avalanche's prompt has areas and clues, no roads or buildings).
+scenarios ask for: the avalanche's prompt has areas and clues, no roads or buildings, and the
+wildfire's (`wildfire_sar_damage.md`) areas and fires; `size` needs none, it comes from the areas).
 
 - **Which photos.** A straight-down search photo from at least 60 % of the survey height whose
   footprint is at least half new ground (ground no earlier mapped photo showed), up to 80 per run.
@@ -142,7 +155,7 @@ scenarios ask for: the avalanche's prompt has areas and clues, no roads or build
   along their centrelines and its buildings outlined, each with its id. One structured reply
   answers every product asked for: the cells each area class covers at least half of, each
   labelled segment open, blocked or not visible, each labelled building's grade or not visible,
-  and clues with their kind and image point.
+  and clues and fires with their kind and image point.
 - **How answers become reports.** The photo's depth places a lattice of its pixels on the ground
   (where there is no depth, the pixel's ray meets the DEM), so each answer is a vote on the 2 m
   cells under the grid cells it names. A cell is in a class when at least half of the looks at it
@@ -150,8 +163,9 @@ scenarios ask for: the avalanche's prompt has areas and clues, no roads or build
   "blocked" answers reach half of its "open" ones, each "open" counted by the share of the segment
   that photo showed (the blockage may be in the part it did not show). A building takes the grade
   most answers gave (a tie: the more severe). Roads and buildings are reported whenever that
-  changes, citing the photo that changed it. A clue placed by depth is reported at once; one placed
-  on the DEM waits for a better look and goes out at the end if none comes.
+  changes, citing the photo that changed it. A clue or fire placed by depth is reported at once;
+  one placed on the DEM waits for a better look and goes out at the end if none comes. Two
+  sightings within the product's tolerance (5 m for clues, 10 m for fires) are one item.
 - **Cost and timing.** One call per mapped photo, logged in `decisions` with layer `damage_mapper`
   (the person-search reasoning metrics leave them out; `metrics.damage.mapper` counts calls, errors,
   tokens and cost). Calls run in the background, three at once, so the person search goes on; the
@@ -171,9 +185,37 @@ Saved depth is millimetres and saturates at 65.5 m, which on the landslide's ste
 far parts of the photos to the DEM; live depth has no such limit, so offline scores are a little
 pessimistic.
 
+## Wildfire: the fire map
+
+From `wildfire_v0.3` (`wildfire_hiker_04` and `_05`) the wildfire scenarios carry
+`"damage": {"products": ["areas", "size", "fires"]}` on the WildFire environment's map
+`ForestFire`:
+
+- **`areas`: the burnt area**, one class, `burnt`: ground the fire has burnt, inside its perimeter
+  (ash under charred, leafless trees), up to and including its burning edge. Its ground truth is
+  the map's own burn mask ([environments.md](environments.md#wildfire-map-forestfire-phase-2)):
+  `SourceData/ForestFire/layout.json` holds the same polygon and noisy edge, so the scored area and
+  the black ground in the photos come from the same numbers. Spot fires outside the perimeter are
+  not burnt area; they are fires.
+- **`size`: how big the fire is.** The first thing an incident commander asks about a wildfire is
+  its size. The size scored is the area the `burnt` reports cover in the area of interest against
+  the true burnt area there: on `ForestFire` the burn runs on east past the search area, so it is
+  the part inside it (4.2 ha of 9.9 ha). Getting the outline right scores `areas` (where) and
+  `size` (how much); an outline in the wrong place but of the right size still scores `size`.
+- **`fires`: each fire as a point**, `flaming` (flames along the front, spot fires ahead of it)
+  or `smouldering` (smoke rising from burnt ground without flames: the `VIVID2_Fire_Smolder`
+  blueprint; a scenario fire may set its own `kind`). A report matches a fire within 10 m of its
+  centre (the largest fire burns 6 m around it). The fires on `wildfire_hiker_04`/`_05`: 9 along
+  the front (one, on the search area's edge, is not scored), 2 spot fires, 3 smouldering.
+
+The oracle (`coverage_gt`) reports the burnt cells its photos observed and every fire whose
+flames (the segmentation proxy, the size of the flames) show in a photo, at least the
+visibility threshold, citing the first photo whose observed ground holds the fire's centre (the
+in-view rule: a large fire's flames can show at a photo's edge while its centre is outside it).
+
 ## The ground truth
 
-Each disaster map has one source, `unreal/VIVID2Env/SourceData/<map>/layout.json`, and
+Each disaster map (and `ForestFire`) has one source, `unreal/VIVID2Env/SourceData/<map>/layout.json`, and
 `vivid2 damage build --map <map>` turns it into:
 
 - `sim_config/maps/<map>/damage_gt.json` + `damage_gt.npz`: area classes (a bit field on the

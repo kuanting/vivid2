@@ -10,6 +10,7 @@ buildings outlined, each with its label (from the pre-event map the stack is tol
     roads      for each labelled segment: open, blocked or not visible
     buildings  for each labelled building: none, partial, collapsed or not visible
     clues      surface clues: kind and image point
+    fires      single fires (flaming or smouldering): kind and image point where each meets the ground
 
 The photo's depth puts a lattice of its pixels on the ground (pixels without depth: where the ray
 meets the DEM), so the answers become votes on the task's 2 m cells. A cell is in a class when at
@@ -17,8 +18,9 @@ least half of all the looks at it, over every mapped photo, put it there. A road
 when its "blocked" answers reach half of its "open" ones, each "open" counted by the share of the
 segment that photo showed (a blockage may lie in the part it did not show); a building takes the
 grade most answers gave (a tie: the more severe). Both are reported whenever that changes. A clue
-placed by depth is reported at once and once only; one placed on the DEM (no depth there) waits for
-a better look and is reported at the end if none comes. Area outlines go out at the end of the survey.
+or fire placed by depth is reported at once and once only; one placed on the DEM (no depth there)
+waits for a better look and is reported at the end if none comes. Area outlines go out at the end of
+the survey (the task's ``size`` is scored from them: nothing more to report).
 
 Model calls run in the background (``max_in_flight`` at once), so mapping does not slow the person
 search; the agent waits for them before reporting the area outlines.
@@ -33,11 +35,11 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 import numpy as np
 
-from vivid2.damage import CLUE_TOLERANCE_M, DAMAGE_CELL_M, GRADES, GRADE_LEVEL, VIEW_MAX_RANGE_M
+from vivid2.damage import CLUE_TOLERANCE_M, DAMAGE_CELL_M, FIRE_TOLERANCE_M, GRADES, GRADE_LEVEL, VIEW_MAX_RANGE_M
 from vivid2.damage.geometry import corridor_cells, grid_cells, mask_polygons
 from vivid2.geo import focal_px, points_in_polygon, quat_to_rot
-from vivid2.stack.base import (AreaReport, BuildingReport, ClueReport, DamageMapper, Frame, MissionSpec, RoadReport,
-                               UsageStats)
+from vivid2.stack.base import (AreaReport, BuildingReport, ClueReport, DamageMapper, FireReport, Frame, MissionSpec,
+                               RoadReport, UsageStats)
 from vivid2.stack.reference.agents import is_default_view
 from vivid2.terrain import TerrainModel
 from vivid2.vlm.base import VLMError, VLMProvider, decode_jpeg, encode_jpeg_bytes, vlm_views
@@ -70,7 +72,13 @@ def usable_depth(d: np.ndarray) -> np.ndarray:
     return (d > 0.1) & (d < VIEW_MAX_RANGE_M) & (np.abs(d - MM_SATURATION_M) > 0.01)
 
 
-def damage_schema(products: Sequence[str], area_classes: Sequence[str], clue_kinds: Sequence[str]) -> Dict[str, Any]:
+# Point products: what is reported, the reply's kind list, the report type, and how near two sightings
+# must lie to be one item.
+POINT_PRODUCTS = {"clues": (ClueReport, CLUE_TOLERANCE_M), "fires": (FireReport, FIRE_TOLERANCE_M)}
+
+
+def damage_schema(products: Sequence[str], area_classes: Sequence[str], clue_kinds: Sequence[str],
+                  fire_kinds: Sequence[str] = ()) -> Dict[str, Any]:
     """The reply's JSON schema: one key per product the task asks for, and a summary."""
     def items(props: Dict[str, Any]) -> Dict[str, Any]:
         return {"type": "array", "items": {"type": "object", "properties": props, "required": list(props),
@@ -87,6 +95,10 @@ def damage_schema(products: Sequence[str], area_classes: Sequence[str], clue_kin
                                     "grade": {"type": "string", "enum": list(BUILDING_ANSWERS)}})
     if "clues" in products:
         props["clues"] = items({"kind": {"type": "string", "enum": list(clue_kinds)},
+                                "point": {"type": "array", "items": {"type": "number"}},
+                                "description": {"type": "string"}})
+    if "fires" in products:
+        props["fires"] = items({"kind": {"type": "string", "enum": list(fire_kinds)},
                                 "point": {"type": "array", "items": {"type": "number"}},
                                 "description": {"type": "string"}})
     props["summary"] = {"type": "string"}
@@ -287,6 +299,7 @@ class VLMDamageMapper(DamageMapper):
         n = len(self.cells.cells)
         self.area_classes: Dict[str, str] = dict(d.get("area_classes") or {}) if "areas" in self.products else {}
         self.clue_kinds: List[str] = list(d.get("clue_kinds") or [])
+        self.fire_kinds: List[str] = list(d.get("fire_kinds") or [])
         self.roads = {r["id"]: r for r in (d.get("roads") or [])} if "roads" in self.products else {}
         self.buildings = {b["id"]: b for b in (d.get("buildings") or [])} if "buildings" in self.products else {}
         self.road_cells = {k: corridor_cells(r["polyline_ne"], r["width_m"], self.cells.cells, self.cells.cell_m)
@@ -299,7 +312,7 @@ class VLMDamageMapper(DamageMapper):
                 idx = np.array([int(np.argmin(np.linalg.norm(self.cells.cells - c, axis=1)))])
             self.building_cells[k] = idx
         self.terrain = mission.terrain if mission.terrain is not None else TerrainModel.flat(mission.ground_down_m)
-        self.schema = damage_schema(self.products, list(self.area_classes), self.clue_kinds)
+        self.schema = damage_schema(self.products, list(self.area_classes), self.clue_kinds, self.fire_kinds)
         self.intro, self.sections = load_damage_prompt(mission.mission)
         # votes
         self.selected = np.zeros(n, bool)       # ground shown by the photos picked so far
@@ -311,6 +324,8 @@ class VLMDamageMapper(DamageMapper):
         self.road_state: Dict[str, bool] = {}
         self.building_state: Dict[str, str] = {}
         self.clue_seen: List[Dict[str, Any]] = []  # {"best": sighting, "reported": bool}, one per clue seen
+        self.fire_seen: List[Dict[str, Any]] = []  # ... one per fire seen
+        self.point_seen = {"clues": self.clue_seen, "fires": self.fire_seen}
         self.new_share: Dict[int, float] = {}
         self._ready = True
 
@@ -390,10 +405,10 @@ class VLMDamageMapper(DamageMapper):
             "first_col": "A", "last_col": string.ascii_uppercase[cols - 1],
             "area_classes": "\n".join(f"- {k}: {v}" if v else f"- {k}" for k, v in self.area_classes.items()),
             "roads": ", ".join(photo.roads), "buildings": ", ".join(photo.buildings),
-            "clue_kinds": ", ".join(self.clue_kinds),
+            "clue_kinds": ", ".join(self.clue_kinds), "fire_kinds": ", ".join(self.fire_kinds),
         }
         parts = [self.intro.format(**fill)]
-        for product in ("areas", "roads", "buildings", "clues"):
+        for product in ("areas", "roads", "buildings", "clues", "fires"):
             if product not in self.products:
                 continue
             key = product
@@ -525,24 +540,27 @@ class VLMDamageMapper(DamageMapper):
                     continue
                 blds[bid] = grade
             ans["buildings"] = blds
-        if "clues" in self.products:
-            clues = []
-            for c in out.get("clues") or []:
-                if not isinstance(c, dict) or c.get("kind") not in self.clue_kinds:
-                    ignored.append(f"clue {c!r}"[:80])
+        for product, kinds in (("clues", self.clue_kinds), ("fires", self.fire_kinds)):
+            if product not in self.products:
+                continue
+            name = product[:-1]
+            points = []
+            for c in out.get(product) or []:
+                if not isinstance(c, dict) or c.get("kind") not in kinds:
+                    ignored.append(f"{name} {c!r}"[:80])
                     continue
                 pt = c.get("point")
                 try:
                     x, y = float(pt[0]), float(pt[1])
                 except (TypeError, ValueError, IndexError):
-                    ignored.append(f"clue point {pt!r}")
+                    ignored.append(f"{name} point {pt!r}")
                     continue
                 if not (0 <= x <= 1000 and 0 <= y <= 1000):
-                    ignored.append(f"clue point {pt!r}")
+                    ignored.append(f"{name} point {pt!r}")
                     continue
-                clues.append({"kind": c["kind"], "point": [round(x, 1), round(y, 1)],
-                              "description": str(c.get("description") or "")})
-            ans["clues"] = clues
+                points.append({"kind": c["kind"], "point": [round(x, 1), round(y, 1)],
+                               "description": str(c.get("description") or "")})
+            ans[product] = points
         if ignored:
             ans["ignored"] = ignored
         return ans
@@ -579,59 +597,69 @@ class VLMDamageMapper(DamageMapper):
                 self.building_state[bid] = best
                 out.append(BuildingReport(bid, best, f.frame_id, f.t_ns,
                                           note=" / ".join(f"{votes[gr]} {gr}" for gr in GRADES)))
-        for c in ans.get("clues") or []:
-            u, v = c["point"][0] / 1000.0 * g.W, c["point"][1] / 1000.0 * g.H
-            p, by_depth = g.locate(u, v)
-            if p is None:
-                continue
-            c["ned"] = [round(float(x), 2) for x in p]
-            sighting = {"ned": [float(x) for x in p], "kind": c["kind"], "by_depth": by_depth,
-                        "off_centre": float(np.hypot(u / g.W - 0.5, v / g.H - 0.5)), "frame_id": f.frame_id,
-                        "t_ns": f.t_ns, "note": c["description"][:120]}
-            seen = self._clue_near(p, by_depth)
-            if seen is None:
-                seen = {"best": sighting, "reported": False}
-                self.clue_seen.append(seen)
-            elif seen["reported"]:
-                c["repeat"] = True
-                continue
-            elif (by_depth, -sighting["off_centre"]) > (seen["best"]["by_depth"], -seen["best"]["off_centre"]):
-                seen["best"] = sighting
-            if seen["best"]["by_depth"]:  # placed by depth: report at once
-                seen["reported"] = True
-                out.append(self._clue_report(seen["best"]))
-            else:
-                c["held"] = True  # placed on the DEM only: wait for a better look, else report it at the end
+        for product in POINT_PRODUCTS:
+            for c in ans.get(product) or []:
+                u, v = c["point"][0] / 1000.0 * g.W, c["point"][1] / 1000.0 * g.H
+                p, by_depth = g.locate(u, v)
+                if p is None:
+                    continue
+                c["ned"] = [round(float(x), 2) for x in p]
+                sighting = {"ned": [float(x) for x in p], "kind": c["kind"], "by_depth": by_depth,
+                            "off_centre": float(np.hypot(u / g.W - 0.5, v / g.H - 0.5)), "frame_id": f.frame_id,
+                            "t_ns": f.t_ns, "note": c["description"][:120]}
+                seen = self._point_near(product, p, by_depth)
+                if seen is None:
+                    seen = {"best": sighting, "reported": False}
+                    self.point_seen[product].append(seen)
+                elif seen["reported"]:
+                    c["repeat"] = True
+                    continue
+                elif (by_depth, -sighting["off_centre"]) > (seen["best"]["by_depth"], -seen["best"]["off_centre"]):
+                    seen["best"] = sighting
+                if seen["best"]["by_depth"]:  # placed by depth: report at once
+                    seen["reported"] = True
+                    out.append(self._point_report(product, seen["best"]))
+                else:
+                    c["held"] = True  # placed on the DEM only: wait for a better look, else report it at the end
         return out
 
-    def _clue_near(self, p: np.ndarray, by_depth: bool) -> Optional[Dict[str, Any]]:
-        """The clue already seen that a sighting at ``p`` is (within the clue tolerance, or twice that
-        when either was placed on the DEM only), or None."""
+    def _point_near(self, product: str, p: np.ndarray, by_depth: bool) -> Optional[Dict[str, Any]]:
+        """The clue (or fire) already seen that a sighting at ``p`` is (within the product's tolerance,
+        or twice that when either was placed on the DEM only), or None."""
+        tol = POINT_PRODUCTS[product][1]
         best, best_d = None, float("inf")
-        for s in self.clue_seen:
+        for s in self.point_seen[product]:
             q = np.asarray(s["best"]["ned"][:2])
             d = float(np.linalg.norm(p[:2] - q))
-            reach = CLUE_TOLERANCE_M * (1.0 if by_depth and s["best"]["by_depth"] else 2.0)
+            reach = tol * (1.0 if by_depth and s["best"]["by_depth"] else 2.0)
             if d <= reach and d < best_d:
                 best, best_d = s, d
         return best
 
+    def _clue_near(self, p: np.ndarray, by_depth: bool) -> Optional[Dict[str, Any]]:
+        return self._point_near("clues", p, by_depth)
+
+    @staticmethod
+    def _point_report(product: str, s: Dict[str, Any]):
+        return POINT_PRODUCTS[product][0](s["ned"], s["kind"], s["frame_id"], s["t_ns"], note=s["note"])
+
     @staticmethod
     def _clue_report(s: Dict[str, Any]) -> ClueReport:
-        return ClueReport(s["ned"], s["kind"], s["frame_id"], s["t_ns"], note=s["note"])
+        return VLMDamageMapper._point_report("clues", s)
 
     # -- the end of the survey -------------------------------------------------------------------------
     def finish(self, mission: MissionSpec) -> List[Any]:
-        """Clues held for a better look, and area outlines: the cells where at least ``AREA_VOTE`` of
-        the looks put them in the class."""
+        """Clues and fires held for a better look, and area outlines: the cells where at least
+        ``AREA_VOTE`` of the looks put them in the class."""
         if not self._ready:
             return []
         out: List[Any] = []
         with self._lock:
-            for s in self.clue_seen:
-                if not s["reported"]:
-                    s["reported"] = True
-                    out.append(self._clue_report(s["best"]))
+            for product, seen in self.point_seen.items():
+                for s in seen:
+                    if not s["reported"]:
+                        s["reported"] = True
+                        out.append(self._point_report(product, s["best"]))
             for k in self.area_classes:
                 if k not in self.class_photo:
                     continue

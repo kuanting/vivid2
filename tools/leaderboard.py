@@ -2,7 +2,8 @@
 
     python tools/leaderboard.py [--runs ../../runs]
 
-Each board is one environment's current campaign (BOARDS below). A row is one stack (agent and
+Each board is one environment's current campaign (BOARDS below), named by the environment
+(ForestSAR, WildFire, Landslide, Avalanche), not by its map's Unreal level (docs/missions.md). A row is one stack (agent and
 model) and averages its runs, scored with the current scoring version (``vivid2.scoring``): runs
 scored with an older version are rescored from their saved metrics, so the boards never mix
 versions. The oracle (ground truth) is shown as a reference and not ranked. Runs are not in git;
@@ -27,13 +28,13 @@ from vivid2.scoring import current_scores  # noqa: E402
 
 BOARDS: List[Dict[str, Any]] = [
     # forest_sar_v0.3: forest_trail_03 (new) and forest_trail_02 (as in v0.2, so its v0.2 runs count)
-    {"env": "ForestTaiwan", "title": "Forest search and rescue, Taiwan", "campaign": "forest_sar_v0.3",
+    {"env": "ForestSAR", "title": "Forest search and rescue", "campaign": "forest_sar_v0.3",
      "about": "Two usual mountain rescues in a Taiwan forest with a hiking trail: a lost party (one waving, one "
               "lying hurt, one sitting in a clearing) and a fall below the trail. Each is flown on a clear morning "
               "and in afternoon fog.",
      "folders": ["forest_sar_v2_ai_pilot", "films_v3_forest", "forest_sar_v2_rejoin", "forest_sar_v2_yolo",
                  "forest_sar_v0.3_yolo", "forest_sar_v2_oracle", "forest_sar_v0.3_oracle"]},
-    {"env": "ForestFire", "title": "Wildfire search and rescue", "campaign": "wildfire_v0.2",
+    {"env": "WildFire", "title": "Wildfire search and rescue", "campaign": "wildfire_v0.2",
      "about": "Hikers trapped near a fire front in Lishan, Taiwan. The fire's no-fly area is off limits, and smoke "
               "haze hides people.",
      "folders": ["wildfire_v2"]},

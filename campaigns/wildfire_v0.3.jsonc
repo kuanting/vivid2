@@ -1,0 +1,8 @@
+// Wildfire S&R v0.3 on the WildFire environment's ForestFire map: wildfire_v0.2's two scenarios with the
+// damage task (docs/damage.md): besides finding the people, map the burnt area, its size and each fire.
+// wildfire_hiker_04 = wildfire_hiker_03 and wildfire_hiker_05 = wildfire_hiker_02, each with a damage block.
+{
+  "name": "wildfire_v0.3",
+  "sim_config_dir": "../sim_config",
+  "scenarios": ["../scenarios/wildfire/wildfire_hiker_04.jsonc", "../scenarios/wildfire/wildfire_hiker_05.jsonc"]
+}

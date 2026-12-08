@@ -1,0 +1,19 @@
+{
+ "map": "ForestFire",
+ "about": "Damage layout of the ForestFire map (the WildFire environment): the burnt area of burn_layout.json, as one region, so the damage ground truth comes from the same numbers as the map's burnt ground and charred trees (the region's field equals burn_mask.png pixel for pixel; tests/unit/test_wildfire_damage.py checks it). Burnt where the field is at least 0.5, the middle of the burn's soft edge, which is also where the forest graph switches to charred trees. The fires themselves are not in the map: scenarios list them, and the damage task's fires product scores them.",
+ "mask": {"size_px": 1024, "extent_m": 1008.0},
+ "regions": {
+  "burn": {
+   "polygon_ne": [
+      [-504, 504], [-504, 330], [-300, 300], [-260, 180], [-200, 130], [-140, 115], [-80, 95], [-30, 110],
+      [20, 90], [70, 75], [120, 85], [170, 70], [220, 95], [260, 140], [300, 260], [504, 330],
+      [504, 504]
+   ],
+   "edge": {"noise_m": 12.0, "noise_scale_m": 25.0, "soft_m": 6.0, "seed": 7}
+  }
+ },
+ "area_classes": {
+  "burnt": {"regions": ["burn"], "blocks_roads": false,
+            "about": "ground the fire has burnt, inside its perimeter: black or grey ash under charred, leafless trees, up to and including the burning edge of the fire"}
+ }
+}

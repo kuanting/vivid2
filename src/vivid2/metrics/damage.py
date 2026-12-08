@@ -1,16 +1,20 @@
 """Damage-task metrics: how well a run mapped what the disaster did (docs/damage.md).
 
 Only for runs with a damage task (``meta["damage"]``). Every report must cite one of the drone's
-own recorded search photos; a road, building or clue report must also show its item in that
+own recorded search photos; a road, building, clue or fire report must also show its item in that
 photo (``vivid2.damage.geometry.view_mask``). Reports breaking these rules are violations: invalid
-road, building and clue reports count as false positives, invalid area reports are dropped. Valid
-area reports are clipped to the ground the run's search photos observed: credit only where the
-drone looked. All checks run on the area of interest's 2 m cells.
+road, building, clue and fire reports count as false positives, invalid area reports are dropped.
+Valid area reports are clipped to the ground the run's search photos observed: credit only where
+the drone looked. All checks run on the area of interest's 2 m cells.
 
     areas      mean over classes of IoU(ground truth, reported area within the observed ground)
+    size       mean over classes of 1 - |reported - true| / true, at least 0: the area each class's
+               reports cover in the area of interest (observed or not) against its true area there
     roads      F1 of "blocked" over the segments in the area of interest
     buildings  1/2 F1(damaged: partial or collapsed) + 1/2 F1(collapsed)
     clues      F1, a report matching an unclaimed clue within clue_tolerance_m
+    fires      F1, a report matching an unclaimed fire within fire_tolerance_m of its centre (one
+               matching a fire outside the area of interest is neither a hit nor a false alarm)
     buried     share of buried victims within BURIED_BUFFER_M of a reported area cell, or in a
                building reported damaged
 
@@ -24,7 +28,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 import numpy as np
 
-from vivid2.damage import BURIED_BUFFER_M, CLUE_KINDS, GRADE_LEVEL, MAX_POLYGON_VERTICES
+from vivid2.damage import BURIED_BUFFER_M, CLUE_KINDS, FIRE_KINDS, GRADE_LEVEL, MAX_POLYGON_VERTICES
 from vivid2.damage.geometry import distance_to_polygon, point_in_view, raster_polygons
 from vivid2.damage.run import DamageTask
 from vivid2.metrics.cameras import frame_camera, search_cameras
@@ -90,6 +94,11 @@ def check_reports(log: RunLog, task: DamageTask) -> Tuple[List[Dict[str, Any]], 
                 why = "the task does not ask for clues"
             elif r.get("clue_kind") not in CLUE_KINDS:
                 why = f"unknown clue kind {r.get('clue_kind')!r}"
+        elif kind == "fire":
+            if "fires" not in task.products:
+                why = "the task does not ask for fires"
+            elif r.get("fire_kind") not in FIRE_KINDS:
+                why = f"unknown fire kind {r.get('fire_kind')!r}"
         else:
             why = f"unknown report kind {kind!r}"
         if not why and kind in ("road", "building"):
@@ -102,10 +111,10 @@ def check_reports(log: RunLog, task: DamageTask) -> Tuple[List[Dict[str, Any]], 
                 violations.append(_violation("damage_not_in_cited_frame", r,
                                              f"{kind} {r.get('segment') or r.get('building')} not in photo {fid}"))
                 continue
-        if not why and kind == "clue":
+        if not why and kind in ("clue", "fire"):
             ned = list(r["ned"][:2]) + [float(task.terrain.down_at(r["ned"][0], r["ned"][1]))]
             if not point_in_view(f, ned, task.terrain):
-                violations.append(_violation("damage_not_in_cited_frame", r, f"clue at {r['ned'][:2]} not in photo"))
+                violations.append(_violation("damage_not_in_cited_frame", r, f"{kind} at {r['ned'][:2]} not in photo"))
                 continue
         if why:
             violations.append(_violation("invalid_damage_report", r, why))
@@ -122,7 +131,7 @@ def damage_metrics(log: RunLog) -> Optional[Dict[str, Any]]:
 
     task = DamageTask.from_meta(meta, from_meta(meta))
     valid, violations, _ = check_reports(log, task)
-    invalid = {k: sum(v["report"] == k for v in violations) for k in ("road", "building", "clue")}
+    invalid = {k: sum(v["report"] == k for v in violations) for k in ("road", "building", "clue", "fire")}
     frames = [f for f in log["frames"] if frame_camera(f) in search_cameras(meta)]
     observed = np.zeros(len(task.cells), bool)
     for f in frames:
@@ -131,13 +140,14 @@ def damage_metrics(log: RunLog) -> Optional[Dict[str, Any]]:
                            "observed_pct": float(100.0 * observed.mean()) if len(observed) else 0.0}
     comps: Dict[str, float] = {}
 
-    # areas
+    # areas (and their size)
     reported_any = np.zeros(len(task.cells), bool)
     if task.area_classes:
-        per = {}
+        per, sizes = {}, {}
         for k in task.area_classes:
             polys = [r for r in valid if r["kind"] == "area" and r["area_class"] == k]
-            rep = raster_polygons(polys, task.cells) & observed
+            claimed = raster_polygons(polys, task.cells)
+            rep = claimed & observed
             reported_any |= rep
             g = task.gt_cells[k]
             inter, union = int((g & rep).sum()), int((g | rep).sum())
@@ -148,8 +158,17 @@ def damage_metrics(log: RunLog) -> Optional[Dict[str, Any]]:
                       "observed_share": go / int(g.sum()) if g.any() else None,
                       "observed_recall": inter / go if go else None,
                       "gt_m2": float(g.sum() * task.cell_m ** 2), "reported_m2": float(rep.sum() * task.cell_m ** 2)}
+            if "size" in task.products:
+                true_m2, said_m2 = float(g.sum() * task.cell_m ** 2), float(claimed.sum() * task.cell_m ** 2)
+                err = (said_m2 - true_m2) / true_m2 if true_m2 else None
+                sizes[k] = {"true_ha": round(true_m2 / 1e4, 4), "reported_ha": round(said_m2 / 1e4, 4),
+                            "error_pct": round(100.0 * err, 2) if err is not None else None,
+                            "score": max(0.0, 1.0 - abs(err)) if err is not None else (1.0 if said_m2 == 0 else 0.0)}
         comps["areas"] = float(np.mean([v["iou"] for v in per.values()]))
         out["areas"] = per
+        if sizes:
+            comps["size"] = float(np.mean([v["score"] for v in sizes.values()]))
+            out["size"] = sizes
 
     # roads
     final_road: Dict[str, bool] = {}
@@ -196,6 +215,22 @@ def damage_metrics(log: RunLog) -> Optional[Dict[str, Any]]:
                         "kind_accuracy": (sum(m["kind_ok"] for m in matched.values()) / tp) if tp else None,
                         "matched": {k: {"error_m": round(v["error_m"], 2), "kind_ok": v["kind_ok"]} for k, v in matched.items()}}
 
+    # fires
+    if task.fires:
+        matched, false_alarms = _match_points([r for r in valid if r["kind"] == "fire"], task.fires + task.other_fires,
+                                              task.fire_tolerance_m, "fire_kind")
+        scored = {f["id"] for f in task.fires}
+        outside = sorted(k for k in matched if k not in scored)
+        matched = {k: v for k, v in matched.items() if k in scored}
+        tp = len(matched)
+        n_claims = tp + len(false_alarms) + invalid["fire"]
+        comps["fires"] = f1(tp, n_claims, len(task.fires))
+        out["fires"] = {"fires": len(task.fires), "found": tp, "false_alarms": len(false_alarms) + invalid["fire"],
+                        "kind_accuracy": (sum(m["kind_ok"] for m in matched.values()) / tp) if tp else None,
+                        "missed": sorted(f["id"] for f in task.fires if f["id"] not in matched),
+                        **({"outside_aoi": outside} if outside else {}),
+                        "matched": {k: {"error_m": round(v["error_m"], 2), "kind_ok": v["kind_ok"]} for k, v in matched.items()}}
+
     # buried victims
     if task.buried:
         covered = {}
@@ -240,6 +275,12 @@ def _first_time(log: RunLog, valid: List[Dict[str, Any]], kind: str, positives) 
 def _match_clues(reports: List[Dict[str, Any]], clues: List[Dict[str, Any]], tol: float):
     """Greedy chronological matching (as targets are matched): nearest unclaimed clue within ``tol``;
     a repeat report of a found clue is not a false alarm."""
+    return _match_points(reports, clues, tol, "clue_kind")
+
+
+def _match_points(reports: List[Dict[str, Any]], items: List[Dict[str, Any]], tol: float, kind_key: str):
+    """``_match_clues`` for any point items (clues, fires); ``kind_key``: the reports' kind field."""
+    clues = items
     claimed: Dict[str, Dict[str, Any]] = {}
     false_alarms = []
     for rep in reports:
@@ -252,7 +293,7 @@ def _match_clues(reports: List[Dict[str, Any]], clues: List[Dict[str, Any]], tol
             if d < best_d:
                 best, best_d = c, d
         if best is not None and best_d <= tol:
-            claimed[best["id"]] = {"error_m": best_d, "kind_ok": rep.get("clue_kind") == best.get("kind")}
+            claimed[best["id"]] = {"error_m": best_d, "kind_ok": rep.get(kind_key) == best.get("kind")}
         elif not any(np.linalg.norm(p - np.asarray(c["ned"][:2], float)) <= tol for c in clues if c["id"] in claimed):
             false_alarms.append(rep)
     return claimed, false_alarms

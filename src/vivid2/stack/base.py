@@ -173,7 +173,20 @@ class ClueReport:
     note: str = ""
 
 
-DamageReport = Any  # one of AreaReport, RoadReport, BuildingReport, ClueReport
+@dataclass
+class FireReport:
+    """A single fire (flames, or smoke rising from burnt ground) of a kind in ``MissionSpec.damage["fire_kinds"]``,
+    where it meets the ground."""
+
+    ned: Sequence[float]
+    kind: str
+    frame_id: int
+    t_ns: int
+    confidence: float = 1.0
+    note: str = ""
+
+
+DamageReport = Any  # one of AreaReport, RoadReport, BuildingReport, ClueReport, FireReport
 
 
 def damage_record(report: DamageReport) -> Dict[str, Any]:
@@ -187,6 +200,8 @@ def damage_record(report: DamageReport) -> Dict[str, Any]:
         body = {"kind": "building", "building": report.building, "grade": report.grade}
     elif isinstance(report, ClueReport):
         body = {"kind": "clue", "ned": [float(v) for v in report.ned], "clue_kind": report.kind}
+    elif isinstance(report, FireReport):
+        body = {"kind": "fire", "ned": [float(v) for v in report.ned], "fire_kind": report.kind}
     else:
         raise TypeError(f"not a damage report: {type(report).__name__}")
     return {**body, "frame_id": int(report.frame_id), "confidence": float(report.confidence), "note": report.note}
@@ -229,7 +244,7 @@ class MissionSpec:
     no_fly_zones: Optional[List[Dict[str, Any]]] = None
     # The damage task (None without one): {"products", "aoi_ne", and what responders know before the
     # event: "area_classes" {name: about}, "roads" [{id, polyline_ne, width_m, kind}], "buildings"
-    # [{id, footprint_ne, height_m, roof, use}], "building_grades", "clue_kinds", "terrain"
+    # [{id, footprint_ne, height_m, roof, use}], "building_grades", "clue_kinds", "fire_kinds", "terrain"
     # ("pre_event": ``terrain`` is the DEM from before the event)}. Report with ctx.report_damage.
     damage: Optional[Dict[str, Any]] = None
     # "terrain" when ``altitude_m`` is height above the ground under the drone, a terrain-following
@@ -359,8 +374,8 @@ class MissionContext(abc.ABC):
     def report_target(self, report: TargetReport) -> None: ...
 
     def report_damage(self, report: DamageReport) -> None:
-        """Report damage (an AreaReport, RoadReport, BuildingReport or ClueReport) on a run with a
-        damage task (``mission.damage``); it must cite one of this drone's recorded search photos."""
+        """Report damage (an AreaReport, RoadReport, BuildingReport, ClueReport or FireReport) on a run
+        with a damage task (``mission.damage``); it must cite one of this drone's recorded search photos."""
         raise NotImplementedError("this context has no damage task")
 
     @abc.abstractmethod

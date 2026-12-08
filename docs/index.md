@@ -17,24 +17,25 @@ emergency-response missions, and scores each layer of the stack separately.
 | **Planning** | Search-area coverage (a search that found everyone is complete), coverage per km flown, revisits |
 | **Control** | Path-tracking error, altitude hold, speed |
 | **Safety** | Collisions, terrain clearance, geofence and no-fly breaches, energy budget, return home (without a link to the control team) |
-| **Damage** (disaster missions) | The damage map: debris, blocked roads, building damage grades, clues |
+| **Damage** (disaster and wildfire missions) | The damage map: debris, blocked roads, building damage grades, clues; for a wildfire, the burnt area, its size and each fire |
 
 The overall score weighs them as described in [Scoring](scoring.md); the current results are on
 the [Leaderboard](leaderboard.md).
 
 ## Environments
 
-| Environment | Mission | Campaign |
-|---|---|---|
-| **ForestTaiwan**: a mountain forest near Lishan, Taiwan, with a hiking trail | A lost party, and a fall below the trail | `forest_sar_v0.2` |
-| **ForestFire**: the same site after a forest fire, with a burning front | Hikers trapped near the fire; its no-fly area is off limits | `wildfire_v0.2` |
-| **Landslide**: a slide across a mountain road at the same site, with a before-and-after twin | Find the people and map the damage | `landslide_v0.2` |
-| **Avalanche**: a slab avalanche in the Raichosawa valley, Tateyama, Japan | Find buried ski tourers, map the debris, report gear | `avalanche_v0.2` |
-| **ForestSAR**: the Lishan site from real elevation data, in open, medium and dense forest variants | Missing hikers under canopy; flying low in the woods | `forest_sar_v0.1` |
-| **TestYard** and **Blocks** | Smoke tests and proxy targets | `smoke`, `blocks_v0.1` |
+| Environment | Map | Mission | Campaign |
+|---|---|---|---|
+| **ForestSAR**: forest search and rescue near Lishan, Taiwan, from real elevation data | `ForestTaiwan`: a mountain forest with a hiking trail | A lost party, and a fall below the trail | `forest_sar_v0.2`, `_v0.3` |
+| | `ForestSAR`, `ForestSAR_Open`, `ForestSAR_Dense`: the first birch forest, in medium, open and dense variants | Missing hikers under canopy; flying low in the woods; teams | `forest_sar_v0.1`, `forest_team_v0.1` |
+| **WildFire**: search and rescue in a forest fire | `ForestFire`: the same site after a forest fire, with a burning front | Hikers trapped near the fire, its no-fly area off limits; from v0.3, map the fire too | `wildfire_v0.2`, `_v0.3` |
+| **Landslide**: a slide across a mountain road at the same site | `Landslide`, with a before-the-slide twin `LandslideBefore` | Find the people and map the damage | `landslide_v0.2` |
+| **Avalanche**: a slab avalanche in the Raichosawa valley, Tateyama, Japan | `Avalanche` | Find buried ski tourers, map the debris, report gear | `avalanche_v0.2` |
+| **TestYard** and **Blocks** | `TestYard`, `Blocks` | Smoke tests and proxy targets | `smoke`, `blocks_v0.1` |
 
-The scenarios are described in [Missions](missions.md), and how the maps are built in
-[Building environments](environments.md).
+Each environment can have several maps (Unreal levels), and more will join; a map keeps its level
+name once runs use it. The scenarios are described in [Missions](missions.md), and how the maps are
+built in [Building environments](environments.md).
 
 ## Where to start
 
@@ -52,8 +53,8 @@ The scenarios are described in [Missions](missions.md), and how the maps are bui
    against Claude. It includes dense-fog searches that can only be solved by flying low among solid
    trees (see [Missions](missions.md#challenge-fly-low-in-the-woods)): a challenge for autonomous
    low-altitude flight, not just perception.
-2. Wildfire: a fire-spread model on the ForestFire map (static fires done); the landslide map with
-   before/after change ground truth.
+2. WildFire: a fire-spread model on the `ForestFire` map (static fires and the fire map done); the
+   landslide map with before/after change ground truth.
 3. A vendor container interface (ROS 2 / gRPC), parallel headless runners, a hidden holdout set,
    and the leaderboard.
 4. Realistic depth sensors. Today's drones carry an ideal depth camera (exact distances to

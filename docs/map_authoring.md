@@ -2,8 +2,8 @@
 
 These rules come from how Project AirSim and VIVID 2 actually behave (checked in
 the plugin source and on the Blocks map). A map that breaks them still opens and
-flies, but its scores are wrong. Read this before building ForestSAR, ForestFire or
-a disaster map (and [damage.md](damage.md) for the damage task's ground truth).
+flies, but its scores are wrong. Read this before building a forest map (`ForestSAR`,
+`ForestTaiwan`), a wildfire map (`ForestFire`) or a disaster map (and [damage.md](damage.md) for the damage task's ground truth).
 
 ## Coordinates and height
 
@@ -18,7 +18,7 @@ a disaster map (and [damage.md](damage.md) for the damage task's ground truth).
 - **Set `home-geo-point.altitude`** in the scene config to the real-world
   elevation of UE Z = 0, so GPS altitudes stay right.
 - **Build terrain with `vivid2 terrain build`** (see
-  [environments.md](environments.md#forestsar-phase-1)). It writes the heightmap
+  [environments.md](environments.md#forestsar-map-forestsar-phase-1)). It writes the heightmap
   and the terrain model from the same numbers and follows the two rules above.
 - **Start the drone above clear ground.** `dut_start.ned` must not be inside or
   touching any mesh, or the physics pins the drone to the contact point. On
@@ -126,7 +126,7 @@ collision, and collision that matches the shape. Check both levels:
 
 Fires are scenario objects (`fires`), not scenery. They are the blueprints in
 `/Game/VIVID2/Fire`, built by `tools/build_fire_assets.py`
-(see [environments.md](environments.md#forestfire-phase-2)).
+(see [environments.md](environments.md#wildfire-map-forestfire-phase-2)).
 
 - **Every flame and smoke column in a map is a scenario fire.** Don't place
   fire effects in a level: they would get no segmentation ID and no ground

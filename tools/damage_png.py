@@ -8,9 +8,9 @@ Over it:
 
     ground truth   area classes (tinted), road segments (red = blocked, green = open),
                    buildings (outline: green none, orange partial, red collapsed), clues (+),
-                   buried victims (x)
+                   buried victims (x), fires (diamond: orange flaming, grey smouldering)
     reports        reported areas (white outline), roads (thick dashes), buildings (inner
-                   outline in the reported grade's colour), clues (o)
+                   outline in the reported grade's colour), clues (o), fires (square)
     observed       the ground the run's photos observed (dim outside it)
 
 North is up. For authoring a map (does the ground truth match what the photos show?) and for
@@ -35,6 +35,7 @@ from vivid2.terrain import from_meta
 
 GRADE_BGR = {"none": (80, 200, 80), "partial": (0, 160, 255), "collapsed": (40, 40, 230)}
 CLASS_BGR = [(0, 140, 255), (255, 120, 0), (200, 0, 200), (0, 200, 200)]
+FIRE_BGR = {"flaming": (0, 120, 255), "smouldering": (170, 170, 170)}
 
 
 def render(run_dir: Path, m_per_px: float = 0.25) -> np.ndarray:
@@ -103,6 +104,9 @@ def render(run_dir: Path, m_per_px: float = 0.25) -> np.ndarray:
     for b in task.buried:
         p = to_px([b["ned"][:2]])[0]
         cv2.drawMarker(canvas, (int(p[0]), int(p[1])), (255, 0, 255), cv2.MARKER_TILTED_CROSS, 18, 2)
+    for f in task.fires:
+        p = to_px([f["ned"][:2]])[0]
+        cv2.drawMarker(canvas, (int(p[0]), int(p[1])), FIRE_BGR.get(f["kind"], (0, 0, 255)), cv2.MARKER_DIAMOND, 22, 3)
 
     valid, _, _ = check_reports(log, task)
     for name in task.area_classes:
@@ -121,6 +125,9 @@ def render(run_dir: Path, m_per_px: float = 0.25) -> np.ndarray:
         elif r["kind"] == "clue":
             p = to_px([r["ned"][:2]])[0]
             cv2.circle(canvas, (int(p[0]), int(p[1])), 10, (255, 255, 255), 2)
+        elif r["kind"] == "fire":
+            p = to_px([r["ned"][:2]])[0]
+            cv2.drawMarker(canvas, (int(p[0]), int(p[1])), (255, 255, 255), cv2.MARKER_SQUARE, 16, 2)
     for r in task.roads:
         if r["id"] in final_roads:
             pts = to_px(r["polyline_ne"]).astype(np.int32)

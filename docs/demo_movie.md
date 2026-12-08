@@ -1,7 +1,7 @@
 # Demo movie: "The Golden Hour"
 
 A two-minute film (1920 × 1080, 30 fps, silent: add music when editing) that shows what VIVID 2 does by
-telling one rescue story: two hikers on the ForestFire map have accidents, a team of four drones
+telling one rescue story: two hikers on the WildFire environment's map `ForestFire` have accidents, a team of four drones
 searches and finds them. It has four acts:
 
 1. the accident;
@@ -184,9 +184,9 @@ draws the search area as a trapezoid.
 `capture_quad.py` and `capture_gimbal.py` now spawn a run's clues and roof-snapped people (`damage_setup`, as
 a run does), and fly over the terrain (`transit`) instead of straight through a ridge.
 
-## "Under the Canopy": the AI pilot on ForestTaiwan
+## "Under the Canopy": the AI pilot in the ForestSAR forest
 
-A film of about two and a half minutes (`--name forest`) about the [AI pilot](ai_pilot.md): the AI model plans its
+A film of about two and a half minutes (`--name forest`, on the ForestSAR environment's map `ForestTaiwan`) about the [AI pilot](ai_pilot.md): the AI model plans its
 own routes and heights on a map of its own photos, and decides every closer look. It re-enacts
 `forest_trail_03-93ee9c9f` (`runs/films_v3_forest/...`, flown 2026-12-07): `forest_trail_03` on the clear
 morning, the setup of `forest_sar_v0.3`'s first run, with one hiker lying hurt and one sitting in a clearing. The
@@ -206,7 +206,7 @@ It has five acts:
 4. the hikers it missed: its new plan, then for each of them the drone passing over them and the AI model's own
    words on its photo of them (with the shape it described there, if it did; its words on another spot are left
    out), its last plans, and its last closer look and how the mission ended;
-5. the scorecard, and the ForestTaiwan leaderboard (stacks, not models) as the README shows it, when the run's
+5. the scorecard, and the ForestSAR leaderboard (stacks, not models) as the README shows it, when the run's
    stack has flown every run of the board's campaign (on 2026-12-07 the AI pilot had flown 3 of
    `forest_sar_v0.3`'s 4, so the film ends on the scorecard).
 

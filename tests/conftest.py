@@ -233,18 +233,23 @@ class FakeWorld(MissionContext):
         gimbal = None if self.gimbal.is_default() else self.gimbal.record()
         frame = Frame(self.t_ns, self.frame_id, np.zeros((self.H, self.W, 3), np.uint8), self.pos.copy(), q,
                       fov, depth=depth, gt=gt, gimbal=gimbal)
-        clues = {}
+        clues, fires = {}, {}
         if self.damage is not None:
             for c in self.damage.clues:  # a clue in the image shows (500 px)
                 proj = world_to_pixel(c["ned"], self.pos, q, self.W, self.H, fov)
                 if proj and 0 <= proj[0] < self.W and 0 <= proj[1] < self.H:
                     clues[c["id"]] = {"visible_px": 500, "contrast": 20.0}
-            frame.damage_gt = self.damage.observe(frame, clues)
+            for f in self.damage.fires + self.damage.other_fires:  # a fire in the image shows (2000 px)
+                proj = world_to_pixel(f["ned"], self.pos, q, self.W, self.H, fov)
+                if proj and 0 <= proj[0] < self.W and 0 <= proj[1] < self.H:
+                    fires[f["id"]] = {"visible_px": 2000, "contrast": 30.0}
+            frame.damage_gt = self.damage.observe(frame, clues, 0, fires)
         self.recorder.log("frames", {"t": self.t_ns, "frame_id": self.frame_id, "cam_pos": self.pos.copy(),
                                      "cam_q": list(q), "width": self.W, "height": self.H, "fov_deg": fov,
                                      **({"gimbal": gimbal} if gimbal else {}),
                                      "gt": [{"object_id": g.object_id, "bbox": list(g.bbox)} for g in gt],
-                                     **({"clues_visible": clues} if clues else {})})
+                                     **({"clues_visible": clues} if clues else {}),
+                                     **({"fires_visible": fires} if fires else {})})
         return frame
 
     def render_depth(self, cam_q=NADIR_Q, fov=None) -> np.ndarray:

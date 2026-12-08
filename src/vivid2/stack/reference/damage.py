@@ -10,12 +10,12 @@ from typing import Any, Dict, List, Optional, Set, Tuple
 import numpy as np
 
 from vivid2.damage.geometry import mask_polygons
-from vivid2.stack.base import (AreaReport, BuildingReport, ClueReport, DamageMapper, Frame, MissionSpec, RoadReport,
-                               UsageStats)
+from vivid2.stack.base import (AreaReport, BuildingReport, ClueReport, DamageMapper, FireReport, Frame, MissionSpec,
+                               RoadReport, UsageStats)
 
 
 class GroundTruthDamageMapper(DamageMapper):
-    """Reports what each photo's damage ground truth shows: roads, buildings and clues at once,
+    """Reports what each photo's damage ground truth shows: roads, buildings, clues and fires at once,
     area outlines at the end (``finish``), each citing a photo that showed it."""
 
     name = "gt_damage"
@@ -28,6 +28,7 @@ class GroundTruthDamageMapper(DamageMapper):
         self._roads: Dict[str, bool] = {}
         self._buildings: Dict[str, str] = {}
         self._clues: Set[str] = set()
+        self._fires: Set[str] = set()
 
     def describe(self) -> Dict[str, Any]:
         return {"name": self.name, "areas": "observed_ground_truth_cells", "roads": "observed", "buildings": "observed"}
@@ -55,6 +56,10 @@ class GroundTruthDamageMapper(DamageMapper):
             if c["id"] not in self._clues:
                 self._clues.add(c["id"])
                 out.append(ClueReport(list(c["ned"]), c["kind"], frame.frame_id, frame.t_ns, note="ground truth"))
+        for f in g.get("fires") or []:
+            if f["id"] not in self._fires:
+                self._fires.add(f["id"])
+                out.append(FireReport(list(f["ned"]), f["kind"], frame.frame_id, frame.t_ns, note="ground truth"))
         return out, UsageStats(), {}
 
     def finish(self, mission: MissionSpec) -> List[Any]:

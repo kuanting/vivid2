@@ -40,6 +40,10 @@ def check_damage_spec(spec: Dict[str, Any]) -> List[str]:
         problems.append("the scenario has clues but its damage task does not ask for them (damage.products)")
     if "clues" in products and not clues:
         problems.append("damage.products asks for clues but the scenario has none")
+    if "fires" in products and not spec.get("fires"):
+        problems.append("damage.products asks for fires but the scenario has none")
+    if "size" in products and "areas" not in products:
+        problems.append("damage.products asks for size without areas (the size is scored from the area reports)")
     for k in (d or {}).get("weights") or {}:
         if k not in COMPONENTS:
             problems.append(f"damage.weights: unknown component {k!r} (one of {', '.join(COMPONENTS)})")
@@ -103,6 +107,8 @@ def check_damage_gt(spec: Dict[str, Any], task, targets: List[Dict[str, Any]], a
             problems.append("damage.products asks for roads but no road segment lies in the area of interest")
         if p == "buildings" and not task.buildings:
             problems.append("damage.products asks for buildings but no building lies in the area of interest")
+        if p == "fires" and not task.fires:
+            problems.append("damage.products asks for fires but no fire lies in the area of interest")
     for k in task.area_classes:
         if k not in gt.area_classes:
             problems.append(f"damage.area_classes: {k!r} is not in the map's ground truth ({sorted(gt.area_classes)})")

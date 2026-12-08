@@ -35,7 +35,7 @@ best a stack could do. [Every layer's score is on the full leaderboard.](https:/
 > camera. [Details](https://kuanting.github.io/vivid2/architecture/#cameras)
 
 <!-- leaderboard:start -->
-### ForestTaiwan: Forest search and rescue, Taiwan
+### ForestSAR: Forest search and rescue
 
 Two usual mountain rescues in a Taiwan forest with a hiking trail: a lost party (one waving, one lying hurt, one sitting in a clearing) and a fall below the trail. Each is flown on a clear morning and in afternoon fog. Campaign `forest_sar_v0.3`, 4 runs per stack, updated 2026-12-07.
 
@@ -45,7 +45,7 @@ Two usual mountain rescues in a Taiwan forest with a hiking trail: a lost party 
 | 2 | Detector search | YOLOX-s | **10.7** | 1 / 12 | 2 | 2.4 | 100 | 0.00 |
 | ref. | Oracle | ground truth | 98.1 | 12 / 12 | 0 | 1.1 | 100 | 0.00 |
 
-### ForestFire: Wildfire search and rescue
+### WildFire: Wildfire search and rescue
 
 Hikers trapped near a fire front in Lishan, Taiwan. The fire's no-fly area is off limits, and smoke haze hides people. Campaign `wildfire_v0.2`, 4 runs per stack, updated 2026-12-03.
 

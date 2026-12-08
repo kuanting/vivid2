@@ -51,11 +51,12 @@ class _NoModel(VLMProvider):
 
 class TruthAnsweringMapper(VLMDamageMapper):
     """The VLM mapper with every question answered from the damage ground truth: the cells where a
-    class covers at least half of the ground, the true road states and grades, the clues in the photo."""
+    class covers at least half of the ground, the true road states and grades, the clues and fires in
+    the photo."""
 
-    def __init__(self, gt: DamageGT, clues: List[Dict[str, Any]], **kw):
+    def __init__(self, gt: DamageGT, clues: List[Dict[str, Any]], fires: Optional[List[Dict[str, Any]]] = None, **kw):
         super().__init__(_NoModel(), **kw)
-        self.gt, self.truth_clues = gt, clues
+        self.gt, self.truth_clues, self.truth_fires = gt, clues, list(fires or [])
 
     def _ask(self, photo: MapperPhoto) -> Tuple[Dict[str, Any], UsageStats]:
         g = photo.ground
@@ -86,6 +87,16 @@ class TruthAnsweringMapper(VLMDamageMapper):
                     clues.append({"kind": c.get("kind", "other"), "description": c["id"],
                                   "point": [float(u[0] / g.W * 1000), float(v[0] / g.H * 1000)]})
             out["clues"] = clues
+        if "fires" in self.products:
+            from vivid2.hazards.fire import fire_kind
+
+            fires = []
+            for f in self.truth_fires:
+                u, v, inside = g.project(np.asarray([f["ned"]], float))
+                if inside[0]:
+                    fires.append({"kind": fire_kind(f), "description": f["id"],
+                                  "point": [float(u[0] / g.W * 1000), float(v[0] / g.H * 1000)]})
+            out["fires"] = fires
         return out, UsageStats(model="ground_truth")
 
 
@@ -205,6 +216,12 @@ def summary(m: Dict[str, Any]) -> str:
     if m.get("clues"):
         c = m["clues"]
         lines.append(f"    clues: {c['found']} of {c['clues']} found, {c['false_alarms']} false alarms, matched {c['matched']}")
+    for k, z in (m.get("size") or {}).items():
+        lines.append(f"    {k} size: {z['reported_ha']:.2f} ha reported, {z['true_ha']:.2f} ha true ({z['error_pct']:+.1f} %)"
+                     if z["error_pct"] is not None else f"    {k} size: {z['reported_ha']:.2f} ha reported, none true")
+    if m.get("fires"):
+        c = m["fires"]
+        lines.append(f"    fires: {c['found']} of {c['fires']} found, {c['false_alarms']} false alarms, missed {c['missed']}")
     if m.get("buried"):
         lines.append(f"    buried: {m['buried']['covered']}")
     if m.get("violations"):
@@ -236,7 +253,8 @@ def main(argv=None) -> int:
         out_root = args.out or run_dir.parent.parent / f"damage_mapper_{args.answers}"
         if args.answers == "truth":
             gt = load_gt(meta["damage"]["gt"]["file"], meta["damage"]["gt"].get("sha256"))
-            mapper: VLMDamageMapper = TruthAnsweringMapper(gt, meta.get("clues") or [], max_calls=args.max_calls)
+            mapper: VLMDamageMapper = TruthAnsweringMapper(gt, meta.get("clues") or [], meta.get("fires") or [],
+                                                           max_calls=args.max_calls)
         else:
             from vivid2.registry import make_vlm
             from vivid2.vlm.anthropic_provider import DEFAULT_MODEL, PRICES

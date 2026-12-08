@@ -1,0 +1,35 @@
+{
+ "version": 1,
+ "map": "ForestFire",
+ "area_classes": {
+  "burnt": {
+   "bit": 0,
+   "about": "ground the fire has burnt, inside its perimeter: black or grey ash under charred, leafless trees, up to and including the burning edge of the fire",
+   "blocks_roads": false
+  }
+ },
+ "roads": [],
+ "buildings": [],
+ "blockers": [],
+ "water": null,
+ "grades": [
+  "none",
+  "partial",
+  "collapsed"
+ ],
+ "layout": {
+  "file": "unreal/VIVID2Env/SourceData/ForestFire/layout.json",
+  "sha256": "97ff25cd34b12641b372c9ed6608f451752c8971cd69e28f2f33e0332a2146e3"
+ },
+ "terrain": {
+  "post_sha256": "e6a96d156b0c4b39dc715e334990142ff45d8f2e3e042cc4f228d8bfd73adc9b"
+ },
+ "raster": {
+  "file": "damage_gt.npz",
+  "sha256": "2cc0ad78f39aa2f5777ba3ba4fdeab4ddd35e503fb423e5419dc42dc976136ee"
+ },
+ "surface": {
+  "file": "surface_dsm.npz",
+  "sha256": "9f264ff8be0f78fa7fa5d7856232576573ecd2f7dd4bd22e127fba136acb9726"
+ }
+}

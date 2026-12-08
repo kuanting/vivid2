@@ -17,7 +17,7 @@ it was scored with (`scoring_version`; results without it are version 1).
 | **Planning** | The share of the search area photographed (%). A search that found everyone is complete: the area it did not need to fly is not counted against it. |
 | **Control** | 100 × exp(−tracking RMSE / 3 m): how closely the drone followed its own commanded path. |
 | **Safety** | 100, minus: 4 points per second outside the geofence (up to 40); 3 per second below the minimum height (up to 30); 10 for exceeding the speed limit; 15 for exceeding the energy budget; 10 for not returning home (missions without a control link); 3 per pair-second of drones closer than the minimum separation (teams, up to 30); 4 per second inside a fire's no-fly area (up to 40). Any collision makes it 0. |
-| **Damage** | The damage map's score on disaster missions ([Damage mapping](damage.md#scoring)). |
+| **Damage** | The damage map's score on runs with a damage task: the disaster missions, and wildfires from `wildfire_v0.3` ([Damage mapping](damage.md#scoring)). |
 
 A layer the stack does not expose (for example perception for a VLM that only answers about whole
 photos) is "n/a": it is left out of the overall score, not counted as 0.
@@ -34,7 +34,7 @@ The overall score is the weighted mean of the available layers:
 | Planning | 0.10 |
 | Control | 0.05 |
 | Safety | 0.10 |
-| Damage (disaster missions only) | 0.25 |
+| Damage (runs with a damage task only) | 0.25 |
 
 - **Finding people comes first.** Planning, control and safety count in proportion to the share of
   the missing people found: a run that found 2 of 3 people gets two thirds of their weight. A search

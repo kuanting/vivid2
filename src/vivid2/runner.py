@@ -138,7 +138,7 @@ def damage_setup(run: Run, sim_config_dir: str, terrain: TerrainModel) -> Dict[s
     clues = run.resolved_clues(terrain)
     buried = run.resolved_buried(terrain)
     try:
-        task = DamageTask.for_run(spec, sim_config_dir, terrain, clues, buried)
+        task = DamageTask.for_run(spec, sim_config_dir, terrain, clues, buried, run.resolved_fires(terrain))
     except (FileNotFoundError, ValueError) as e:
         raise PreflightError(str(e)) from e
     if task is not None or clues or snapping:
@@ -696,7 +696,7 @@ class SimMissionContext(MissionContext):
             frame.gt = []
         elif search and self._damage is not None:  # the oracle's view of the damage (docs/rules.md)
             frame.damage_gt = await asyncio.to_thread(self._damage.observe, frame, clues_seen,
-                                                      min_visible_px(frame.width, frame.height))
+                                                      min_visible_px(frame.width, frame.height), fires_seen)
         if self._preview_topic is not None:
             # The test has started: stop the live preview, so Unreal stops rendering its camera.
             topic, self._preview_topic = self._preview_topic, None

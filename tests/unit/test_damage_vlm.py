@@ -139,7 +139,7 @@ def test_every_damage_mission_with_scenarios_has_a_damage_prompt(root):
     assert products and set(products) <= set(DAMAGE_MISSIONS)
     for mission, wanted in sorted(products.items()):
         intro, sections = load_damage_prompt(mission)
-        need = wanted | {"end"} | {f"{p}_none" for p in wanted & {"roads", "buildings"}}
+        need = (wanted - {"size"}) | {"end"} | {f"{p}_none" for p in wanted & {"roads", "buildings"}}  # size: from areas
         assert intro and need <= set(sections), (mission, need - set(sections))
 
 

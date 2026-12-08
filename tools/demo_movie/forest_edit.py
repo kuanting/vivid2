@@ -63,7 +63,7 @@ def end_card(story: Story) -> np.ndarray:
     return end
 
 
-def board_rows(runs_dir: Optional[Path], env: str = "ForestTaiwan") -> List[Dict[str, Any]]:
+def board_rows(runs_dir: Optional[Path], env: str = "ForestSAR") -> List[Dict[str, Any]]:
     """The environment's current leaderboard rows (tools/leaderboard.py) of the stacks that flew every run (as
     the README shows them), or [] if it can't be built here."""
     if runs_dir is None:

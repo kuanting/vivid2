@@ -1,6 +1,20 @@
 # Mission catalog
 
-## Forest S&R: missing hiker (`mission: forest_sar`)
+**Environments and maps.** The leaderboards and these pages name *environments*: **ForestSAR**,
+**WildFire**, **Landslide** and **Avalanche**. Each has one or more *maps*, the Unreal levels a
+scenario names in `scene.map`, and more maps will join each environment:
+
+| Environment | Missions | Maps |
+|---|---|---|
+| **ForestSAR** | `forest_sar` | `ForestTaiwan` (a Taiwan mountain forest with a trail; `forest_sar_v0.2` on), `ForestSAR` (the first map, a birch forest; `forest_sar_v0.1` and the team scenarios) and its canopy variants `ForestSAR_Open` and `ForestSAR_Dense` |
+| **WildFire** | `wildfire_sar` | `ForestFire` (ForestSAR's terrain after a forest fire, with a burning front) |
+| **Landslide** | `landslide_sar` | `Landslide` (and `LandslideBefore`, the same slope before the slide) |
+| **Avalanche** | `avalanche_sar` | `Avalanche` |
+
+A map keeps its level name once runs use it (a run records the map it flew), so a map's name
+can be narrower than its environment's.
+
+## Forest S&R: missing hiker (`mission: forest_sar`, the ForestSAR environment)
 
 The drone gets a text brief and a search polygon. It must find every missing
 person and report each one's position.
@@ -36,8 +50,8 @@ person and report each one's position.
 - **`forest_sar_v0.1`:** the single-drone ForestSAR scenarios (`forest_clearing_01`,
   `forest_fog_01`, `forest_hiker_01` to `_03`), 33 runs. It lists its files one by
   one, so new scenarios in the folder don't join it.
-- **`forest_sar_v0.2`** (2026-11-30): usual mountain rescues in Taiwan, on
-  ForestTaiwan. Each of its two scenarios is flown on a clear morning and a foggy
+- **`forest_sar_v0.2`** (2026-11-30): usual mountain rescues in Taiwan, on the
+  map `ForestTaiwan`. Each of its two scenarios is flown on a clear morning and a foggy
   afternoon (4 runs).
 - **`forest_sar_v0.3`** (2026-12-07): `forest_trail_03` and `forest_trail_02` (4 runs).
   `forest_trail_03` is `forest_trail_01` with two people in new poses (Morbid Motions):
@@ -168,18 +182,32 @@ of the rendered frames, not of the scene. The contrast of every target is kept
 in `frames.jsonl`, so a different threshold can be applied to finished runs
 with `vivid2 rescore`.
 
-## Wildfire S&R (`mission: wildfire_sar`)
+## Wildfire S&R (`mission: wildfire_sar`, the WildFire environment)
 
 Find people caught by a forest fire while keeping out of the fire's no-fly
-area. Scenarios run on the **ForestFire** map (ForestSAR with its east side
-burnt; see [environments.md](environments.md#forestfire-phase-2)), for example
+area, and (from `wildfire_v0.3`) map the fire. Scenarios run on the WildFire
+environment's map `ForestFire` (ForestSAR's terrain with its east side
+burnt; see [environments.md](environments.md#wildfire-map-forestfire-phase-2)), for example
 `scenarios/wildfire/wildfire_hiker_01.jsonc` (campaign `wildfire_v0.1`). Campaign
 `wildfire_v0.2` has the harder `wildfire_hiker_02` (smoke haze, a crew in light
 grey under charred crowns and inside the no-fly area, decoys) and
 `wildfire_hiker_03` (`wildfire_hiker_01` with its hiker in the burnt area where
-a survey sees them; see [environments.md](environments.md#forestfire-phase-2)). The
-hikers are scored exactly as in Forest S&R; the VLM gets its own prompt
+a survey sees them; see [environments.md](environments.md#wildfire-map-forestfire-phase-2)).
+Campaign `wildfire_v0.3` (2026-12-08) flies `wildfire_hiker_04` and `_05`:
+`wildfire_hiker_03` and `_02` with the fire-mapping task below (same people,
+fires, lights and seeds, so the same people spots). The hikers are scored
+exactly as in Forest S&R; the VLM gets its own prompt
 (`vlm/prompts/wildfire_sar.md`: flames, embers and smoke are not people).
+
+- **Fire mapping** (`wildfire_v0.3`): a `damage` block asking for
+  `["areas", "size", "fires"]` ([damage.md](damage.md#wildfire-the-fire-map)).
+  The drone outlines the **burnt area** (area class `burnt`: everything inside
+  the fire's perimeter, up to its burning edge), its **size** in hectares is
+  scored on its own, and it reports each **fire** it sees as a point, `flaming`
+  or `smouldering`. The incident commander's first question about a wildfire
+  is how big it is, so the area counts twice: once for where (IoU), once for
+  how much (size). On `ForestFire` the burn runs on east past the search area,
+  so the size scored is the burnt area inside it (4.2 ha of 9.9 ha).
 
 - **Fires** (`fires` in a scenario) are blueprints spawned by name like the
   decoys: `VIVID2_Fire_Small`, `_Medium`, `_Large` (flames and a smoke plume;
@@ -209,21 +237,23 @@ hikers are scored exactly as in Forest S&R; the VLM gets its own prompt
   segmentation does not). Keeping hikers clear of flames and smoke keeps that
   noise from deciding whether a hiker is visible. Thin smoke over a hiker is
   handled like fog: below contrast ΔE 6 it is don't-care.
-- **Not yet:** a spreading fire front (the `vivid2.hazards` interface), fire-front
-  mapping IoU, and a fire-spotting mission scored on `fires_visible`.
+- **Not yet:** a spreading fire front (the `vivid2.hazards` interface), and a
+  map whose whole fire lies inside the search area (so the size scored is the
+  whole fire's).
 
 ## Disaster S&R (`landslide_sar`, `avalanche_sar`, `earthquake_sar`, `tsunami_sar`)
 
 Find the people a camera can see (on the surface, on roofs, in water, partly buried with
 something showing) and, with a `damage` block, map what the disaster did: debris and flood
-areas, blocked road segments, building damage grades and surface clues. People buried out of
+areas, blocked road segments, building damage grades and surface clues. (`wildfire_sar` may
+carry a damage block too: the fire map above.) People buried out of
 sight are not targets; they score how well the damage map would send rescuers to them. The
 damage task, its rules and its score are in [damage.md](damage.md).
 
 | Mission | Map | Damage products | Status |
 |---|---|---|---|
-| `landslide_sar` | Landslide (ForestSAR's slope with a road; LandslideBefore is the map before the slide) | debris areas, blocked roads, buried buildings, clues | **Started**: `scenarios/landslide/landslide_sar_01.jsonc` (noon) and `_02` (dusk, fog), campaign `landslide_v0.1`; harder `_03` (morning) and `_04` (haze): people buried to the chest in muted colours, decoys, buried victims near the debris edge, campaign `landslide_v0.2`; also the test map TestYard (`testyard_damage_01`) |
-| `avalanche_sar` | Avalanche (the Raichosawa valley, Tateyama, Japanese Northern Alps) | debris areas, clues (skis, a snowboard, backpacks) | **Started**: `scenarios/avalanche/avalanche_sar_01.jsonc` (clear) and `_02` (light snowfall), campaign `avalanche_v0.1`; `_03` and `_04` (the same with the injured people collapsed face down), campaign `avalanche_v0.2`; `_05` and `_06` (those people laid on the slope; the Snow Sports pack's skis and snowboard), campaign `avalanche_v0.3` |
+| `landslide_sar` | `Landslide` (ForestSAR's slope with a road; `LandslideBefore` is the map before the slide) | debris areas, blocked roads, buried buildings, clues | **Started**: `scenarios/landslide/landslide_sar_01.jsonc` (noon) and `_02` (dusk, fog), campaign `landslide_v0.1`; harder `_03` (morning) and `_04` (haze): people buried to the chest in muted colours, decoys, buried victims near the debris edge, campaign `landslide_v0.2`; also the test map TestYard (`testyard_damage_01`) |
+| `avalanche_sar` | `Avalanche` (the Raichosawa valley, Tateyama, Japanese Northern Alps) | debris areas, clues (skis, a snowboard, backpacks) | **Started**: `scenarios/avalanche/avalanche_sar_01.jsonc` (clear) and `_02` (light snowfall), campaign `avalanche_v0.1`; `_03` and `_04` (the same with the injured people collapsed face down), campaign `avalanche_v0.2`; `_05` and `_06` (those people laid on the slope; the Snow Sports pack's skis and snowboard), campaign `avalanche_v0.3` |
 | `earthquake_sar` | CoastQuake (a Hualien coast town) | building grades, blocked roads | Planned |
 | `tsunami_sar` | CoastTsunami (the same town, flooded) | flood extent, blocked roads, building grades | Planned |
 

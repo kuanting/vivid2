@@ -39,6 +39,21 @@ SMOKE_PATH_SPREAD = 0.3
 CALM_WIND_MPS = 0.5  # below this the smoke rises straight up and the fires keep their authored yaw
 
 
+# The burning patch of each fire blueprint (radius, m; tools/build_fire_assets.py FIRES) and what it
+# shows: flames, or (Smolder) smoke rising from the ground without flames.
+FIRE_RADIUS_M = {"VIVID2_Fire_Small": 1.5, "VIVID2_Fire_Medium": 3.0, "VIVID2_Fire_Large": 6.0,
+                 "VIVID2_Fire_Smolder": 2.0}
+SMOULDERING_ASSETS = ("VIVID2_Fire_Smolder",)
+
+
+def fire_kind(fire: Dict[str, Any]) -> str:
+    """A fire's kind for the damage task's fires product: its own ``kind``, else "smouldering" for the
+    smoke-only blueprint and "flaming" for the others (vivid2.damage.FIRE_KINDS)."""
+    if fire.get("kind"):
+        return str(fire["kind"])
+    return "smouldering" if fire.get("asset") in SMOULDERING_ASSETS else "flaming"
+
+
 def downwind_yaw_deg(wind_ned: Optional[Sequence[float]]) -> Optional[float]:
     """Heading (degrees, 0 = north, 90 = east) the wind blows towards; None in calm air."""
     if not wind_ned:
