@@ -318,6 +318,12 @@ forwards move commands to PX4 over MAVLink. To fly PX4 SITL, use
 `robot_vivid_quad_px4_sitl.jsonc` in the scenario's `scene.robot_config` and
 start PX4 as described in `ProjectAirSim/docs/controllers/px4/px4_sitl.md`.
 
+The benchmark quad's simple_flight turns at most 90°/s (`MC_YAWRATE_MAX` in
+`robot_vivid_quad.jsonc`, since `SIM_VERSION` 10). At simple_flight's default
+143°/s, the yaw demand saturated the motors, and the drone lost height at every
+corner of its route: 8 m in a 180° turn at 1 m/s and 14 m at 8 m/s. At 90°/s
+it stays within 1 m of its height, as VIVID 2 Lite assumes.
+
 ## HITL path (Phases 4–5)
 
 1. **Processor-in-the-loop:** PX4 on a real flight controller (`px4-api` HITL

@@ -107,7 +107,10 @@
         {
          "id": "Prop_RR_actuator"
         }
-       ]
+       ],
+       "parameters": {
+        "MC_YAWRATE_MAX": 1.5708
+       }
       },
       "type": "simple-flight-api"
      },
@@ -663,7 +666,10 @@
         {
          "id": "Prop_RR_actuator"
         }
-       ]
+       ],
+       "parameters": {
+        "MC_YAWRATE_MAX": 1.5708
+       }
       },
       "type": "simple-flight-api"
      },
@@ -1230,7 +1236,10 @@
         {
          "id": "Prop_RR_actuator"
         }
-       ]
+       ],
+       "parameters": {
+        "MC_YAWRATE_MAX": 1.5708
+       }
       },
       "type": "simple-flight-api"
      },
@@ -1827,7 +1836,10 @@
         {
          "id": "Prop_RR_actuator"
         }
-       ]
+       ],
+       "parameters": {
+        "MC_YAWRATE_MAX": 1.5708
+       }
       },
       "type": "simple-flight-api"
      },
@@ -2413,7 +2425,10 @@
         {
          "id": "Prop_RR_actuator"
         }
-       ]
+       ],
+       "parameters": {
+        "MC_YAWRATE_MAX": 1.5708
+       }
       },
       "type": "simple-flight-api"
      },
@@ -3009,7 +3024,10 @@
         {
          "id": "Prop_RR_actuator"
         }
-       ]
+       ],
+       "parameters": {
+        "MC_YAWRATE_MAX": 1.5708
+       }
       },
       "type": "simple-flight-api"
      },
@@ -3626,7 +3644,10 @@
         {
          "id": "Prop_RR_actuator"
         }
-       ]
+       ],
+       "parameters": {
+        "MC_YAWRATE_MAX": 1.5708
+       }
       },
       "type": "simple-flight-api"
      },
@@ -4234,7 +4255,10 @@
         {
          "id": "Prop_RR_actuator"
         }
-       ]
+       ],
+       "parameters": {
+        "MC_YAWRATE_MAX": 1.5708
+       }
       },
       "type": "simple-flight-api"
      },
@@ -4883,7 +4907,10 @@
         {
          "id": "Prop_RR_actuator"
         }
-       ]
+       ],
+       "parameters": {
+        "MC_YAWRATE_MAX": 1.5708
+       }
       },
       "type": "simple-flight-api"
      },

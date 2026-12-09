@@ -250,3 +250,13 @@ def test_no_one_missing_inside_a_no_fly_area(forest):
     assert prior.grid[:, e_centres < 0].sum() == 0 and prior.grid.sum() == pytest.approx(1.0, abs=1e-5)
     people = place_people(rng, setup, forest, prior, AREA, 4, "12:00", 0.0, SensorParams(), Camera(), avoid=[zone])
     assert len(people) == 4 and all(p.e >= 0 for p in people)
+
+
+def test_vivid2_quad_turns_at_lites_yaw_rate(root):
+    """Lite assumes the drone holds its height in turns at its yaw rate; the benchmark quad is capped at it."""
+    from vivid2.lite.core import Airframe
+    from vivid2.scenario import load_jsonc
+
+    robot = load_jsonc(root / "sim_config" / "robot_vivid_quad.jsonc")
+    params = robot["controller"]["simple-flight-api-settings"]["parameters"]
+    assert math.degrees(params["MC_YAWRATE_MAX"]) == pytest.approx(Airframe().yaw_rate_dps, abs=0.1)
