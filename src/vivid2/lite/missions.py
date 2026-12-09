@@ -5,8 +5,9 @@ people are missing, a probability map of where they may be, the time of day and 
 are. People are drawn from the prior itself, so a good prior is worth following, and only where some camera
 position above the trees sees them (``findable``), so every person can be found.
 
-A mission's no-fly areas are closed at every height (a helicopter works there) and nobody missing is inside one:
-its prior is zero there. Everywhere else the drone may fly as low as the search needs (down into clearings,
+A mission's no-fly areas are closed at every height and nobody missing is inside one: its prior is zero there.
+Each is a helicopter's corridor, and the helicopter hovers in it (``place_helicopter``): a drone that flies into
+it crashes. Everywhere else the drone may fly as low as the search needs (down into clearings,
 along trails, between the crowns); only the ground and the trees stop it, and Lite's height ceiling is the only
 height rule.
 
@@ -25,7 +26,8 @@ from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
 import numpy as np
 
-from vivid2.lite.core import (Camera, Mission, NoFly, Person, Rasters, SensorParams, distance_to_polygon,
+from vivid2.hazards.aircraft import HELICOPTERS, MIN_TARGET_AIRCRAFT_DISTANCE_M
+from vivid2.lite.core import (Aircraft, Camera, Mission, NoFly, Person, Rasters, SensorParams, distance_to_polygon,
                               photo_visibility, point_in_polygon, pose_class)
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -36,6 +38,8 @@ MIN_SEPARATION_M = 15.0
 FOG_PER_M_002 = 0.0043
 FIND_MARGIN = 1.25  # a person must reach FIND_MARGIN x the visible threshold from some viewpoint
 HOME_CLEAR_M = 25.0  # a no-fly area keeps this far from the home pad's centre (the pad is 30 m square)
+HOVER_AGL_M = (40.0, 80.0)  # a corridor's helicopter hovers this high (the bottom of its skids)...
+HOVER_ABOVE_TREES_M = 15.0  # ... and at least this far above the tree tops under it
 
 
 @dataclass
@@ -138,6 +142,34 @@ def _helicopter_no_fly(rng, box, home):
     """In half the missions a rescue helicopter works part of the area (its crew searches it, so nobody missing is
     left there): a corridor in from the west or the north side."""
     return _corridor(rng, box, home, ("west", "north")) if rng.rand() < 0.5 else []
+
+
+def place_helicopter(rng, zone: NoFly, box, rasters: Rasters) -> Aircraft:
+    """The helicopter working a corridor: on its centre line, 30-60 % of the way from the search area's edge to the
+    corridor's inner end but at least MIN_TARGET_AIRCRAFT_DISTANCE_M short of it (so everyone outside the corridor
+    is that far away, as VIVID 2 requires), hovering HOVER_AGL_M up and at least HOVER_ABOVE_TREES_M above the tree
+    tops under it, nose any way. One of VIVID 2's four helicopter blueprints, with its keep-out cylinder."""
+    n0, n1, e0, e1 = box
+    p = np.asarray(zone.polygon_ne, float)
+    pn0, pn1, pe0, pe1 = p[:, 0].min(), p[:, 0].max(), p[:, 1].min(), p[:, 1].max()
+    outside = {"south": n0 - pn0, "north": pn1 - n1, "west": e0 - pe0, "east": pe1 - e1}
+    side = max(outside, key=outside.get)  # the end that pokes out of the area
+    if side in ("west", "east"):
+        edge, inner = (e0, pe1) if side == "west" else (e1, pe0)
+    else:
+        edge, inner = (n1, pn0) if side == "north" else (n0, pn1)
+    length = abs(inner - edge)
+    hi = max(0.0, min(0.6 * length, length - MIN_TARGET_AIRCRAFT_DISTANCE_M))
+    s = rng.uniform(min(0.3 * length, hi), hi) * (1.0 if inner > edge else -1.0)
+    n, e = ((pn0 + pn1) / 2, edge + s) if side in ("west", "east") else (edge + s, (pe0 + pe1) / 2)
+    names = sorted(HELICOPTERS)
+    asset = names[rng.randint(len(names))]
+    size = HELICOPTERS[asset]
+    ground = float(rasters.ground(n, e))
+    trees = rasters.top_near(n, e, size["radius_m"])
+    down = min(ground - rng.uniform(*HOVER_AGL_M), trees - HOVER_ABOVE_TREES_M)
+    return Aircraft(round(float(n), 1), round(float(e), 1), round(float(down), 2), size["radius_m"], size["height_m"],
+                    round(float(rng.uniform(0.0, 360.0)), 1), asset)
 
 
 MAPS: Dict[str, MapSetup] = {
@@ -377,6 +409,9 @@ def generate(map_name: str, rasters: Rasters, mission_id: str, seed: int, hard: 
     no_fly = setup.no_fly(rng, box, tuple(setup.home_ne)) if setup.no_fly else []
     assert all(z.ceiling_agl_m >= 1e8 for z in no_fly), "a mission's no-fly areas are closed at every height"
     closed = [z.polygon_ne for z in no_fly]
+    # the helicopters draw from their own stream, so adding them moved no person, area or condition
+    heli_rng = np.random.RandomState((int(seed) * 7919 + 17) % (2 ** 31 - 1))
+    aircraft = [place_helicopter(heli_rng, z, box, rasters) for z in no_fly]
     prior = make_prior(rng, setup, rasters, feats, area, closed=closed)
     k = int(rng.choice([2, 3, 3, 4]))
     people = place_people(rng, setup, rasters, prior, area, k, tod, fog_k, params, camera, avoid=closed)
@@ -388,7 +423,7 @@ def generate(map_name: str, rasters: Rasters, mission_id: str, seed: int, hard: 
     mission = Mission(
         id=mission_id, map=map_name, area_ne=area, home_ne=tuple(setup.home_ne), time_limit_s=t_limit,
         geofence_ne=geofence(area, setup.home_ne),
-        n_people=k, no_fly=no_fly,
+        n_people=k, no_fly=no_fly, aircraft=aircraft,
         fog_per_m=fog_k, gust_mps=round(float(rng.uniform(0.5, 2.5)), 2),
         wind_ne=(round(wind * math.cos(wind_dir), 2), round(wind * math.sin(wind_dir), 2)),
         seed=int(rng.randint(1, 2 ** 31 - 1)),
@@ -408,7 +443,8 @@ def from_scenario(spec: Dict[str, Any], rasters: Rasters, with_people: bool = Tr
     margin, no-fly areas, wind and light. The prior is drawn from the map's features as for Lite's own
     missions (``seed``: default from the scenario id). Fog other than 0.02 is scaled from the calibrated
     0.02 (an approximation). ``with_people``: the scenario's people (positions as authored, before any
-    jitter; contrast drawn as Lite's), else none, as a mission given to a student."""
+    jitter; contrast drawn as Lite's), else none, as a mission given to a student. Aircraft hover where the
+    scenario puts them, above Lite's own ground there."""
     sid = str(spec["id"])
     if seed is None:
         seed = int(hashlib.sha1(sid.encode()).hexdigest()[:8], 16) % (2 ** 31 - 1)
@@ -430,15 +466,23 @@ def from_scenario(spec: Dict[str, Any], rasters: Rasters, with_people: bool = Tr
                                  round(sample_contrast(rng, tod), 2)))
     wind = env.get("wind_ned") or [0.0, 0.0, 0.0]
 
-    def ceiling(z):  # VIVID 2 needs a number: one above Lite's height ceiling means no drones at any height
-        c = float(z.get("ceiling_agl_m", 1e9))
+    def ceiling(z):  # closed, or a ceiling above Lite's height ceiling: no drones at any height
+        c = 1e9 if z.get("closed") else float(z.get("ceiling_agl_m", 1e9))
         return 1e9 if c >= Mission.ceiling_agl_m else c
+
+    aircraft = []
+    for a in spec.get("aircraft", []):
+        size = HELICOPTERS[a["asset"]]
+        n, e = float(a["ned"][0]), float(a["ned"][1])
+        down = round(float(rasters.ground(n, e)) - float(a["height_agl_m"]), 2)
+        aircraft.append(Aircraft(n, e, down, size["radius_m"], size["height_m"], float(a.get("yaw_deg", 0.0)), a["asset"]))
 
     mission = Mission(
         id=sid, map=map_name, area_ne=area, home_ne=home, time_limit_s=float(lim.get("timeout_s", 900.0)),
         geofence_ne=geofence(area, home, pad_m=0.0), geofence_margin_m=float(lim.get("geofence_margin_m", 20.0)),
         n_people=len(spec.get("targets", [])),
         no_fly=[NoFly([[float(n), float(e)] for n, e in z["polygon_ne"]], ceiling(z)) for z in lim.get("no_fly", [])],
+        aircraft=aircraft,
         fog_per_m=FOG_PER_M_002 * fog / 0.02, gust_mps=1.0, wind_ne=(float(wind[0]), float(wind[1])),
         seed=int(rng.randint(1, 2 ** 31 - 1)),
         conditions={"time_of_day": tod, "fog": fog, "story": spec.get("brief", ""), "hard": False,

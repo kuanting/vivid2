@@ -59,7 +59,8 @@ def coarse_terrain(rasters: Rasters, cell_m: float = COARSE_TERRAIN_M) -> Terrai
 def lite_mission_spec(m: Mission, rasters: Rasters, camera: Camera, altitude_m: float = 50.0) -> MissionSpec:
     """What the agent may know about a Lite mission, as a VIVID 2 MissionSpec (no people, no seed)."""
     home_down = float(rasters.ground(*m.home_ne))
-    zones = [{"polygon_ne": [list(map(float, p)) for p in z.polygon_ne], "ceiling_agl_m": float(z.ceiling_agl_m)}
+    zones = [{"polygon_ne": [list(map(float, p)) for p in z.polygon_ne],
+              **({"closed": True} if z.ceiling_agl_m >= 1e8 else {"ceiling_agl_m": float(z.ceiling_agl_m)})}
              for z in m.no_fly]
     cam = {"width": camera.width, "height": camera.height, "fov_deg": camera.fov_deg}
     return MissionSpec(

@@ -141,6 +141,23 @@
         }
       }
     },
+    "aircraft": {
+      "type": "array",
+      "description": "hovering helicopters (blueprints in /Game/VIVID2/Aircraft), spawned like distractors; each sits in a closed no-fly area and a drone that touches one crashes (see vivid2/hazards/aircraft.py)",
+      "items": {
+        "type": "object",
+        "required": ["id", "asset", "ned", "height_agl_m"],
+        "additionalProperties": false,
+        "properties": {
+          "id": {"type": "string", "description": "zero-padded, e.g. Heli01: no id may contain another"},
+          "asset": {"type": "string"},
+          "ned": {"$ref": "#/$defs/vec3", "description": "the ground point under it (set on the terrain like the distractors)"},
+          "height_agl_m": {"type": "number", "description": "the bottom of its skids above that ground"},
+          "yaw_deg": {"type": "number", "default": 0, "description": "where its nose points (0 = north)"},
+          "description": {"type": "string"}
+        }
+      }
+    },
     "clues": {
       "type": "array",
       "description": "surface clues (a ski, a backpack...) for the damage task's clues product; spawned like distractors and recorded as clues_visible (see docs/damage.md)",
@@ -223,14 +240,15 @@
                              "description": "teams: drones closer than this (3D) are penalised in the safety score"},
         "no_fly": {
           "type": "array",
-          "description": "fire restriction areas the stack is told about: stay above ceiling_agl_m inside each polygon; time below it costs safety points (no_fly_s)",
+          "description": "no-fly areas the stack is told about: stay above ceiling_agl_m inside each polygon, or out of it altogether when it is closed; time below it (anywhere in a closed one) costs safety points (no_fly_s)",
           "items": {
             "type": "object",
-            "required": ["polygon_ne", "ceiling_agl_m"],
+            "required": ["polygon_ne"],
             "additionalProperties": false,
             "properties": {
               "polygon_ne": {"type": "array", "minItems": 3, "items": {"$ref": "#/$defs/vec2"}},
               "ceiling_agl_m": {"type": "number", "exclusiveMinimum": 0},
+              "closed": {"type": "boolean", "description": "closed at every height (no ceiling_agl_m): a hovering helicopter's airspace; nobody missing is inside it"},
               "description": {"type": "string"}
             }
           }

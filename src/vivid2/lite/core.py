@@ -9,7 +9,7 @@ A mission is flown in four parts:
 1. **Plan** (``parse_plan``): controller gains plus waypoints (``wp``) or time-stamped setpoints (``sp``).
 2. **Flight** (``fly``): a 50 Hz quadrotor model (tilt-limited thrust, a first-order attitude lag, drag and
    gusts) under a cascaded position-P / velocity-PID controller tracks the plan. The flown path, not the plan,
-   is checked against the ground and the tree tops.
+   is checked against the ground, the tree tops and any hovering helicopter (``Aircraft``).
 3. **Photos**: the gimballed payload camera takes a photo every ``Camera.period_s``. The sensor model
    (``photo_visibility``) predicts each person's visible pixels (size from range and pose, light through the
    tree crowns along the line of sight) and contrast (fog); VIVID 2's own rule says *visible* at
@@ -32,7 +32,7 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 import numpy as np
 
-LITE_VERSION = "0.1.0"
+LITE_VERSION = "0.2.0"  # 0.2: hovering helicopters (Mission.aircraft)
 G = 9.81
 DT = 0.02  # s, simulation step (50 Hz)
 
@@ -355,6 +355,28 @@ class NoFly:
 
 
 @dataclass
+class Aircraft:
+    """A helicopter hovering in place (VIVID 2: ``vivid2.hazards.aircraft``), inside a closed no-fly area.
+
+    Its keep-out cylinder: ``radius_m`` around (n, e), from the bottom of its skids (``down``, NED) up
+    ``height_m``. A drone that comes within its own radius of the cylinder has flown into it: a crash."""
+    n: float
+    e: float
+    down: float
+    radius_m: float = 8.6
+    height_m: float = 4.1
+    yaw_deg: float = 0.0
+    asset: str = "VIVID2_Helicopter_01a"
+
+    def to_dict(self) -> Dict[str, Any]:
+        return asdict(self)
+
+    def hit(self, n: float, e: float, d: float, margin: float) -> bool:
+        return ((n - self.n) ** 2 + (e - self.e) ** 2 < (self.radius_m + margin) ** 2
+                and self.down - self.height_m - margin < d < self.down + margin)
+
+
+@dataclass
 class Mission:
     id: str
     map: str
@@ -363,6 +385,7 @@ class Mission:
     time_limit_s: float = 900.0
     n_people: int = 1
     no_fly: List[NoFly] = field(default_factory=list)
+    aircraft: List[Aircraft] = field(default_factory=list)  # hovering helicopters, each in a closed no-fly area
     geofence_ne: Optional[List[List[float]]] = None  # where the drone may fly (default: the search area)
     geofence_margin_m: float = 20.0
     ceiling_agl_m: float = 120.0
@@ -376,6 +399,7 @@ class Mission:
     def public_dict(self) -> Dict[str, Any]:
         d = {k: v for k, v in asdict(self).items() if k not in ("people", "seed")}
         d["no_fly"] = [z.to_dict() for z in self.no_fly]
+        d["aircraft"] = [a.to_dict() for a in self.aircraft]
         return d
 
     def to_dict(self) -> Dict[str, Any]:
@@ -388,6 +412,7 @@ class Mission:
     def from_dict(cls, d: Dict[str, Any]) -> "Mission":
         d = dict(d)
         d["no_fly"] = [NoFly(**z) for z in d.get("no_fly", [])]
+        d["aircraft"] = [Aircraft(**a) for a in d.get("aircraft", [])]
         d["people"] = [Person(**p) for p in d.get("people", [])]
         d["home_ne"] = tuple(d.get("home_ne", (0.0, 0.0)))
         d["wind_ne"] = tuple(d.get("wind_ne", (0.0, 0.0)))
@@ -793,6 +818,11 @@ class Flight:
             self.crash = {"t": round(t, 2), "ne": [round(float(n), 2), round(float(e), 2)], "down": round(float(d), 2),
                           "what": "ground" if ground - d < af.radius_m + 0.01 else "tree or obstacle"}
             return False
+        for a in mission.aircraft:
+            if a.hit(n, e, d, af.radius_m):
+                self.crash = {"t": round(t, 2), "ne": [round(float(n), 2), round(float(e), 2)],
+                              "down": round(float(d), 2), "what": "helicopter"}
+                return False
         return True
 
     def photo(self) -> Dict[str, Any]:

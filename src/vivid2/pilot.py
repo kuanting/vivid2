@@ -170,6 +170,7 @@ def pilot_scene(run: Run, sim_config_dir: str, drone: str = "fpv5",
     targets = run.resolved_targets(terrain) if with_targets else []
     distractors = run.resolved_distractors(terrain) if with_targets else []
     fires = run.resolved_fires(terrain)
+    aircraft = run.resolved_aircraft(terrain)
     n, e, _ = run.resolved_start(terrain)
     start = [n, e, float(terrain.down_at(n, e)) - DRONES[drone]["spawn_height_m"]]
 
@@ -186,7 +187,7 @@ def pilot_scene(run: Run, sim_config_dir: str, drone: str = "fpv5",
         spec = copy.deepcopy(run.spec)
         spec["scene"]["camera"] = unannotate = cameras[0]
         run = dataclasses.replace(run, spec=spec)
-    scene = build_scene(run, sim_config_dir, targets, distractors, start, fires=fires, robot=robot)
+    scene = build_scene(run, sim_config_dir, targets, distractors, start, fires=fires, robot=robot, aircraft=aircraft)
     name = run.spec["scene"].get("drone_name", "Drone1")
     actor = next(a for a in scene["actors"] if a.get("type") == "robot" and a.get("name") == name)
     actor["start-landed"] = True
@@ -208,6 +209,7 @@ def pilot_scene(run: Run, sim_config_dir: str, drone: str = "fpv5",
         "targets": [t["id"] for t in targets],
         "distractors": [d["id"] for d in distractors],
         "fires": [f["id"] for f in fires],
+        "aircraft": [a["id"] for a in aircraft],
     }
     return scene, info
 

@@ -70,7 +70,8 @@ evaluate(mission, plan_text, rasters)                                   # the sc
 
 ### The score of a mission
 
-The mean over the missing people of found x (1 - 0.5 t_found / T_limit), times 100; halved after a crash;
+The mean over the missing people of found x (1 - 0.5 t_found / T_limit), times 100; halved after a crash (into
+the ground, a tree or a hovering helicopter: the flight ends there);
 minus 2 points for each second in a no-fly area, 1 for each second outside the geofence and 1 for each second
 above the height ceiling; at least 0.
 
@@ -78,7 +79,10 @@ above the height ceiling; at least 0.
 
 `vivid2.lite.missions.generate(map, rasters, id, seed, hard)` makes a mission on Landslide, Avalanche,
 ForestFire or ForestTaiwan: a search area, the home pad, a time limit, sometimes a no-fly area (a rescue
-helicopter's corridor; on ForestFire, always, a water-bombing helicopter's), the conditions (time of day, fog,
+helicopter's corridor; on ForestFire, always, a water-bombing helicopter's) with the helicopter hovering in it
+(`Mission.aircraft`: one of VIVID 2's four helicopter blueprints, 40-80 m up and at least 15 m over the trees,
+at least 30 m from anyone outside the corridor; touching its keep-out cylinder, the reach of its rotors and
+tail from its skids to its rotor head, is a crash), the conditions (time of day, fog,
 wind) and a probability map of where the people are (a last known point, the map's roads, trails, debris or
 fire edge). A mission's no-fly areas are closed at every height and nobody missing is inside one (the
 probability map is zero there); everywhere else the drone may fly as low as the search needs, down into
@@ -128,8 +132,10 @@ python tools/lite_from_scenario.py scenarios/forest_sar/forest_trail_01.jsonc --
 
 It writes `flyoff/flyoff/missions.json` and the priors in the planning competition's layout: the scenario's
 search area, home, time limit, geofence margin, no-fly areas, wind and light, a prior drawn from the map's
-features, and no people (`--with-people` keeps them, so Lite can score a plan). VIVID 2's no-fly areas all have a
-ceiling below the survey height (the drone may cross above it); Lite keeps it. Lite puts every person on the
+features, and no people (`--with-people` keeps them, so Lite can score a plan). A VIVID 2 no-fly area with a
+ceiling below the survey height (the drone may cross above it) keeps its ceiling; a closed one (`"closed": true`,
+or a ceiling above Lite's 120 m) is closed at every height in Lite too. The scenario's helicopters hover where it
+puts them, `height_agl_m` above Lite's ground there. Lite puts every person on the
 map's ground: people authored partly buried, or on a roof, are easier in Lite than in VIVID 2. Fog is
 scaled linearly with its density.
 

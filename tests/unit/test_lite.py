@@ -92,6 +92,35 @@ def test_flying_into_trees_crashes(forest):
     assert over.crash is None
 
 
+def test_flying_into_a_helicopter_crashes(forest):
+    from vivid2.lite.core import Aircraft
+
+    heli = Aircraft(50.0, 0.0, -40.0, radius_m=8.6, height_m=4.1)  # skids 40 m up, rotor head at 44.1 m
+    m = mission(aircraft=[heli])
+    res = fly(m, "wp 0 0 42 3; wp 100 0 42 6", forest, with_people=False)
+    assert res.crash and res.crash["what"] == "helicopter" and 40.0 < res.crash["ne"][0] < 42.0  # 8.6 + 0.5 m short
+    for alt in (30, 50):  # under its skids, over its rotor
+        assert fly(m, f"wp 0 0 {alt} 3; wp 100 0 {alt} 6", forest, with_people=False).crash is None
+    assert Mission.from_dict(m.to_dict()).aircraft == [heli] and m.public_dict()["aircraft"][0]["down"] == -40.0
+
+
+def test_each_corridor_gets_a_helicopter_clear_of_everyone_and_above_the_trees(forest):
+    from vivid2.lite.core import point_in_polygon
+    from vivid2.lite.missions import _corridor, place_helicopter
+
+    box = (-100, 100, -100, 150)
+    for side in ("west", "east", "north", "south"):
+        for seed in range(8):
+            rng = np.random.RandomState(seed)
+            zone = _corridor(rng, box, (-500.0, -500.0), (side,))[0]
+            h = place_helicopter(rng, zone, box, forest)
+            assert point_in_polygon(h.n, h.e, zone.polygon_ne) and box[0] < h.n < box[1] and box[2] < h.e < box[3]
+            p = np.asarray(zone.polygon_ne)  # a rectangle: nobody missing is in it, so all are >= 30 m away
+            assert min(h.n - p[:, 0].min(), p[:, 0].max() - h.n, h.e - p[:, 1].min(), p[:, 1].max() - h.e) >= 30.0
+            assert 40.0 <= float(forest.ground(h.n, h.e)) - h.down <= 80.0  # the 20 m trees are well below
+            assert forest.top_near(h.n, h.e, h.radius_m) - h.down >= 15.0
+
+
 def test_airspace_accounting(forest):
     zone = NoFly([[20, -10], [40, -10], [40, 10], [20, 10]], ceiling_agl_m=50)
     m = mission(no_fly=[zone], ceiling_agl_m=45)
@@ -188,13 +217,18 @@ def test_mission_from_a_vivid2_scenario(forest):
             "environment": {"time_of_day": "2026-09-28 15:30:00", "weather": {"fog": 0.04}, "wind_ned": [2, 1, 0]},
             "limits": {"timeout_s": 1200, "geofence_margin_m": 25,
                        "no_fly": [{"polygon_ne": [[0, 0], [50, 0], [50, 50], [0, 50]], "ceiling_agl_m": 30},
-                                  {"polygon_ne": [[60, 60], [90, 60], [90, 90]]},
+                                  {"polygon_ne": [[60, 60], [90, 60], [90, 90]], "closed": True},
                                   {"polygon_ne": [[-60, -60], [-30, -60], [-30, -30]], "ceiling_agl_m": 1000}]},
+            "aircraft": [{"id": "Heli01", "asset": "VIVID2_Helicopter_02a", "ned": [80, 70, 0], "height_agl_m": 50,
+                          "yaw_deg": 45}],
             "brief": "Find them."}
     m, prior = from_scenario(spec, forest)
     assert (m.id, m.map, m.home_ne, m.time_limit_s, m.geofence_margin_m, m.n_people) == ("flyoff_01", "test",
                                                                                       (-90.0, -90.0), 1200.0, 25.0, 2)
     assert [z.ceiling_agl_m for z in m.no_fly] == [30.0, 1e9, 1e9]  # 1000 m: above Lite's 120 m limit
+    heli = m.aircraft[0]
+    assert (heli.n, heli.e, heli.down, heli.radius_m, heli.yaw_deg, heli.asset) == (80.0, 70.0, -50.0, 6.7, 45.0,
+                                                                                   "VIVID2_Helicopter_02a")
     assert m.wind_ne == (2.0, 1.0)
     assert m.fog_per_m == pytest.approx(2 * FOG_PER_M_002) and m.conditions["time_of_day"] == "15:30"
     assert [(p.id, p.pose, p.n, p.e) for p in m.people] == [("H1", "lying", 10.0, 20.0), ("H2", "waving", -40.0, 50.0)]

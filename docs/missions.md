@@ -226,12 +226,30 @@ exactly as in Forest S&R; the VLM gets its own prompt
   safety points (`no_fly_s`, up to 40). `min_fire_clearance_m` (closest 3D
   approach to a fire) is reported for information. The reference stacks stop
   closer looks 5 m above a ceiling and don't dip into clearings inside an area.
+- **Closed areas.** A no-fly area with `"closed": true` instead of a ceiling
+  (`{polygon_ne, closed: true}`) is closed at every height: every second inside
+  it counts in `no_fly_s`, and nobody missing (no target, with its jitter) may
+  be inside it. The reference stacks don't route around closed areas yet (their
+  height floors ignore them: there is nothing to climb above).
+- **Helicopters** (`aircraft` in a scenario:
+  `{id, asset, ned, height_agl_m, yaw_deg?}`) hover in place for the whole
+  run, `height_agl_m` above the ground under `ned` (the bottom of the skids),
+  rotors turning. They are blueprints in `/Game/VIVID2/Aircraft`, spawned by
+  name: `VIVID2_Helicopter_01a`, `_01b`, `_02a`, `_02b` (two models, two paint
+  schemes), built by `tools/build_helicopters.py` from the "Airport" asset pack
+  (not in the repository: install it under `Content/Airport` first). Their
+  fuselage and rotor disk block every channel, so a drone that flies into one
+  collides, and the collision ends the mission as a crash. Rules
+  (`vivid2.hazards.aircraft.check_aircraft`): each helicopter sits inside a
+  closed no-fly area and at least 20 m up; ids are unique and contain no other;
+  every hiker (with its jitter), decoy and the start are at least 30 m away
+  horizontally.
 - **Placement rules** (checked when the scenario loads; see
   `vivid2.hazards.fire.check_fires`): fire ids are unique and none contains
   another; every hiker, with its jitter, is at least 15 m from every fire and
   outside its downwind smoke (a wedge 60 m long, 18 m to either side at the
-  fire and widening downwind); every ceiling is below
-  the survey height; the start is outside every no-fly area. **Why:** flames and
+  fire and widening downwind); every ceiling (of an area that is not closed)
+  is below the survey height; the start is outside every no-fly area. **Why:** flames and
   smoke move with Unreal's game clock, which follows the wall clock, so the
   colour image of a fire differs a little between runs and machines (its
   segmentation does not). Keeping hikers clear of flames and smoke keeps that

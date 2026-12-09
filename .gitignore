@@ -33,6 +33,8 @@ unreal/VIVID2Env/Content/*
 !unreal/VIVID2Env/Content/VIVID2/
 # The demo movie's film level, sequences and props are rebuilt by tools/demo_movie
 unreal/VIVID2Env/Content/VIVID2/Demo/
+# The helicopters use the "Airport" pack's meshes: rebuilt by tools/build_helicopters.py
+unreal/VIVID2Env/Content/VIVID2/Aircraft/
 
 # Local Claude Code settings
 .claude/settings.local.json
