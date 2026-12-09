@@ -239,8 +239,9 @@ def detect_depth_scale(raw: np.ndarray, cam_height_m: float) -> Optional[float]:
 # recorded forward camera, heading control; 8: realistic hikers (people in hiking clothes with backpacks
 # from a Fab pack, real lying poses) replace the mannequins under the same names (tools/build_hikers.py);
 # 9: the Waving hikers wave both arms overhead with VIVID 2's own clip (tools/wave_clips_blender.py) instead
-# of a dance pose from a Fab pack; new WavingOneArm hikers.
-SIM_VERSION = 9
+# of a dance pose from a Fab pack; new WavingOneArm hikers; 10: the benchmark quad turns at most 90 deg/s
+# (robot_vivid_quad.jsonc): at simple_flight's full yaw rate it lost up to 14 m of height in each turn.
+SIM_VERSION = 10
 
 
 RULES_VERSION = 1

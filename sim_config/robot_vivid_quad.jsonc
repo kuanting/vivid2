@@ -205,6 +205,13 @@
     "airframe-setup": "quadrotor-x",
     "type": "simple-flight-api",
     "simple-flight-api-settings": {
+      // Turn at most 90 deg/s (simple_flight's default is 2.5 rad/s, 143 deg/s). At full rate the yaw
+      // demand saturates the motors and the drone loses height in every turn of its route: 8 m in a
+      // 180-degree turn at 1 m/s, 14 m at 8 m/s (SIM_VERSION 9). At 90 deg/s it holds its height within
+      // 1 m.
+      "parameters": {
+        "MC_YAWRATE_MAX": 1.5708
+      },
       "actuator-order": [
         {
           "id": "Prop_FR_actuator"

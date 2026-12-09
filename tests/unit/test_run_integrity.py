@@ -2,6 +2,7 @@
 import asyncio
 import copy
 import json
+import math
 from pathlib import Path
 
 import jsonschema
@@ -190,3 +191,12 @@ def test_payload_camera_is_lifted_straight_up_for_the_exposure_warm_up():
     # rpy-deg "0 -90 0": still looking straight down (the recorded nadir frames have w = -y = 0.707)
     r = pose["rotation"]
     assert (r["w"], r["x"], r["y"], r["z"]) == pytest.approx((2 ** -0.5, 0.0, -(2 ** -0.5), 0.0))
+
+
+def test_benchmark_quad_turns_at_most_90_deg_s():
+    """At simple_flight's default yaw rate (143 deg/s) the quad lost up to 14 m of height in each turn."""
+    from vivid2.scenario import load_jsonc
+
+    robot = load_jsonc(Path(__file__).parents[2] / "sim_config" / "robot_vivid_quad.jsonc")
+    params = robot["controller"]["simple-flight-api-settings"]["parameters"]
+    assert params["MC_YAWRATE_MAX"] == pytest.approx(math.radians(90.0), abs=1e-3)
