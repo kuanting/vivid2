@@ -5,6 +5,11 @@ people are missing, a probability map of where they may be, the time of day and 
 are. People are drawn from the prior itself, so a good prior is worth following, and only where some camera
 position above the trees sees them (``findable``), so every person can be found.
 
+A mission's no-fly areas are closed at every height (a helicopter works there) and nobody missing is inside one:
+its prior is zero there. Everywhere else the drone may fly as low as the search needs (down into clearings,
+along trails, between the crowns); only the ground and the trees stop it, and Lite's height ceiling is the only
+height rule.
+
 The map knowledge (home pads, candidate areas, features the priors use) comes from VIVID 2's maps:
 the damage ground truth (landslide debris and scar, avalanche deposit, burnt forest), roads and buildings,
 and the ForestTaiwan trail.
@@ -16,12 +21,12 @@ import json
 import math
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Callable, Dict, List, Optional, Tuple
+from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
 import numpy as np
 
-from vivid2.lite.core import (Camera, Mission, NoFly, Person, Rasters, SensorParams, photo_visibility, point_in_polygon,
-                              pose_class)
+from vivid2.lite.core import (Camera, Mission, NoFly, Person, Rasters, SensorParams, distance_to_polygon,
+                              photo_visibility, point_in_polygon, pose_class)
 
 ROOT = Path(__file__).resolve().parents[3]
 PRIOR_CELL_M = 5.0
@@ -30,6 +35,7 @@ MIN_SEPARATION_M = 15.0
 # fog_levels: the median of 14 scenes in fog 0.02-0.04, each scaled to 0.02)
 FOG_PER_M_002 = 0.0043
 FIND_MARGIN = 1.25  # a person must reach FIND_MARGIN x the visible threshold from some viewpoint
+HOME_CLEAR_M = 25.0  # a no-fly area keeps this far from the home pad's centre (the pad is 30 m square)
 
 
 @dataclass
@@ -100,15 +106,19 @@ def _taiwan_features(r: Rasters) -> Dict[str, np.ndarray]:
     return {"trail": _near_polylines(r, lay["trail"]["polylines_ne"], 10.0)}
 
 
-def _fire_front_no_fly(rng, box):
-    """The active fire front of the ForestFire map runs north-south 70-130 m east of the start."""
+def _water_bomber_no_fly(rng, box):
+    """A water-bombing helicopter works the fire, which burns east of the trailhead: a corridor in from the east
+    side of the area, no drones there at any height."""
     n0, n1, e0, e1 = box
-    ceiling = float(rng.choice([30.0, 40.0, 50.0]))
-    return [NoFly([[n0 - 10, 40.0], [n1 + 10, 40.0], [n1 + 10, 130.0], [n0 - 10, 130.0]], ceiling)]
+    w = 40.0
+    c = rng.uniform(n0 + 0.3 * (n1 - n0), n0 + 0.7 * (n1 - n0))
+    inner = e1 - 0.45 * (e1 - e0)
+    return [NoFly([[c - w, e1 + 30], [c + w, e1 + 30], [c + w, inner], [c - w, inner]])]
 
 
 def _helicopter_no_fly(rng, box):
-    """Sometimes a rescue helicopter works part of the area: no drones there at any height."""
+    """Sometimes a rescue helicopter works part of the area (its crew searches it, so nobody missing is left
+    there): no drones there at any height."""
     if rng.rand() < 0.5:
         return []
     n0, n1, e0, e1 = box
@@ -135,7 +145,7 @@ MAPS: Dict[str, MapSetup] = {
         "ForestFire", (0.0, 0.0), [(-150, 150, -100, 230), (-200, 100, -120, 200), (-100, 200, -80, 240)],
         {"standing": 2, "crouching": 2, "lying": 2, "waving": 2}, ["08:30", "13:00", "15:30", "17:00"],
         "A wildfire is burning east of the trailhead. A fire crew and hikers are out of contact.",
-        _wildfire_features, _fire_front_no_fly, lkp_on="fire_edge"),
+        _wildfire_features, _water_bomber_no_fly, lkp_on="fire_edge"),
     "ForestTaiwan": MapSetup(
         "ForestTaiwan", (0.0, 0.0), [(-150, 150, -100, 100), (-100, 250, -120, 120), (-250, 100, -100, 120)],
         {"standing": 2, "crouching": 2, "sitting": 1, "lying": 2, "waving": 2}, ["09:00", "10:30", "14:30", "17:00"],
@@ -179,8 +189,10 @@ def polygon_mask(gn, ge, poly) -> np.ndarray:
     return inside
 
 
-def make_prior(rng, setup: MapSetup, rasters: Rasters, feats: Dict[str, np.ndarray], area) -> Prior:
-    """Mixture of a last-known-point Gaussian, the map's features (blurred) and a uniform floor."""
+def make_prior(rng, setup: MapSetup, rasters: Rasters, feats: Dict[str, np.ndarray], area,
+               closed: Sequence[Sequence[Sequence[float]]] = ()) -> Prior:
+    """Mixture of a last-known-point Gaussian, the map's features (blurred) and a uniform floor; zero in the
+    ``closed`` polygons (no-fly areas: nobody missing is there)."""
     poly = np.asarray(area, float)
     n0, e0 = poly[:, 0].min(), poly[:, 1].min()
     nn = int(math.ceil((poly[:, 0].max() - n0) / PRIOR_CELL_M))
@@ -188,6 +200,8 @@ def make_prior(rng, setup: MapSetup, rasters: Rasters, feats: Dict[str, np.ndarr
     gn, ge = np.meshgrid(n0 + (np.arange(nn) + 0.5) * PRIOR_CELL_M, e0 + (np.arange(ne) + 0.5) * PRIOR_CELL_M,
                          indexing="ij")
     inside = polygon_mask(gn, ge, poly)
+    for z in closed:
+        inside &= ~polygon_mask(gn, ge, z)
     i = np.clip(np.rint((gn - rasters.n0) / rasters.cell_m).astype(int), 0, rasters.ground_down.shape[0] - 1)
     j = np.clip(np.rint((ge - rasters.e0) / rasters.cell_m).astype(int), 0, rasters.ground_down.shape[1] - 1)
     names = [k for k, m in feats.items() if m[i, j][inside].any()]
@@ -264,7 +278,10 @@ def sample_contrast(rng, tod: str) -> float:
 
 
 def place_people(rng, setup: MapSetup, rasters: Rasters, prior: Prior, area, k: int, tod: str, fog: float,
-                 params: SensorParams, camera: Camera, tries: int = 400) -> List[Person]:
+                 params: SensorParams, camera: Camera, tries: int = 400,
+                 avoid: Sequence[Sequence[Sequence[float]]] = ()) -> List[Person]:
+    """``k`` people drawn from the prior, inside the area, outside the ``avoid`` polygons (no-fly areas), each one
+    findable from some camera position."""
     poses = list(setup.poses)
     pw = np.array([setup.poses[p] for p in poses], float)
     people: List[Person] = []
@@ -273,6 +290,8 @@ def place_people(rng, setup: MapSetup, rasters: Rasters, prior: Prior, area, k: 
             break
         n, e = prior.sample(rng)
         if not point_in_polygon(n, e, area):  # the prior's edge cells overhang the area by half a cell
+            continue
+        if any(point_in_polygon(n, e, z) for z in avoid):  # and the edges of a no-fly area
             continue
         if any(math.hypot(n - p.n, e - p.e) < MIN_SEPARATION_M for p in people):
             continue
@@ -345,9 +364,18 @@ def generate(map_name: str, rasters: Rasters, mission_id: str, seed: int, hard: 
               else rng.choice(times))
     fog_density = float(rng.choice([0.02]) if hard else rng.choice([0.0, 0.0, 0.02]))
     fog_k = FOG_PER_M_002 if fog_density > 0 else 0.0
-    prior = make_prior(rng, setup, rasters, feats, area)
+    no_fly: List[NoFly] = []
+    for _ in range(20 if setup.no_fly else 0):  # drawn again while it comes near the home pad
+        no_fly = setup.no_fly(rng, box)
+        if all(distance_to_polygon(setup.home_ne[0], setup.home_ne[1], z.polygon_ne) >= HOME_CLEAR_M for z in no_fly):
+            break
+    else:
+        no_fly = []
+    assert all(z.ceiling_agl_m >= 1e8 for z in no_fly), "a mission's no-fly areas are closed at every height"
+    closed = [z.polygon_ne for z in no_fly]
+    prior = make_prior(rng, setup, rasters, feats, area, closed=closed)
     k = int(rng.choice([2, 3, 3, 4]))
-    people = place_people(rng, setup, rasters, prior, area, k, tod, fog_k, params, camera)
+    people = place_people(rng, setup, rasters, prior, area, k, tod, fog_k, params, camera, avoid=closed)
     ratio = rng.uniform(0.55, 0.75) if hard else rng.uniform(0.7, 0.95)
     transit = 2 * max(math.hypot(x - setup.home_ne[0], y - setup.home_ne[1]) for x, y in area) / 8.0
     t_limit = 30.0 * round((ratio * coverage_time_s(area) + transit + 60.0) / 30.0)
@@ -356,7 +384,7 @@ def generate(map_name: str, rasters: Rasters, mission_id: str, seed: int, hard: 
     mission = Mission(
         id=mission_id, map=map_name, area_ne=area, home_ne=tuple(setup.home_ne), time_limit_s=t_limit,
         geofence_ne=geofence(area, setup.home_ne),
-        n_people=k, no_fly=setup.no_fly(rng, box) if setup.no_fly else [],
+        n_people=k, no_fly=no_fly,
         fog_per_m=fog_k, gust_mps=round(float(rng.uniform(0.5, 2.5)), 2),
         wind_ne=(round(wind * math.cos(wind_dir), 2), round(wind * math.sin(wind_dir), 2)),
         seed=int(rng.randint(1, 2 ** 31 - 1)),

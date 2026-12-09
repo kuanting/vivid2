@@ -202,3 +202,17 @@ def test_mission_from_a_vivid2_scenario(forest):
     again, prior2 = from_scenario(spec, forest, with_people=False)
     assert again.people == [] and again.n_people == 2 and np.array_equal(prior.grid, prior2.grid)
     assert from_scenario({**spec, "id": "flyoff_02"}, forest)[1].meta() != prior.meta()  # its own prior
+
+
+def test_no_one_missing_inside_a_no_fly_area(forest):
+    from vivid2.lite.core import Camera
+    from vivid2.lite.missions import PRIOR_CELL_M, MapSetup, make_prior, place_people
+
+    setup = MapSetup("test", (-90.0, -90.0), [], {"standing": 1.0, "lying": 1.0}, ["12:00"], "")
+    zone = [[-110, -110], [110, -110], [110, 0], [-110, 0]]  # the area's west part, at every height
+    rng = np.random.RandomState(0)
+    prior = make_prior(rng, setup, forest, {}, AREA, closed=[zone])
+    e_centres = prior.e0 + (np.arange(prior.grid.shape[1]) + 0.5) * PRIOR_CELL_M
+    assert prior.grid[:, e_centres < 0].sum() == 0 and prior.grid.sum() == pytest.approx(1.0, abs=1e-5)
+    people = place_people(rng, setup, forest, prior, AREA, 4, "12:00", 0.0, SensorParams(), Camera(), avoid=[zone])
+    assert len(people) == 4 and all(p.e >= 0 for p in people)

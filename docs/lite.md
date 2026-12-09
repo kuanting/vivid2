@@ -78,9 +78,12 @@ above the height ceiling; at least 0.
 
 `vivid2.lite.missions.generate(map, rasters, id, seed, hard)` makes a mission on Landslide, Avalanche,
 ForestFire or ForestTaiwan: a search area, the home pad, a time limit, sometimes a no-fly area (a rescue
-helicopter's corridor; on ForestFire the fire front, with a ceiling), the conditions (time of day, fog,
+helicopter's corridor; on ForestFire, always, a water-bombing helicopter's), the conditions (time of day, fog,
 wind) and a probability map of where the people are (a last known point, the map's roads, trails, debris or
-fire edge). People are drawn from that map and kept only if some photo could find them. Hard missions are at
+fire edge). A mission's no-fly areas are closed at every height and nobody missing is inside one (the
+probability map is zero there); everywhere else the drone may fly as low as the search needs, down into
+clearings and along trails: only the ground and the trees stop it. People are drawn from that map and kept only
+if some photo could find them. Hard missions are at
 dusk or in fog, with people under trees, and less time. `tools/lite_competition.py` builds a whole competition
 from a secret seed.
 
