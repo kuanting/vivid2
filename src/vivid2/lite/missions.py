@@ -47,7 +47,8 @@ class MapSetup:
     times: List[str]  # time of day choices
     story: str
     features: Callable[[Rasters], Dict[str, np.ndarray]] = None
-    no_fly: Callable[[np.random.RandomState, Tuple[float, float, float, float]], List[NoFly]] = None
+    # (rng, search box n0 n1 e0 e1, home) -> the mission's no-fly areas, clear of the home pad
+    no_fly: Callable[[np.random.RandomState, Tuple[float, float, float, float], Tuple[float, float]], List[NoFly]] = None
     lkp_on: Optional[str] = None  # feature the last known point is drawn on
 
 
@@ -106,28 +107,37 @@ def _taiwan_features(r: Rasters) -> Dict[str, np.ndarray]:
     return {"trail": _near_polylines(r, lay["trail"]["polylines_ne"], 10.0)}
 
 
-def _water_bomber_no_fly(rng, box):
-    """A water-bombing helicopter works the fire, which burns east of the trailhead: a corridor in from the east
-    side of the area, no drones there at any height."""
+def _corridor(rng, box, home, sides, w: float = 40.0) -> List[NoFly]:
+    """A helicopter's corridor, 2 w wide, closed at every height: in from one of ``sides`` of the search box (from
+    30 m outside it to 30-45 % of the way across), centred 30-70 % along that side. Drawn again until it keeps
+    HOME_CLEAR_M from the home pad; [] if it never does."""
     n0, n1, e0, e1 = box
-    w = 40.0
-    c = rng.uniform(n0 + 0.3 * (n1 - n0), n0 + 0.7 * (n1 - n0))
-    inner = e1 - 0.45 * (e1 - e0)
-    return [NoFly([[c - w, e1 + 30], [c + w, e1 + 30], [c + w, inner], [c - w, inner]])]
+    for _ in range(50):
+        side = sides[rng.randint(len(sides))]
+        depth = rng.uniform(0.3, 0.45)
+        if side in ("west", "east"):
+            c = rng.uniform(n0 + 0.3 * (n1 - n0), n0 + 0.7 * (n1 - n0))
+            out, inner = (e0 - 30, e0 + depth * (e1 - e0)) if side == "west" else (e1 + 30, e1 - depth * (e1 - e0))
+            z = NoFly([[c - w, out], [c + w, out], [c + w, inner], [c - w, inner]])
+        else:
+            c = rng.uniform(e0 + 0.3 * (e1 - e0), e0 + 0.7 * (e1 - e0))
+            out, inner = (n1 + 30, n1 - depth * (n1 - n0)) if side == "north" else (n0 - 30, n0 + depth * (n1 - n0))
+            z = NoFly([[out, c - w], [inner, c - w], [inner, c + w], [out, c + w]])
+        if distance_to_polygon(home[0], home[1], z.polygon_ne) >= HOME_CLEAR_M:
+            return [z]
+    return []
 
 
-def _helicopter_no_fly(rng, box):
-    """Sometimes a rescue helicopter works part of the area (its crew searches it, so nobody missing is left
-    there): no drones there at any height."""
-    if rng.rand() < 0.5:
-        return []
-    n0, n1, e0, e1 = box
-    w = 40.0
-    if rng.rand() < 0.5:
-        c = rng.uniform(n0 + 0.3 * (n1 - n0), n0 + 0.7 * (n1 - n0))
-        return [NoFly([[c - w, e0 - 30], [c + w, e0 - 30], [c + w, e0 + 0.45 * (e1 - e0)], [c - w, e0 + 0.45 * (e1 - e0)]])]
-    c = rng.uniform(e0 + 0.3 * (e1 - e0), e0 + 0.7 * (e1 - e0))
-    return [NoFly([[n1 + 30, c - w], [n1 - 0.45 * (n1 - n0), c - w], [n1 - 0.45 * (n1 - n0), c + w], [n1 + 30, c + w]])]
+def _water_bomber_no_fly(rng, box, home):
+    """A water-bombing helicopter works the fire, which burns east of the trailhead: always a corridor in from the
+    east side of the area."""
+    return _corridor(rng, box, home, ("east",))
+
+
+def _helicopter_no_fly(rng, box, home):
+    """In half the missions a rescue helicopter works part of the area (its crew searches it, so nobody missing is
+    left there): a corridor in from the west or the north side."""
+    return _corridor(rng, box, home, ("west", "north")) if rng.rand() < 0.5 else []
 
 
 MAPS: Dict[str, MapSetup] = {
@@ -364,13 +374,7 @@ def generate(map_name: str, rasters: Rasters, mission_id: str, seed: int, hard: 
               else rng.choice(times))
     fog_density = float(rng.choice([0.02]) if hard else rng.choice([0.0, 0.0, 0.02]))
     fog_k = FOG_PER_M_002 if fog_density > 0 else 0.0
-    no_fly: List[NoFly] = []
-    for _ in range(20 if setup.no_fly else 0):  # drawn again while it comes near the home pad
-        no_fly = setup.no_fly(rng, box)
-        if all(distance_to_polygon(setup.home_ne[0], setup.home_ne[1], z.polygon_ne) >= HOME_CLEAR_M for z in no_fly):
-            break
-    else:
-        no_fly = []
+    no_fly = setup.no_fly(rng, box, tuple(setup.home_ne)) if setup.no_fly else []
     assert all(z.ceiling_agl_m >= 1e8 for z in no_fly), "a mission's no-fly areas are closed at every height"
     closed = [z.polygon_ne for z in no_fly]
     prior = make_prior(rng, setup, rasters, feats, area, closed=closed)
