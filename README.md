@@ -15,7 +15,7 @@ finds, how fast, and how safely.
 
 *Under the Canopy*, *The Golden Hour*, *The Road Is Cut* and *White Silence* re-enact recorded benchmark runs.
 
-| [![Under the Canopy](docs/assets/films/forest.jpg)](https://kuanting.github.io/vivid2/films/) | [![The Golden Hour](docs/assets/films/golden_hour.jpg)](https://www.youtube.com/watch?v=OH5hdPNvfJY) |
+| [![Under the Canopy](docs/assets/films/forest.jpg)](https://kuanting.github.io/vivid2/films/) | [![The Golden Hour](docs/assets/films/golden_hour.jpg)](https://www.youtube.com/watch?v=UZqIoW8DjWw) |
 |:---:|:---:|
 | **Under the Canopy**: an AI model flies the search itself, planning on a map of its own photos | **The Golden Hour**: four drones search a burning forest for two injured hikers |
 | [![The Road Is Cut](docs/assets/films/landslide.jpg)](https://kuanting.github.io/vivid2/films/) | [![White Silence](docs/assets/films/avalanche.jpg)](https://kuanting.github.io/vivid2/films/) |
