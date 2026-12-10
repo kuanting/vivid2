@@ -241,11 +241,11 @@ press Play, or start any packaged build without a map.
   - north offset 0, which makes Unreal +X north, matching NED.
 
   Noon on 28 Sep puts the sun at 63.5° elevation, azimuth 188°.
-- **Backdrop (optional):** the landscape ends at the 1 km edge. The payload
-  camera looks straight down (80° FOV, about 85 m wide at 50 m), so the edge
-  never shows in evaluated frames. Only the chase camera and screenshots see
-  the empty space past it. A coarser surrounding landscape from the same DEM
-  would fix that.
+- **Backdrop:** the landscape ends at the 1 km edge. Past it the site's
+  backdrop carries the ground on to about 20 km
+  ([Backdrop](#backdrop-the-distant-terrain-round-the-maps)). A camera tilted
+  towards the horizon (the gimballed Payload, the Front camera) sees it in
+  evaluated frames.
 - **Ground material:** `/Game/VIVID2/Materials/M_VIVID2_Landscape`. It tiles in
   world space and needs no painted layers:
   - leaf-litter dirt, varied with pebbly dirt and a larger copy of itself to
@@ -642,3 +642,94 @@ pre-event DEM comes from the same layout (`--stage post` also writes `pre_event_
   downhill hangs 20-27 cm over the snow and the body looks as if it floats. Their skis and snowboard
   are the Snow Sports pack's, laid on the slope too.
   The debris and the lower track fall 140 m, so they fly a terrain-following survey.
+
+## Backdrop: the distant terrain round the maps
+
+Every map's landscape stops at its 1 km edge (±504 m). Past it, a camera tilted towards the horizon
+used to see only the sky's blue below the horizon. Since 2026-12-10, every level of a site holds
+the site's backdrop, one static mesh placed at the origin as the actor `Backdrop`. The name must
+not contain a target id: Project AirSim renames a spawned target whose id an existing actor's name
+contains, and "VIVID2" contains "D2".
+
+| Site | Mesh in `/Game/VIVID2/Backdrop` | Levels |
+|---|---|---|
+| Lishan (24.2436 N, 121.2467 E) | `SM_VIVID2_Backdrop_Lishan` | ForestSAR, ForestSAR_Open, ForestSAR_Dense, ForestTaiwan, ForestFire, LandslideBefore, Landslide |
+| Tateyama (36.5860 N, 137.6102 E) | `SM_VIVID2_Backdrop_Tateyama` | Avalanche |
+
+TestYard has none.
+
+- **Ground:** the site's Copernicus GLO-30 DEM, as for the maps, on nested square rings out to
+  ±20.7 km. The rings are 12 m apart next to the map, then 24, 48 and 96 m: 656,256 triangles.
+  - The ground drops with the Earth's curvature, with standard refraction.
+  - The inner edge is the landscape's edge at the map's own heights, from the site map's
+    `terrain_dtm.npz`. It blends to the DEM over 100 m, and a 5 m skirt hangs under it.
+  - Traced in the editor on 2026-12-10, the backdrop 2-26 m past the edge lay within 3 m of the
+    edge's height.
+- **Not real heights past 8 km:** where the real ground doesn't rise above the horizon seen from
+  the map, the outer band is raised with seeded ridge noise. The lift starts at 8 km and is full at
+  16 km. It stops when the skyline stands at least 0.5° above the horizon from the map's centre,
+  corners and edge midpoints, at Unreal Z 500 m (Lishan) or 650 m (Tateyama).
+  - Lishan is lifted by up to 1.1 km on 43 % of directions, mostly the Dajia valley to the west
+    and south-west.
+  - Tateyama is lifted by up to 2.7 km all round. The Toyama plain to the west was open down to
+    −7°.
+  - The last 1.5 km falls away by 500 m, so the skyline is a crest, never the mesh's cut edge.
+- **Colours:** set per vertex from height, slope and seeded noise. The material
+  `M_VIVID2_Backdrop` multiplies them with a world-aligned canopy texture of our own. The per-site
+  instances `MI_VIVID2_Backdrop_<Site>` set the tint, the brightness and the open forest's ground.
+  - **Lishan:** broadleaf and conifer forest with clearings; darker conifer above about 2500 m;
+    dwarf-bamboo grass above about 3300 m; rock on steep slopes. Next to the map the forest is
+    open, with ground between the crowns as on the map, and it closes up over 1.5 km.
+  - **Tateyama, in late April:** snow above about 1600 m; rock on steep faces and scoured ridges;
+    forest with patches of snow below.
+- **The map looks as before.** The backdrop only adds terrain where the edge used to show:
+  - The actor casts no shadow. It is left out of distance-field and Lumen lighting, sky-light and
+    reflection captures, ray tracing and decals (`FLAGS` in `tools/build_backdrop.py`).
+  - **Not Nanite.** The project renders at feature level SM5. There a Nanite mesh draws only its
+    coarse fallback, which left a ragged hole hundreds of metres wide round the map.
+  - **Full-mesh collision** (complex as simple): a drone that leaves the map hits the ground
+    there.
+  - **Height fog capped at 0.5** (`FogMaxOpacity`, in every site level). The levels' exponential
+    height fog (density 0.0436, falloff 0.2, at Z −68.5 m) doubles every 50 m going down, so the
+    valleys 1 km below a map filled with opaque blue. Inside a map the fog never reaches the cap.
+    Between any camera 0.5-600 m above a map's ground and any point of that ground, it peaks at
+    0.27 on the Lishan maps and 0.30 on Avalanche.
+- **Checked (2026-12-10):**
+  - **Traces, in the editor:** in every level, 400 random traces inside the map all hit its ground
+    or its trees, and none fell below the terrain model.
+  - **Views, in the editor:** straight-down views from fixed poses are unchanged within capture
+    noise.
+  - **Flights, in Play:** a 4-minute nadir survey of ForestTaiwan was flown with the backdrop
+    hidden and the old fog, then as saved. The mean grey of its 190 photos was 117.47 against
+    117.42, a median of −0.05 per photo. A recorded photo took 0.73 s and 0.72 s of real time.
+  - **Level looks, in Play:** photos with the camera 5° below level, on ForestTaiwan and
+    ForestFire, now show mountains to the horizon. No flight touched anything but the map's
+    ground at the start.
+- **What it changes for runs:** frames that look past the map's edge now show terrain instead of
+  blue: a tilted Payload, Front and Chase frames. Their auto exposure
+  changes with it. Runs flown before 2026-12-10 saw the blue.
+  - As with the earlier map-look fixes, SIM_VERSION is unchanged.
+  - Nothing in VIVID 2's code reads the ground past ±504 m. The terrain models clamp to their grid,
+    and coverage and damage use the terrain model.
+  - `tools/lite_maps.py` reads ±600 m by default, so a rerun would now see 96 m of backdrop.
+- **Rebuild:**
+
+  ```
+  vivid2 terrain backdrop --site Lishan            # or --site Tateyama, or --map <map>
+  blender --background --factory-startup --python tools/backdrop_blender.py -- \
+      --mesh unreal/VIVID2Env/SourceData/Backdrop/Lishan/backdrop_mesh.npz \
+      --out unreal/VIVID2Env/SourceData/Backdrop/Lishan/SM_VIVID2_Backdrop_Lishan.fbx
+  python tools/build_backdrop.py --steps assets,place   # through the editor's MCP server
+  ```
+
+  - **The first command** writes `SourceData/Backdrop/<Site>/backdrop_mesh.npz` and
+    `backdrop.json` (the parameters, the DEM attribution, the stats), plus the canopy texture
+    `SourceData/Backdrop/T_VIVID2_Backdrop_Canopy.png`. The npz and the FBX are not committed:
+    they are rebuilt from the DEM.
+  - **`assets`** imports the meshes with their vertex colours and needs a level without a
+    `Backdrop` actor open, e.g. TestYard.
+  - **`place`** puts the backdrop into the levels, sets the flags and the fog cap, and saves each
+    level.
+  - **`capture`** takes viewport views for checking.
+  - **A new level:** one copied from a site level already has its backdrop. Otherwise run
+    `--steps place --maps <Level>` and add the level to `LEVELS`.

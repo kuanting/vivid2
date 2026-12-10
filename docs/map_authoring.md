@@ -173,6 +173,18 @@ Fires are scenario objects (`fires`), not scenery. They are the blueprints in
 - After building, run a scenario with each fog and time-of-day value and check
   the camera images actually change.
 
+## Backdrop
+
+- **Every level of a site needs the site's backdrop.** It is the distant terrain past the 1 km
+  edge, without which a tilted camera sees blue there
+  ([environments.md](environments.md#backdrop-the-distant-terrain-round-the-maps)).
+- **A copied site level already has it.** Otherwise add the level to `LEVELS` in
+  `tools/build_backdrop.py` and run `--steps place --maps <Level>`. That places the actor
+  `Backdrop` with the lighting flags off, so the map's own lighting stays as it was. It also caps
+  the level's height fog at 0.5 opacity.
+- **A map on a new site needs its own backdrop.** Add the site to `SITES` in `vivid2/backdrop.py`
+  and to `LEVELS`, then build it as for the two sites.
+
 ## Third-party content
 
 Fab and Megascans source assets may not be redistributed. Keep them under

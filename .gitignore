@@ -33,6 +33,10 @@ unreal/VIVID2Env/Content/*
 !unreal/VIVID2Env/Content/VIVID2/
 # The demo movie's film level, sequences and props are rebuilt by tools/demo_movie
 unreal/VIVID2Env/Content/VIVID2/Demo/
+# Backdrop meshes: rebuilt from the DEM by `vivid2 terrain backdrop` and tools/backdrop_blender.py
+# (backdrop.json, committed, records their parameters and checksum)
+unreal/VIVID2Env/SourceData/Backdrop/*/*.npz
+unreal/VIVID2Env/SourceData/Backdrop/*/*.fbx
 
 # Local Claude Code settings
 .claude/settings.local.json
