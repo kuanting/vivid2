@@ -381,6 +381,54 @@ def cmd_terrain_build(args) -> int:
     return 0
 
 
+def site_of_map(sim_cfg: Path, name: str) -> "str | None":
+    """The backdrop site of a map: its own, or that of the map whose terrain it shares (terrain_of) or
+    was built like (--like)."""
+    from vivid2.backdrop import SITE_OF_MAP
+
+    seen = set()
+    while name and name not in seen:
+        if name in SITE_OF_MAP:
+            return SITE_OF_MAP[name]
+        seen.add(name)
+        p = sim_cfg / "maps" / name / "terrain.json"
+        if not p.exists():
+            return None
+        tj = json.loads(p.read_text(encoding="utf-8"))
+        name = tj.get("terrain_of") or (tj.get("dem") or {}).get("like")
+    return None
+
+
+def cmd_terrain_backdrop(args) -> int:
+    from vivid2 import backdrop as bd
+
+    repo = Path(__file__).resolve().parents[2]
+    site_name = args.site
+    if args.map:
+        site_name = site_of_map(repo / "sim_config", args.map)
+        if site_name is None:
+            print(f"error: no backdrop site for map {args.map} (sites: {', '.join(bd.SITES)})", file=sys.stderr)
+            return 1
+    if site_name not in bd.SITES:
+        print(f"error: give --site ({', '.join(bd.SITES)}) or --map", file=sys.stderr)
+        return 1
+    site, extra = bd.load_site(site_name, repo, args.cache_dir, canopy_m=args.canopy_m)
+    b = bd.build(site)
+    out_dir = Path(args.out_dir or repo / "unreal" / "VIVID2Env" / "SourceData" / "Backdrop" / site_name)
+    out = bd.write(b, out_dir, extra)
+    tex = bd.write_canopy_texture(out_dir.parent / "T_VIVID2_Backdrop_Canopy.png")
+    i = b.info
+    print(f"backdrop {site_name}: {i['vertices']} vertices, {i['triangles']} triangles, Unreal Z "
+          f"{i['z_m']['min']:.0f}..{i['z_m']['max']:.0f} m, out to +-{i['extent_m'] / 1000:.1f} km")
+    print(f"rim lift: up to {max(i['lift']['amplitude_m']):.0f} m on {100 * i['lift']['lifted_share_of_azimuths']:.0f} % "
+          f"of the azimuths; skyline at least {i['horizon']['min_margin_deg']:.2f} deg above the horizon from "
+          f"Z {i['eye_z_m']:.0f} m")
+    print(f"mesh: {out['mesh']}\ninfo: {out['info']}\ncanopy detail texture: {tex}")
+    print("next: blender --background --factory-startup --python tools/backdrop_blender.py -- "
+          f"--mesh {out['mesh'].as_posix()} --out {(out_dir / f'SM_VIVID2_Backdrop_{site_name}.fbx').as_posix()}")
+    return 0
+
+
 def cmd_damage_build(args) -> int:
     """A map's layout -> its damage ground truth, surface model, Unreal masks and placements."""
     from vivid2.damage.gt import gt_paths, sha256_file
@@ -577,6 +625,16 @@ def main(argv=None) -> int:
     t.add_argument("--sea", choices=["error", "fill"], default="error",
                    help="no data / sea in the DEM: an error (default), or a synthetic seabed plus landsea.npz")
     t.set_defaults(fn=cmd_terrain_build)
+
+    t = tsub.add_parser("backdrop", help="the distant terrain round a site's maps (vivid2.backdrop) -> mesh for "
+                                         "tools/backdrop_blender.py")
+    t.add_argument("--site", help="Lishan (ForestSAR and its maps) or Tateyama (Avalanche)")
+    t.add_argument("--map", help="instead of --site: a map, e.g. ForestTaiwan (its terrain_of decides the site)")
+    t.add_argument("--canopy-m", type=float, default=0.0,
+                   help="raise forested ground by this much, a canopy surface (default 0: bare ground)")
+    t.add_argument("--cache-dir", default="~/.cache/vivid2/dem")
+    t.add_argument("--out-dir", help="default: unreal/VIVID2Env/SourceData/Backdrop/<site>")
+    t.set_defaults(fn=cmd_terrain_backdrop)
 
     s = sub.add_parser("damage", help="build a map's damage ground truth from its layout (docs/damage.md)")
     dsub = s.add_subparsers(dest="damage_cmd", required=True)
