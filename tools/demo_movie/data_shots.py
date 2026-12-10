@@ -25,7 +25,7 @@ import cv2
 import numpy as np
 
 from demo_movie import typo as ty
-from demo_movie.run_data import FilmRun
+from demo_movie.run_data import FilmRun, gt_box
 from vivid2.geo import pixel_ray_to_ground, world_to_pixel
 
 W, H = ty.W, ty.H
@@ -144,6 +144,33 @@ def fire_icon(img, xy, r=7, alpha=1.0):
     cv2.addWeighted(over, 0.85 * alpha, img, 1 - 0.85 * alpha, 0, img)
 
 
+ROTOR_R_M = 7.0  # the map's helicopter icon: about the main rotor's radius
+
+
+def nofly_label(zone: Dict[str, Any]) -> str:
+    """What the map writes on a no-fly area: closed at every height, or its ceiling."""
+    if zone.get("closed"):
+        return "NO-FLY · HELICOPTER"
+    return f"NO-FLY < {float(zone.get('ceiling_agl_m', 0)):g} m"
+
+
+def heli_icon(img, xy, yaw_deg: float, r_px: float, alpha: float = 1.0):
+    """A helicopter seen from above: the rotor disk, the fuselage along its heading, the tail boom."""
+    if alpha <= 0:
+        return
+    over = img.copy()
+    x, y = xy
+    r = max(9, int(round(r_px)))
+    h = math.radians(yaw_deg)
+    fwd = (math.sin(h), -math.cos(h))  # north is up on the map: heading 0 points up, 90 to the right
+    pt = lambda k: (int(round(x + fwd[0] * k * r)), int(round(y + fwd[1] * k * r)))
+    cv2.circle(over, (x, y), r, (235, 235, 235), 2, cv2.LINE_AA)
+    cv2.line(over, pt(-0.25), pt(-1.25), (40, 40, 40), max(2, r // 5), cv2.LINE_AA)
+    cv2.ellipse(over, (x, y), (max(3, r // 4), max(5, r // 2)), yaw_deg, 0, 360, (40, 40, 40), -1, cv2.LINE_AA)
+    cv2.ellipse(over, (x, y), (max(3, r // 4), max(5, r // 2)), yaw_deg, 0, 360, (235, 235, 235), 1, cv2.LINE_AA)
+    cv2.addWeighted(over, alpha, img, 1 - alpha, 0, img)
+
+
 class MapShot:
     """Top-down map. ``mode``: 'call' (search area draws itself, no-fly fades in), 'timelapse'
     (run time t0..t1 over n frames: tracks, coverage, radio, reports), or 'pins' (all tracks, pin drop)."""
@@ -158,6 +185,10 @@ class MapShot:
         self.search = plate.poly_px(m["search_area"]["polygon_ne"])
         lim = m.get("limits") or {}
         self.nofly = [plate.poly_px(z["polygon_ne"]) for z in lim.get("no_fly", [])]
+        self.nofly_labels = [nofly_label(z) for z in lim.get("no_fly", [])]
+        self.aircraft = [(plate.p(a["ned"][0], a["ned"][1]), float(a.get("yaw_deg", 0.0)),
+                          ROTOR_R_M / plate.view.m_per_px(plate.gd(a["ned"][0], a["ned"][1])))
+                         for a in m.get("aircraft") or []]
         self.fires = [plate.p(f["ned"][0], f["ned"][1], f["ned"][2]) for f in m.get("fires") or []]
         self.pads = [(f["id"], plate.p(f["start_ned"][0], f["start_ned"][1], f["start_ned"][2])) for f in m.get("fleet") or []]
         self._cov = None
@@ -205,12 +236,20 @@ class MapShot:
                 cv2.polylines(img, [z], True, (40, 40, 255), 2, cv2.LINE_AA)
         for xy in self.fires:
             fire_icon(img, xy, alpha=a_nf if self.mode == "call" else 1.0)
+        for xy, yaw, r in self.aircraft:
+            heli_icon(img, xy, yaw, r, alpha=a_nf if self.mode == "call" else 1.0)
         for name, (x, y) in self.pads:
             cv2.circle(img, (x, y), 5, (255, 255, 255), 1, cv2.LINE_AA)
-        if self.nofly and a_nf > 0.5:
-            z = self.nofly[0]
-            ty.text(img, (int(z[:, 0].mean()), int(z[:, 1].min()) - 34), "NO-FLY < 30 m", 24, "semibold",
-                    color=(80, 80, 255), alpha=a_nf, anchor="ma")
+        if a_nf > 0.5:
+            for z, label in zip(self.nofly, self.nofly_labels):
+                # above the area; beside it when there is no room between it and the search area's line
+                x, y = int(z[:, 0].mean()), int(z[:, 1].min()) - 34
+                if y < 20 or abs(y + 34 - int(self.search[:, 1].max())) < 40:
+                    ys = np.clip(z[:, 1], 0, H)
+                    ty.text(img, (int(z[:, 0].max()) + 14, int((ys.min() + ys.max()) / 2)), label, 24, "semibold",
+                            color=(80, 80, 255), alpha=a_nf, anchor="lm")
+                else:
+                    ty.text(img, (x, y), label, 24, "semibold", color=(80, 80, 255), alpha=a_nf, anchor="ma")
 
     def frame(self, i: int) -> np.ndarray:
         img = self.plate.base.copy()
@@ -395,7 +434,7 @@ class SensorQuad:
         self.n, self.rgb, self.seg = n, rgb, seg
         self.center = None  # the tiles zoom together towards the first target
         if gts:
-            x0, y0, x1, y1 = gts[0]["bbox"]
+            x0, y0, x1, y1 = gt_box(gts[0])
             self.center = ((x0 + x1) / 2, (y0 + y1) / 2)
         if depth_m is not None:
             d = depth_m.astype(np.float32)
@@ -409,7 +448,7 @@ class SensorQuad:
             self.depth = np.zeros_like(rgb)
         self.gt = rgb.copy()
         for g in gts:
-            x0, y0, x1, y1 = g["bbox"]
+            x0, y0, x1, y1 = gt_box(g)
             pad = 14
             ty.label_box(self.gt, (x0 - pad, y0 - pad, x1 + pad, y1 + pad), f"{g['object_id']} · {g['visible_px']} px",
                          color=(80, 255, 120), thick=4)
@@ -465,7 +504,7 @@ class DetectionZoom:
         self.img = cv2.imread(str(run.run_dir / self.rec["rgb"]))
         g = next((g for g in self.rec.get("gt", []) if g["object_id"] == target), None)
         if g is not None:
-            x0, y0, x1, y1 = g["bbox"]
+            x0, y0, x1, y1 = gt_box(g)
             self.center = ((x0 + x1) / 2, (y0 + y1) / 2)
         else:
             self.center = (self.img.shape[1] / 2, self.img.shape[0] / 2)
@@ -499,7 +538,7 @@ class DetectionZoom:
         a_box = ty.ease((i - 0.05 * n) / (0.08 * n))
         pad = 10
         if self.gt is not None:  # the simulator's ground truth for this target
-            gx0, gy0, gx1, gy1 = self.gt["bbox"]
+            gx0, gy0, gx1, gy1 = gt_box(self.gt)
             p0, p1 = to_px(gx0, gy0), to_px(gx1, gy1)
             ty.label_box(out, (p0[0] - pad, p0[1] - pad, p1[0] + pad, p1[1] + pad),
                          f"ground truth · {self.gt.get('visible_px', 0)} px", color=(90, 230, 110), alpha=a_box)
@@ -528,7 +567,7 @@ class DetectionZoom:
                 x0 = 60 if to_px(*self.center)[0] > W / 2 else W - 760
                 avoid.append((x0, 120, x0 + 700, 120 + 44 * 6 + 200))
             if self.gt is not None:
-                g0 = to_px(self.gt["bbox"][0], self.gt["bbox"][1])
+                g0 = to_px(*gt_box(self.gt)[:2])
                 avoid.append((g0[0] - pad, g0[1] - pad - 40, g0[0] - pad + 320, g0[1] - pad + 4))
             spots = [(u + r + 18, v - lh // 2), (u - r - 18 - lw, v - lh // 2), (u - lw // 2, v - r - 22 - lh),
                      (u - lw // 2, v + r + 22)]
@@ -610,6 +649,78 @@ class Scorecard:
         return img
 
 
+# -- the real tests: today's leaderboards ------------------------------------------------------------
+
+MODEL_STACKS = ("vlm", "ai_pilot", "hybrid")  # agents whose judgement is a vision-language model
+
+
+def board_summary(boards: List[Tuple[Dict[str, Any], List[Dict[str, Any]]]]) -> List[Dict[str, Any]]:
+    """One line per environment from ``tools/leaderboard.py`` rows: the best complete model stack, the best
+    complete detector stack and the oracle (each {"found", "total", "overall"} or None). Rows with fewer runs
+    than the campaign's are left out, as on the published boards. No model names: films don't name models."""
+    out = []
+    for board, rows in boards:
+        done = [r for r in rows if r.get("runs") == r.get("of")]
+
+        def best(pred):
+            rs = sorted((r for r in done if pred(r["agent"])), key=lambda r: -r["overall"])
+            return {k: rs[0][k] for k in ("found", "total", "overall")} if rs else None
+
+        out.append({"env": board["env"], "model": best(lambda a: a.startswith(MODEL_STACKS)),
+                    "detector": best(lambda a: a.startswith("coverage_yolo")),
+                    "oracle": best(lambda a: a.startswith("coverage_gt"))})
+    return out
+
+
+class Leaderboard:
+    """The real tests: per environment, the share of missing people each kind of AI found in the campaign
+    runs (best complete stack of each kind), against the oracle with ground-truth eyes."""
+
+    KINDS = (("model", "state-of-the-art vision-language model", ty.ACCENT),
+             ("detector", "person detector", (205, 160, 95)),
+             ("oracle", "oracle with ground-truth eyes", (150, 150, 150)))
+
+    def __init__(self, summary: List[Dict[str, Any]], n: int, note: str = "", date: str = ""):
+        self.rows, self.n, self.note, self.date = summary, n, note, date
+
+    def frame(self, i: int) -> np.ndarray:
+        img = np.full((H, W, 3), (16, 16, 18), np.uint8)
+        n, a = self.n, ty.fade(i, self.n, 12, 0)
+        ty.text(img, (160, 96), "THE REAL TESTS", 54, "display", alpha=a)
+        sub = "people found by today's best AI on VIVID 2's leaderboards · 4 runs per environment"
+        ty.text(img, (160, 166), sub + (f" · {self.date}" if self.date else ""), 26, "regular",
+                color=(190, 190, 190), alpha=a)
+        lx = 160
+        for k, (_, label, col) in enumerate(self.KINDS):  # the legend
+            cv2.rectangle(img, (lx, 222), (lx + 22, 244), col, -1)
+            ty.text(img, (lx + 34, 218), label, 24, "regular", color=(215, 215, 215), alpha=a)
+            lx += 34 + ty.text_size(label, 24, "regular")[0] + 56
+        # rows and note end above the lower-third caption (y 880 and below, typo.lower_third)
+        x0, x1, y0 = 520, 1460, 268
+        row_h = 140 if len(self.rows) <= 4 else 110
+        for r, row in enumerate(self.rows):
+            y = y0 + r * row_h
+            grow0 = ty.ease((i - 10 - 10 * r) / 26.0)
+            ty.text(img, (160, y + 26), row["env"], 40, "semibold", alpha=min(1.0, grow0 * 3))
+            for k, (key, _, col) in enumerate(self.KINDS):
+                yy = y + k * 40
+                v = row.get(key)
+                grow = ty.ease((i - 14 - 10 * r - 4 * k) / 26.0)
+                cv2.rectangle(img, (x0, yy + 8), (x1, yy + 32), (40, 40, 45), -1)
+                if v is None:
+                    ty.text(img, (x0 + 14, yy + 4), "not on this board yet", 22, "light", color=(140, 140, 140),
+                            alpha=min(1.0, grow * 3))
+                    continue
+                share = v["found"] / max(1, v["total"])
+                cv2.rectangle(img, (x0, yy + 8), (x0 + int((x1 - x0) * share * grow), yy + 32), col, -1)
+                ty.text(img, (x1 + 26, yy + 2), f"{round(v['found'] * grow)} / {v['total']} found", 26, "mono",
+                        color=(235, 235, 235) if key != "oracle" else (160, 160, 160), alpha=min(1.0, grow * 3))
+        if self.note:
+            g = ty.ease((i - 70) / 24.0)
+            ty.text(img, (160, y0 + len(self.rows) * row_h + 4), self.note, 28, "regular", color=(210, 210, 210), alpha=g)
+        return img
+
+
 # -- the search camera's gimbal, seen through it --------------------------------------------------
 
 def _lerp(a, b, t):
@@ -643,7 +754,7 @@ class GimbalFeed:
             return None, 0
         # photo pixels (1920 x 1440) -> the 16:9 cover crop
         s = W / 1920.0
-        x0, y0, x1, y1 = g["bbox"]
+        x0, y0, x1, y1 = gt_box(g)
         return (x0 * s, (y0 - 180) * s, x1 * s, (y1 - 180) * s), g["visible_px"]
 
     def frame(self, i: int) -> np.ndarray:

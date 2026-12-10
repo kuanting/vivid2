@@ -3,6 +3,7 @@ import json
 import math
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
@@ -158,9 +159,47 @@ def test_map_view_is_north_up():
 
 def test_golden_plan_shot_lengths_match_the_edit():
     from demo_movie.golden_plan import FRAMES
-    # the edit uses: S03a 55 (+8 black), S10 90, S12 45, S14 120 of the rendered frames
-    assert FRAMES["S03a"] >= 55 and FRAMES["S10"] >= 90
+    # the edit uses: S03a 55 (+8 black), S12 45 of the rendered frames, and S14 and H1 whole
+    assert FRAMES["S03a"] >= 55
     assert FRAMES["S12"] >= 45 and FRAMES["S14"] >= 120
+    assert "S10" not in FRAMES  # the dip between the crowns was cut (2026-12-10)
+
+
+def test_no_fly_words_and_volumes():
+    from demo_movie import data_shots as ds
+    from demo_movie import edit
+    from demo_movie.golden_plan import CLOSED_TOP_AGL_M, map_hfov, nofly_actors
+
+    closed = {"polygon_ne": [[0, 0], [20, 0], [20, 30], [0, 30]], "closed": True}
+    ceiling = {"polygon_ne": [[0, 0], [20, 0], [20, 30], [0, 30]], "ceiling_agl_m": 30}
+    assert ds.nofly_label(closed) == "NO-FLY · HELICOPTER" and ds.nofly_label(ceiling) == "NO-FLY < 30 m"
+    assert "helicopter" in edit.nofly_words(closed) and edit.nofly_words(ceiling) == "no-fly below 30 m"
+
+    class Flat:
+        model = SimpleNamespace(down_at=lambda n, e: np.zeros_like(np.asarray(n, float)))
+
+        def down(self, n, e):
+            return 0.0
+
+    vol = nofly_actors(Flat(), closed, "NoFly0")
+    assert [a["name"] for a in vol][:3] == ["NoFly0", "NoFly0Post0", "NoFly0Edge0"] and len(vol) == 9
+    assert all(a["hidden"] for a in vol)
+    assert vol[0]["scale"][2] == pytest.approx(CLOSED_TOP_AGL_M + 10)  # a closed area is drawn tall
+    assert nofly_actors(Flat(), ceiling, "NoFly0")[0]["scale"][2] == pytest.approx(40)
+    assert map_hfov((300, 330)) == pytest.approx(24.0)  # the search area alone fits the default
+    assert map_hfov((420, 330)) > 24.0  # a helicopter south of it widens the map
+
+
+def test_front_band_takes_the_front_fires_in_the_search_area():
+    from demo_movie.story import front_band
+
+    meta = {"search_area": {"polygon_ne": [[-100, -100], [100, -100], [100, 100], [-100, 100]]},
+            "fires": [{"ned": [-50, 40, 0], "description": "front"}, {"ned": [50, 60, 0], "description": "front"},
+                      {"ned": [-150, 50, 0], "description": "front, outside the area"},
+                      {"ned": [0, -60, 0], "description": "spot fire ahead of the front"}]}
+    band = front_band(meta)
+    assert band.min(0) == pytest.approx([-60, 10]) and band.max(0) == pytest.approx([60, 90])
+    assert front_band({"search_area": meta["search_area"], "fires": []}) is None
 
 
 # -- the disaster films ---------------------------------------------------------------------------
@@ -334,3 +373,89 @@ def test_placed_keeps_a_slope_laid_targets_roll_and_pitch():
     laid = pl.placed({"id": "Hiker2", "asset": "A", "ned": [1, 2, -3], "yaw_deg": 40, "rpy_deg": [5.7, -6.3, 40.0]},
                      "/Game/T")
     assert laid["rotation"] == [5.7, -6.3, 40.0]  # an Unreal rotator's roll, pitch, yaw are the NED ones
+
+
+def test_a_find_below_the_reporting_confidence_reads_not_sure():
+    from demo_movie.edit import below_report
+
+    w = {"description": "possibly the injured man", "confidence": 0.45, "found": True, "pixel": [866, 101]}
+    out = below_report(w, 0.6)
+    assert out["found"] is False and "not sure" in out["verdict"] and out["pixel"] == [866, 101]
+    assert below_report(dict(w, confidence=0.8), 0.6)["found"] is True
+    assert below_report(None, 0.6) is None
+
+
+def test_the_counter_example_is_the_most_confident_false_alarm():
+    from demo_movie.edit import false_alarm
+
+    run = SimpleNamespace(meta={"targets": [{"id": "Hiker1", "ned": [0, 0, 0]}], "success": {"localization_tolerance_m": 10}},
+                          reports=lambda: [{"ned": [3, 0, 0], "confidence": 0.9}, {"ned": [50, 0, 0], "confidence": 0.4},
+                                           {"ned": [0, 60, 0], "confidence": 0.7}])
+    assert false_alarm(run)["ned"] == [0, 60, 0]
+    assert false_alarm(SimpleNamespace(meta=run.meta, reports=lambda: [{"ned": [1, 1, 0], "confidence": 0.9}])) is None
+
+
+def test_the_film_draws_the_segmentation_box_which_stays_on_the_target():
+    from demo_movie.run_data import gt_box
+
+    # golden_hour_02 frame 92, fetched running: the annotation box is 80 px below Chen, the segmentation's on him
+    g = {"object_id": "Hiker1", "bbox": [848, 161, 888, 201], "bbox_vis": [846.0, 85.0, 879.0, 117.0], "visible_px": 375}
+    assert gt_box(g) == [846.0, 85.0, 879.0, 117.0]
+    assert gt_box({"bbox": [1, 2, 3, 4], "bbox_vis": None}) == [1, 2, 3, 4]  # nothing visible: the annotation
+
+
+
+def test_the_last_card_shows_complete_boards_by_kind_of_ai_and_no_model_names():
+    from demo_movie.data_shots import Leaderboard, board_summary
+
+    def row(agent, overall, found, total, runs=4, of=4):
+        return {"agent": agent, "model": "Some Model 9", "overall": overall, "found": found, "total": total,
+                "runs": runs, "of": of}
+
+    boards = [({"env": "ForestSAR"}, [row("ai_pilot-x", 47.4, 5, 9, runs=3), row("coverage_yolo-yolox-s-verify", 13.1, 1, 12),
+                                       row("coverage_yolo-yolox-s", 10.7, 1, 12), row("coverage_gt", 98.1, 12, 12)]),
+              ({"env": "Landslide"}, [row("vlm-x", 24.9, 0, 16), row("coverage_yolo-yolox-s", 3.4, 0, 16),
+                                       row("coverage_gt", 96.3, 16, 16)])]
+    s = board_summary(boards)
+    assert s[0] == {"env": "ForestSAR", "model": None,  # 3 of 4 runs: not on the board yet
+                    "detector": {"found": 1, "total": 12, "overall": 13.1}, "oracle": {"found": 12, "total": 12, "overall": 98.1}}
+    assert s[1]["model"] == {"found": 0, "total": 16, "overall": 24.9}
+    assert "Some Model" not in repr(s)  # films don't name models
+    img = Leaderboard(s, 240, "note").frame(200)
+    assert img.shape == (1080, 1920, 3) and img.mean() > 16
+
+
+def test_the_helicopter_shot_ends_on_all_four_corner_posts():
+    from demo_movie.golden_plan import H1_FOCAL_MM, project_ned, reveal_view
+
+    class Flat:
+        def down(self, n, e):
+            return 0.0
+
+    zone = {"polygon_ne": [[-245, 55], [-162, 55], [-162, 160], [-245, 160]], "closed": True}
+    drone, heli = np.array([-150.0, 90.0, -40.0]), np.array([-190.0, 100.0, -42.0])
+    u = (heli[:2] - drone[:2]) / np.linalg.norm(heli[:2] - drone[:2])
+    side = np.array([-u[1], u[0]])
+    eye, tgt = reveal_view(Flat(), zone, [drone, heli], u, side, drone, H1_FOCAL_MM)
+    for n_, e_ in [(-245, 55), (-162, 55), (-162, 160), (-245, 160)]:
+        for z in (0.0, -45.0):
+            x, y = project_ned(eye, tgt, np.array([n_, e_, z]), H1_FOCAL_MM)
+            assert 0 < x < 1920 and 0 < y < 1080
+    x, y = project_ned(eye, tgt, drone, H1_FOCAL_MM)
+    assert 0 < x < 1920 and 0 < y < 1080
+
+
+def test_the_lock_on_closes_in_on_the_person():
+    from demo_movie.disaster_shots import LockOn
+
+    plan = {"actors": [{"name": "Cam", "focal_mm": 50.0}],
+            "shots": [{"id": "S14", "camera": {"actor": "Cam", "transform": {
+                "frames": [0, 100], "loc": [[0, 0, 0], [0, 0, 0]], "rot": [[0, 0, 0], [0, 0, 0]]}}}]}
+    base = SimpleNamespace(n=100, frame=lambda i: np.zeros((1080, 1920, 3), np.uint8))
+    lo = LockOn(base, plan, "S14", head_ue=[2000, 0, 80], feet_ue=[2000, 0, -80], label="Lin", start=20, settle=40)
+    assert lo.box(10) is None
+    w = lambda b: b[2] - b[0]
+    assert w(lo.box(20)) == pytest.approx(3 * w(lo.box(90)))  # three times her size, then settled on her
+    cx = (lo.box(90)[0] + lo.box(90)[2]) / 2
+    assert cx == pytest.approx(960, abs=1)
+    assert lo.frame(90).any()

@@ -105,7 +105,7 @@ async def capture(args) -> None:
             f = await ctx.get_frame()
             name = f"{k:03d}.jpg"
             cv2.imwrite(str(out / name), f.rgb, [cv2.IMWRITE_JPEG_QUALITY, 92])
-            gts = [{"object_id": a.object_id, "bbox": list(a.bbox), "visible_px": a.visible_px} for a in f.gt]
+            gts = [{"object_id": a.object_id, "bbox": list(a.bbox), "bbox_vis": list(a.bbox_vis) if a.bbox_vis else None, "visible_px": a.visible_px} for a in f.gt]
             photos.append({"file": name, "gimbal": {"tilt_deg": tilt, "pan_deg": pan, "fov_deg": fov},
                            "gimbal_reported": g, "gt": gts, "t": ctx.elapsed_s()})
             px = max([a["visible_px"] for a in gts if a["object_id"] == args.target] or [0])

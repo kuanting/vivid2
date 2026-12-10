@@ -87,7 +87,7 @@ async def capture(args) -> None:
         cv2.imwrite(str(out / "seg.png"), seg)
         if frame.depth is not None:
             cv2.imwrite(str(out / "depth_mm.png"), np.clip(frame.depth * 1000.0, 0, 65535).astype(np.uint16))
-        gts = [{"object_id": g.object_id, "bbox": list(g.bbox), "visible_px": g.visible_px} for g in frame.gt]
+        gts = [{"object_id": g.object_id, "bbox": list(g.bbox), "bbox_vis": list(g.bbox_vis) if g.bbox_vis else None, "visible_px": g.visible_px} for g in frame.gt]
         (out / "gt.json").write_text(json.dumps({"gt": gts, "cam_pos": list(map(float, frame.cam_pos)),
                                                 "cam_q": list(frame.cam_q), "fov_deg": frame.fov_deg}, indent=1))
         print(f"{out}: rgb/depth/seg + {len(gts)} ground-truth boxes {[(g['object_id'], g['visible_px']) for g in gts]}")

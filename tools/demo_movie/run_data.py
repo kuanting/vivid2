@@ -88,6 +88,17 @@ class Track:
         return float(np.linalg.norm(p1 - p0) / window_s)
 
 
+def gt_box(g: Dict[str, Any]) -> List[float]:
+    """A target's box in a photo, to draw: the segmentation's when there is one, else the simulator's.
+
+    The segmentation box comes from the photo's own render, so it is always on the target. The
+    simulator's annotation box is projected from the recorded camera pose; in photos fetched with
+    the simulator running (lockstep lost) that pose is not the photo's, and the box drifts off the
+    target (golden_hour_02, 2026-12-10: 80 px in frame 92, off the photo in frame 117).
+    """
+    return list(g.get("bbox_vis") or g["bbox"])
+
+
 @dataclass
 class FilmRun:
     run_dir: Path

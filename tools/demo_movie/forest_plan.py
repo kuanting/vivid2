@@ -22,6 +22,7 @@ from demo_movie import planlib as pl
 from demo_movie import ue_coords as uc
 from demo_movie.disaster_plan import (DRONE, Rig2, Shots, chase, drone_follow, map_plate, match_cut, pass_time,
                                       person_track, takeoff)
+from demo_movie.run_data import gt_box
 from demo_movie.story import Story
 
 FRAMES = {"forest": {"T01": 240, "T02": 105, "T03": 105, "T04": 120, "T05": 150, "T06": 150, "T07": 45,
@@ -213,7 +214,7 @@ def miss_photos(story: Story, tid: str) -> List[Tuple[Dict[str, Any], Optional[L
         g = next((g for g in f.get("gt", []) if g["object_id"] == tid and g.get("visible_px", 0) > 0), None)
         if g is None:
             continue
-        pt = described_point(words.get(f["frame_id"], {}).get("description", ""), f, g["bbox"])
+        pt = described_point(words.get(f["frame_id"], {}).get("description", ""), f, gt_box(g))
         if pt is not None:
             described.append((f, pt))
         if g["visible_px"] > best_px:

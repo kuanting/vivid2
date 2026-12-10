@@ -13,7 +13,10 @@ face downwind (``environment.wind_ned``).
 ``limits.no_fly`` lists the coarse fire restriction areas a crew would be given: polygons in which
 the drone must stay above ``ceiling_agl_m``. The stack is told them (``MissionSpec.no_fly_zones``);
 time below a ceiling inside one costs safety points (``no_fly_s``). They are coarse on purpose:
-per-fire circles would give the fire-spotting answer away.
+per-fire circles would give the fire-spotting answer away. An area with ``"closed": true`` instead of a
+ceiling is closed at every height (the airspace of a hovering helicopter, ``vivid2.hazards.aircraft``):
+every second inside it counts, nobody missing is inside it, and the reference stacks' height floors
+ignore it (there is no height to climb to).
 
 Flames and smoke move with Unreal's game clock, which follows the wall clock, so the colour image
 of a fire differs a little between runs and machines (segmentation does not: the proxy is static).
@@ -37,6 +40,8 @@ SMOKE_PATH_LENGTH_M = 60.0
 SMOKE_PATH_HALF_WIDTH_M = 18.0
 SMOKE_PATH_SPREAD = 0.3
 CALM_WIND_MPS = 0.5  # below this the smoke rises straight up and the fires keep their authored yaw
+# A no-fly ceiling this high means the same as "closed": true.
+CLOSED_CEILING_M = 1e6
 
 
 # The burning patch of each fire blueprint (radius, m; tools/build_fire_assets.py FIRES) and what it
@@ -72,6 +77,16 @@ def fire_yaw_deg(fire: Dict[str, Any], wind_ned: Optional[Sequence[float]]) -> f
     return 0.0 if yaw is None else round(yaw, 3)
 
 
+def is_closed(zone: Dict[str, Any]) -> bool:
+    """Whether a no-fly area is closed at every height (``closed: true``, or a ceiling >= CLOSED_CEILING_M)."""
+    return bool(zone.get("closed")) or float(zone.get("ceiling_agl_m", math.inf)) >= CLOSED_CEILING_M
+
+
+def zone_ceiling_agl(zone: Dict[str, Any]) -> float:
+    """A no-fly area's ceiling in metres above the ground; infinite for a closed area."""
+    return math.inf if is_closed(zone) else float(zone["ceiling_agl_m"])
+
+
 def _contains(a: str, b: str) -> bool:
     return a != b and (a in b or b in a)
 
@@ -84,6 +99,8 @@ def check_fires(spec: Dict[str, Any]) -> List[str]:
     * Every target, with its jitter, stays MIN_TARGET_FIRE_DISTANCE_M from each fire and outside
       each fire's downwind smoke path.
     * Every no-fly ceiling is below the survey height, and the start is outside every area.
+    * An area is either closed or has a ceiling; nobody missing (target, with its jitter) is inside a
+      closed area.
     """
     fires = spec.get("fires") or []
     zones = (spec.get("limits") or {}).get("no_fly") or []
@@ -125,11 +142,33 @@ def check_fires(spec: Dict[str, Any]) -> List[str]:
     altitude = float(spec["search_area"]["altitude_m"])
     start = np.asarray(spec["dut_start"]["ned"][:2], float)
     for i, z in enumerate(zones):
-        if float(z["ceiling_agl_m"]) >= altitude:
+        if z.get("closed") and "ceiling_agl_m" in z:
+            problems.append(f'no-fly area {i} is "closed" and has a ceiling: give one or the other')
+        elif not z.get("closed") and "ceiling_agl_m" not in z:
+            problems.append(f'no-fly area {i} needs a ceiling_agl_m, or "closed": true')
+        elif is_closed(z):
+            for t in spec.get("targets", []):
+                j = float(t.get("jitter_m", jitter))
+                if in_polygon(t["ned"], z["polygon_ne"]) or distance_to_polygon(t["ned"], z["polygon_ne"]) < j:
+                    problems.append(f"target {t['id']!r} is inside the closed no-fly area {i} "
+                                    "(target_jitter_m included)")
+        elif float(z["ceiling_agl_m"]) >= altitude:
             problems.append(f"no-fly area {i} has ceiling {z['ceiling_agl_m']} m, not below the survey height {altitude:g} m")
         if in_polygon(start, z["polygon_ne"]):
             problems.append(f"the start {list(start)} is inside no-fly area {i}")
     return problems
+
+
+def distance_to_polygon(p_ne: Sequence[float], polygon_ne: Sequence[Sequence[float]]) -> float:
+    """Distance (m) from a point to a polygon's boundary."""
+    p = np.asarray(p_ne[:2], float)
+    poly = np.asarray(polygon_ne, float)
+    best = math.inf
+    for a, b in zip(poly, np.roll(poly, -1, axis=0)):
+        ab = b - a
+        t = float(np.clip((p - a) @ ab / max(float(ab @ ab), 1e-12), 0.0, 1.0))
+        best = min(best, float(np.linalg.norm(p - (a + t * ab))))
+    return best
 
 
 def in_polygon(p_ne: Sequence[float], polygon_ne: Sequence[Sequence[float]]) -> bool:
@@ -139,18 +178,21 @@ def in_polygon(p_ne: Sequence[float], polygon_ne: Sequence[Sequence[float]]) -> 
 
 
 def in_no_fly(zones: Optional[Iterable[Dict[str, Any]]], ne: np.ndarray, agl: np.ndarray) -> np.ndarray:
-    """Per point: inside some no-fly area and below its ceiling. ``ne`` (N, 2), ``agl`` (N,)."""
+    """Per point: inside some no-fly area and below its ceiling (anywhere in a closed one).
+    ``ne`` (N, 2), ``agl`` (N,)."""
     from vivid2.metrics.planning import points_in_polygon
 
     ne = np.asarray(ne, float).reshape(-1, 2)
     agl = np.asarray(agl, float).reshape(-1)
     out = np.zeros(len(ne), bool)
     for z in zones or []:
-        out |= points_in_polygon(ne, z["polygon_ne"]) & (agl < float(z["ceiling_agl_m"]))
+        out |= points_in_polygon(ne, z["polygon_ne"]) & (agl < zone_ceiling_agl(z))
     return out
 
 
 def no_fly_ceiling_agl(zones: Optional[Iterable[Dict[str, Any]]], n: float, e: float) -> Optional[float]:
-    """The highest ceiling (m above ground) of the no-fly areas over (n, e); None outside them all."""
-    ceilings = [float(z["ceiling_agl_m"]) for z in zones or [] if in_polygon((n, e), z["polygon_ne"])]
+    """The highest ceiling (m above ground) of the no-fly areas over (n, e); None outside them all.
+    Closed areas have no ceiling to stay above, so they don't count here (a stack keeps out of them)."""
+    ceilings = [float(z["ceiling_agl_m"]) for z in zones or []
+                if not is_closed(z) and in_polygon((n, e), z["polygon_ne"])]
     return max(ceilings) if ceilings else None

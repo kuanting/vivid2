@@ -1,4 +1,5 @@
-"""Hazards: static fires now (``vivid2.hazards.fire``); dynamic ones (Phase 2) later.
+"""Hazards: static fires (``vivid2.hazards.fire``) and hovering helicopters (``vivid2.hazards.aircraft``)
+now; dynamic ones (Phase 2) later.
 
 ``Hazard`` is the interface for time-varying hazards such as a spreading fire front or a landslide's
 change ground truth; nothing implements it yet. See docs/missions.md.

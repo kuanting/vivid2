@@ -54,10 +54,17 @@
   - The cost is wall time. A run takes longer than its mission time: about
     1.7 s more per frame on that laptop (1.2 s sending the images, 0.5 s
     recording them).
-  - If a lockstep frame fails, the run fetches frames with the simulator
-    running from then on. That cost then depends on the machine. The run logs
-    a `lockstep_unavailable` event, and `meta.json` records it under
-    `frame_timing`.
+  - If a lockstep frame fails, it is tried again, up to 3 tries, each failure
+    logged as a `lockstep_retry` event. A busy editor can miss Project AirSim's
+    5 s wait for a capture. If every try fails, the run fetches frames with the
+    simulator running from then on, and the cost then depends on the machine.
+    Such a photo is not taken at its recorded pose either. While the drone
+    moves, the pose and the simulator's annotation box (`bbox`) can be metres
+    off; the segmentation box (`bbox_vis`) comes from the photo's own render
+    and stays on the target. The run logs a `lockstep_unavailable` event,
+    marks each such frame `"running": true`, records it in `meta.json` under
+    `frame_timing`, and gives `result.json` a `capture_warning`. Re-run such a
+    run.
   - **The agent's thinking takes mission time**, as on a real drone: the drone
     flies on, or hovers, while the model answers. Decisions record it as
     `response_s`. A find is timed when the agent reports it, not when its frame

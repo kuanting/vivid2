@@ -6,6 +6,7 @@ drawn from the run's logs (data_shots.py). Numbers in captions are the run's own
 from __future__ import annotations
 
 import json
+import math
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
@@ -13,6 +14,7 @@ import numpy as np
 
 from demo_movie import compose as cp
 from demo_movie import data_shots as ds
+from demo_movie import disaster_shots as dz
 from demo_movie import fire_shots as fs
 from demo_movie import typo as ty
 from demo_movie.story import CHEN, LIN, Story
@@ -26,6 +28,39 @@ def _mmss(t: float) -> str:
 
 
 AI = "the AI model"  # the films name no model: VIVID 2 is made to compare AI models
+
+
+def false_alarm(run: Any) -> Optional[Dict[str, Any]]:
+    """The run's most confident report that matches no target (None without one)."""
+    tol = float((run.meta.get("success") or {}).get("localization_tolerance_m", 10.0))
+    fas = [r for r in run.reports()
+           if all(math.hypot(r["ned"][0] - t["ned"][0], r["ned"][1] - t["ned"][1]) > tol for t in run.meta["targets"])]
+    return max(fas, key=lambda r: r.get("confidence", 0.0)) if fas else None
+
+
+def below_report(words: Optional[Dict[str, Any]], min_confidence: float) -> Optional[Dict[str, Any]]:
+    """A 'found' below the stack's reporting confidence is not a find: the panel says not sure (the stack then
+    takes a closer look)."""
+    if not words or not words.get("found") or (words.get("confidence") or 0.0) >= min_confidence:
+        return words
+    return dict(words, found=False,
+                verdict=f"not sure · confidence {words['confidence']:.2f}, below {min_confidence:g} to report")
+
+
+def nofly_words(zone: Dict[str, Any]) -> str:
+    """A no-fly area in the emergency call's caption."""
+    if zone.get("closed"):
+        return "helicopter corridor closed to drones"
+    return f"no-fly below {float(zone.get('ceiling_agl_m', 0)):g} m"
+
+
+def oracle_note(run: Any) -> str:
+    """The last card's footnote: the film's flights are the oracle's, when they are."""
+    agent = (run.result.get("agent") or (run.meta.get("agent") or {}).get("agent") or "")
+    overall = (run.result.get("scores") or {}).get("overall")
+    if not agent.startswith("coverage_gt") or overall is None:
+        return ""
+    return f"The drones in this film flew with the oracle's ground-truth eyes (overall {overall:.0f} of 100)."
 
 
 def cap(s: str) -> str:
@@ -91,9 +126,11 @@ def _find_words(story: Story, tid: str, claude: Dict[int, Dict[str, Any]], found
 
 def timeline(story: Story, plan: Dict[str, Any], render_root: Path, quad_dir: Optional[Path] = None,
              claude: Optional[Dict[int, Dict[str, Any]]] = None, gimbal_dir: Optional[Path] = None,
-             contrast_run: Optional[Any] = None, fire: Optional[fs.FireData] = None) -> List[cp.Item]:
+             contrast_run: Optional[Any] = None, fire: Optional[fs.FireData] = None,
+             boards: Optional[Dict[str, Any]] = None) -> List[cp.Item]:
     """The cut. ``contrast_run``: another run whose false alarm is shown as a counter-example (optional).
-    ``fire``: the AI model's fire map of the run's photos (``film.py fire-map``), shown after the finds."""
+    ``fire``: the AI model's fire map of the run's photos (``film.py fire-map``), shown after the finds.
+    ``boards``: today's leaderboards (``film.real_boards``), the last card; without them, this run's scorecard."""
     run = story.run
     claude = claude or {}
     shots = {s["id"]: s for s in plan["shots"]}
@@ -118,8 +155,8 @@ def timeline(story: Story, plan: Dict[str, Any], render_root: Path, quad_dir: Op
     items.append(cp.Item("S04", seq("S04", 150, label="Lin cut off by the fire"),
                          [cp.Caption("She went for help.", "The fire cut her off.", 24)], "dissolve:10"))
     items.append(cp.Item("S05", ds.MapShot(run, plate, 90, "call", lkp=(0.0, 0.0)),
-                         [cp.Caption("17:02 — emergency call",
-                                     f"search area {span[1]:.0f} × {span[0]:.0f} m · fire no-fly zone below 30 m", 8)],
+                         [cp.Caption("17:02 — emergency call", f"search area {span[1]:.0f} × {span[0]:.0f} m"
+                                     + "".join(f" · {nofly_words(z)}" for z in (run.meta.get("limits") or {}).get("no_fly") or []), 8)],
                          "dissolve:8"))
 
     # Act II - the search: what the drones can do
@@ -139,8 +176,11 @@ def timeline(story: Story, plan: Dict[str, Any], render_root: Path, quad_dir: Op
         g = ds.GimbalFeed(gimbal_dir, 270, label="Lin")
         pxs = [max([x["visible_px"] for x in p["gt"] if x["object_id"] == g.target] or [0]) for p in g.photos]
         first = next((v for v in pxs if v > 0), 0)
+        # what the gimbal can do (a live capture), then what this team does with it: each AI decides
         items.append(cp.Item("G1", g, [cp.Caption("The search camera is on a gimbal",
-                                                  f"tilt · pan · zoom 80° → 8°: the hiker grows from {first:,} to {max(pxs):,} pixels", 20)]))
+                                                  f"tilt · pan · zoom 80° → 8°: the hiker grows from {first:,} to {max(pxs):,} pixels", 20, 140),
+                                       cp.Caption("How to use it is each AI's call",
+                                                  "this team searches straight down, and aims it at anything suspicious", 146)]))
     else:
         items.append(cp.Item("G1", cp.Fn(270, lambda i: ty.card([("gimbal demo", 50, "display"),
                                                                   ("capture_gimbal.py", 28, "light")])), []))
@@ -148,15 +188,15 @@ def timeline(story: Story, plan: Dict[str, Any], render_root: Path, quad_dir: Op
     quad = (ds.SensorQuad.from_capture(quad_dir, 150) if quad_dir and (Path(quad_dir) / "seg.png").exists()
             else ds.SensorQuad.from_run(run, quad_frame, 150))
     items.append(cp.Item("S09", quad, [cp.Caption("Pixel-exact ground truth", "depth · segmentation · visibility of every target", 14)]))
-    if story.dip and "S10" in shots:
-        w = shots["S10"].get("run_window") or [story.dip["start"], story.dip["bottom"]]
-        tail = ds.FrontFeed(run, story.dip["drone"], 90, w[1], (story.dip.get("end") or w[1] + 6.0))
-        s10 = cp.Concat([seq("S10", 90, label="a dip between the crowns"), tail])
-    else:
-        s10 = seq("S10", 180, label="(no dip in this run)")
-    items.append(cp.Item("S10", s10, [cp.Caption("Flying low among the trees", "any contact is a collision", 14)]))
+    # the fire is searched and mapped (Lin is cut off behind it); the helicopter's airspace is the no-fly zone
     items.append(cp.Item("S11", seq("S11", 180, label="the fire front from above"),
-                         [cp.Caption("Fire = no-fly zone", f"time inside it this run: {safety.get('no_fly_s', 0.0):.0f} s", 30)]))
+                         [cp.Caption("Searching in the fire", "where people get cut off — and what the team maps", 30)]))
+    closed = [z for z in (run.meta.get("limits") or {}).get("no_fly") or [] if z.get("closed")]
+    if run.meta.get("aircraft") and closed and "H1" in shots:
+        items.append(cp.Item("H1", seq("H1", shots["H1"]["frames"], label="the helicopter's closed corridor"),
+                             [cp.Caption("Helicopter = no-fly zone",
+                                         f"its corridor is closed at every height · time inside it this run: {safety.get('no_fly_s', 0.0):.0f} s", 20)],
+                             "dissolve:10"))
 
     # Act III - how the AI finds a hiker (Chen, step by step), then Lin
     fc, fl = story.finds.get(CHEN), story.finds.get(LIN)
@@ -164,6 +204,9 @@ def timeline(story: Story, plan: Dict[str, Any], render_root: Path, quad_dir: Op
         f_unsure = _find_words(story, CHEN, claude, False) or fc.survey_frame
         f_found = _find_words(story, CHEN, claude, True) or fc.closeup_frame or fc.frame_id
         w_unsure, w_found = _words(story, f_unsure, claude), _words(story, f_found, claude)
+        w_unsure = below_report(w_unsure, (run.result.get("agent_config") or {}).get("min_confidence", 0.6))
+        verify_cfg = (run.result.get("agent_config") or {}).get("verify") or {}
+        aims = verify_cfg.get("aim") == "candidate"  # since 2026-11-26 the closer look points the camera at it
         who = AI
         s12 = cp.Concat([seq("S12", 45, label="the search camera's view"),
                          ds.DetectionZoom(run, f_unsure, CHEN, 180, words=w_unsure, zoom_to=3.0)], dissolve=15)
@@ -172,7 +215,8 @@ def timeline(story: Story, plan: Dict[str, Any], render_root: Path, quad_dir: Op
                                                      "from 55 m: a speck of red — not sure", 56)], "dissolve:10"))
         items.append(cp.Item("S13", seq("S13", 180, label="the closer look at Chen"),
                              [cp.Caption("2 · Not sure? Fly closer",
-                                         f"Drone {fc.drone[-1]} descends for a closer photo", 16)]))
+                                         f"Drone {fc.drone[-1]} descends" + (" and aims its camera at the spot" if aims
+                                                                             else " for a closer photo"), 16)]))
         items.append(cp.Item("A4", ds.DetectionZoom(run, f_found, CHEN, 180, words=w_found, zoom_to=4.0),
                              [cp.Caption("3 · The closer photo: found", "the AI marks a point and says why", 14)]))
         if w_found and w_found.get("pixel"):
@@ -188,35 +232,50 @@ def timeline(story: Story, plan: Dict[str, Any], render_root: Path, quad_dir: Op
     else:
         for sid, n in (("S12", 210), ("S13", 180), ("A4", 180), ("A5", 180), ("A6", 90)):
             items.append(cp.Item(sid, seq(sid, n, label="(Chen not found)"), []))
+    # Lin: one scene. Over the drone's shoulder as it comes down and aims at her (she waves up at it), then
+    # the photo it takes, with the ground truth and the AI model's words
+    n_ue = shots.get("S14", {}).get("frames", 150)
     if fl:
         wl = _find_words(story, LIN, claude, True) or fl.closeup_frame or fl.survey_frame
-        s14 = cp.Concat([seq("S14", 120, label="Lin found"),
-                         ds.DetectionZoom(run, wl, LIN, 105, words=_words(story, wl, claude), zoom_to=3.0)], dissolve=15)
+        ue = seq("S14", n_ue, label="Lin found")
+        lock = shots.get("S14", {}).get("lock_on")
+        if lock:
+            ue = dz.LockOn(ue, plan, "S14", lock["head_ue"], lock["feet_ue"], "Lin · waving for help", start=12, settle=30)
+        s14 = cp.Concat([ue, ds.DetectionZoom(run, wl, LIN, 135, words=_words(story, wl, claude), zoom_to=3.0)], dissolve=15)
     else:
         s14 = seq("S14", 210, label="(Lin not found)")
     found = mission.get("targets_found", 0)
     tt = max((mission.get("time_to_find_s") or {}).values() or [0])
-    items.append(cp.Item("S14", s14, [cp.Caption("Lin is found the same way", "", 16, 110),
+    items.append(cp.Item("S14", s14, [cp.Caption("Lin is found the same way",
+                                                 f"Drone {fl.drone[-1]} comes down and aims its camera; she waves back" if fl else "",
+                                                 16, n_ue - 20),
                                       cp.Caption(f"{found} of {mission.get('targets_total', 2)} found in {_mmss(tt)}",
                                                  f"{safety.get('collisions', 0)} collisions · {mission.get('false_alarms', 0)} "
-                                                 f"false alarms · {safety.get('no_fly_s', 0.0):.0f} s in the no-fly zone", 120)]))
+                                                 f"false alarms · {safety.get('no_fly_s', 0.0):.0f} s in the no-fly zone", n_ue + 10)]))
     if contrast_run is not None:
-        fa = contrast_run.reports()[1] if len(contrast_run.reports()) > 1 else (contrast_run.reports() or [None])[0]
+        fa = false_alarm(contrast_run)
         if fa:
             dets = [x for d in contrast_run.log["detections"] if d["frame_id"] == fa["frame_id"] for x in d["dets"]]
             best = max(dets, key=lambda x: x.get("score", 0)) if dets else None
             c = ((best["bbox"][0] + best["bbox"][2]) / 2, (best["bbox"][1] + best["bbox"][3]) / 2) if best else None
             yz = ds.DetectionZoom(contrast_run, fa["frame_id"], None, 120, zoom_to=3.0, show_detector=True, center=c)
             items.append(cp.Item("Y1", yz, [cp.Caption("Not every AI gets it right",
-                                                       "another stack: a detector took a spot fire for a person — scored as a false alarm", 14)],
+                                                       "another stack: a detector saw a person where there is nobody — scored as a false alarm", 14)],
                                  "dissolve:8"))
     if fire is not None:
         items += fire_items(story, plate, fire)
-    items.append(cp.Item("S15", seq("S15", 60, label="landing at dusk"), [], "dissolve:8"))
+    if "S15" in shots:  # runs since the control link end at the last find: no flight home, no landing
+        items.append(cp.Item("S15", seq("S15", 60, label="landing at dusk"), [], "dissolve:8"))
 
-    # Act IV - scored
-    items.append(cp.Item("S16", ds.Scorecard(run, 180, agent_label(story)),
-                         [cp.Caption("Same mission, any AI stack", "detectors · vision-language models · yours", 100)], "dissolve:10", grade=False))
+    # Act IV - the real tests: the film's team had ground-truth eyes; today's AI finds far fewer people
+    if boards and boards.get("boards"):
+        items.append(cp.Item("S16", ds.Leaderboard(boards["boards"], 240, oracle_note(run), boards.get("date", "")),
+                             [cp.Caption("Today's AI is far from ready", "same missions, any AI stack: "
+                                         "detectors · vision-language models · yours", 120)], "dissolve:10", grade=False))
+    else:
+        items.append(cp.Item("S16", ds.Scorecard(run, 180, agent_label(story)),
+                             [cp.Caption("Same mission, any AI stack", "detectors · vision-language models · yours", 100)],
+                             "dissolve:10", grade=False))
     end = ty.card([("VIVID 2", 120, "display"), ("Virtual Validation for AI Drones", 44, "light"),
                    ("open benchmark · MIT · github.com/kuanting/vivid2", 30, "regular")])
     ty.text(end, (ty.W // 2, ty.H - 92),

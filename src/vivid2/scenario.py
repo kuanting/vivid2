@@ -110,6 +110,18 @@ class Run:
                 f["ned"] = _snap(f["ned"], terrain, self.authored_ground_down_m)
         return out
 
+    def resolved_aircraft(self, terrain=None) -> List[Dict]:
+        """Aircraft (``vivid2.hazards.aircraft``): ``ned`` set on the ground like the distractors, then raised by
+        ``height_agl_m``, so it is where the actor's origin (the bottom of its skids) goes; ``yaw_deg`` filled in."""
+        from vivid2.hazards.aircraft import hover_ned
+
+        out = copy.deepcopy(self.spec.get("aircraft", []))
+        for a in out:
+            ground = _snap(a["ned"], terrain, self.authored_ground_down_m) if terrain is not None else a["ned"]
+            a["ned"] = hover_ned(ground, a["height_agl_m"])
+            a["yaw_deg"] = float(a.get("yaw_deg", 0.0))
+        return out
+
     def resolved_clues(self, terrain=None) -> List[Dict]:
         """Clues (damage task) set on the ground like the distractors; with ``align: "ground"`` also laid
         on the slope there (``rpy_deg``), as targets are."""
@@ -188,9 +200,11 @@ def _snap(ned, terrain, authored_ground_down_m: float) -> List[float]:
 
 def validate_scenario(spec: Dict, where: str = "") -> None:
     """Raise jsonschema.ValidationError if ``spec`` isn't a valid scenario, or ValueError if its
-    fires or no-fly areas break the rules in ``vivid2.hazards.fire.check_fires``, or its clues or
-    damage task break those in ``vivid2.damage.check.check_damage_spec``."""
+    fires or no-fly areas break the rules in ``vivid2.hazards.fire.check_fires``, its aircraft those in
+    ``vivid2.hazards.aircraft.check_aircraft``, or its clues or damage task those in
+    ``vivid2.damage.check.check_damage_spec``."""
     from vivid2.damage.check import check_damage_spec
+    from vivid2.hazards.aircraft import check_aircraft
     from vivid2.hazards.fire import check_fires
 
     try:
@@ -199,7 +213,7 @@ def validate_scenario(spec: Dict, where: str = "") -> None:
         if where:
             e.message = f"{where}: {e.message}"
         raise
-    problems = check_fires(spec) + check_damage_spec(spec)
+    problems = check_fires(spec) + check_aircraft(spec) + check_damage_spec(spec)
     if spec["search_area"].get("altitude_ref") == "terrain" and fleet_size(spec) > 1:
         problems.append('a terrain-following survey (search_area.altitude_ref "terrain") is for one drone only')
     if problems:

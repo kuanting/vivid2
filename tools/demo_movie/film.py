@@ -164,6 +164,22 @@ def plan_forest(a) -> None:
     write_plan(plan)
 
 
+def real_boards(name: str) -> dict:
+    """Today's leaderboards from the saved campaign runs (tools/leaderboard.py), summarised per environment
+    for the film's last card; written to the film folder as a record of what the cut showed."""
+    import importlib.util
+
+    from demo_movie.data_shots import board_summary
+    spec = importlib.util.spec_from_file_location("vivid2_leaderboard", ROOT / "tools" / "leaderboard.py")
+    lb = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(lb)
+    boards = [(b, lb.board_rows(RUNS, b)) for b in lb.BOARDS]
+    dates = [r["date"] for _, rows in boards for r in rows]
+    out = {"date": max(dates).strftime("%B %Y") if dates else "", "boards": board_summary(boards)}
+    (film_dir(name) / "boards.json").write_text(json.dumps(out, indent=1), encoding="utf-8")
+    return out
+
+
 def cmd_compose(a) -> None:
     import time
     from demo_movie import compose as cp
@@ -188,7 +204,7 @@ def cmd_compose(a) -> None:
         fire = FireData.load(story.run, film_dir(a.name))
         print("fire map:", "yes" if fire else "none (film.py fire-map)")
         items = timeline(story, plan, root, quad if quad.exists() else None, claude_frames.load(film_dir(a.name)),
-                         gimbal if gimbal.exists() else None, contrast, fire)
+                         gimbal if gimbal.exists() else None, contrast, fire, real_boards(a.name))
     print(f"cut: {len(items)} shots, {sum(it.n for it in items)} frames ({sum(it.n for it in items) / 30:.1f} s)")
     out = Path(a.out) if a.out else film_dir(a.name) / f"{a.name}{'' if a.preset == 'final' else '_' + a.preset}.mp4"
     w, h = (1920, 1080) if not a.half else (960, 540)

@@ -37,6 +37,8 @@ unreal/VIVID2Env/Content/VIVID2/Demo/
 # (backdrop.json, committed, records their parameters and checksum)
 unreal/VIVID2Env/SourceData/Backdrop/*/*.npz
 unreal/VIVID2Env/SourceData/Backdrop/*/*.fbx
+# The helicopters use the "Airport" pack's meshes: rebuilt by tools/build_helicopters.py
+unreal/VIVID2Env/Content/VIVID2/Aircraft/
 
 # Local Claude Code settings
 .claude/settings.local.json

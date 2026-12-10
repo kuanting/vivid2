@@ -22,7 +22,7 @@ import numpy as np
 
 from demo_movie import data_shots as ds
 from demo_movie import typo as ty
-from demo_movie.run_data import FilmRun
+from demo_movie.run_data import FilmRun, gt_box
 from vivid2.geo import world_to_pixel
 
 W, H = ty.W, ty.H
@@ -537,7 +537,7 @@ class TwoPointPosition(ReportedPosition):
             img = cv2.imread(str(run.run_dir / rec["rgb"]))
             sc = img.shape[1] / rec["width"]
             g = next((g for g in rec.get("gt", []) if g["object_id"] == target and g.get("bbox")), None)
-            bb = [v * sc for v in g["bbox"]] if g else None
+            bb = [v * sc for v in gt_box(g)] if g else None
             u, v = px[0] * sc, px[1] * sc
             off = 0.0
             if bb:
@@ -791,6 +791,38 @@ def project_in_shot(plan: Dict[str, Any], sid: str, point_ue: Sequence[float], k
         return None
     f = cam["focal_mm"] / cam.get("sensor_mm", [36.0])[0] * W
     return W / 2 + f * float(d @ right) / z, H / 2 - f * float(d @ up) / z
+
+
+class LockOn:
+    """A rendered shot with corner brackets closing in on a person (the drone's camera aiming at them), from
+    frame ``start``: they start at three times the person's size and settle on them, with a label."""
+
+    def __init__(self, base: Any, plan: Dict[str, Any], sid: str, head_ue: Sequence[float], feet_ue: Sequence[float],
+                 label: str, start: int = 30, settle: int = 40):
+        self.base, self.plan, self.sid, self.label = base, plan, sid, label
+        self.head, self.feet, self.start, self.settle = head_ue, feet_ue, start, settle
+        self.n = base.n
+
+    def box(self, i: int) -> Optional[Tuple[float, float, float, float]]:
+        """The brackets' (x0, y0, x1, y1) at film frame ``i``, or None before they show (or behind the camera)."""
+        a = (i - self.start) / float(self.settle)
+        h, f = project_in_shot(self.plan, self.sid, self.head, i), project_in_shot(self.plan, self.sid, self.feet, i)
+        if a < 0 or h is None or f is None:
+            return None
+        cx, cy = (h[0] + f[0]) / 2, (h[1] + f[1]) / 2
+        half_h = max(18.0, abs(f[1] - h[1]) * 0.75)
+        half_w = max(18.0, half_h * 0.7)
+        k = 3.0 - 2.0 * ty.ease(min(1.0, a))
+        return cx - half_w * k, cy - half_h * k, cx + half_w * k, cy + half_h * k
+
+    def frame(self, i: int) -> np.ndarray:
+        img = self.base.frame(i).copy()
+        b = self.box(i)
+        if b is None:
+            return img
+        alpha = ty.ease((i - self.start) / 10.0)
+        ty.label_box(img, b, self.label, color=ty.ACCENT, thick=3, alpha=alpha)
+        return img
 
 
 class Ring:

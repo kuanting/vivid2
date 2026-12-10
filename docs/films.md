@@ -22,10 +22,12 @@ title="VIVID 2: The Golden Hour" frameborder="0"
 allow="accelerometer; encrypted-media; gyroscope; picture-in-picture" allowfullscreen></iframe>
 
 Lishan, Taiwan, 1,985 m. Two hikers have accidents in a forest where a fire is burning, and at 17:02
-a team of four drones is sent to search, each sweeping its own strip while the fire's no-fly area
-stays off limits. The film then shows, on the run's real photos, how the AI model finds a hiker,
-how it maps the fire (the burnt ground, its size and every fire) and how that map compares with the
-truth, and ends with the scores. About 2.5 minutes. The video above is an earlier cut; the current
+a team of four drones is sent to search, each sweeping its own strip, over the fire too, while a
+water-bombing helicopter's corridor stays off limits. The film then shows, on the run's real photos,
+how the AI model finds a hiker (not sure from 55 m, so a drone flies closer and aims its camera at
+him), how it maps the fire (the burnt ground, its size and every fire) and how that map compares with
+the truth, and ends on the real tests: on the leaderboards, today's AI finds far fewer people than the
+oracle whose ground-truth eyes flew the film's drones. About 2.5 minutes. The video above is an earlier cut; the current
 cut is coming to YouTube.
 
 ## The Road Is Cut

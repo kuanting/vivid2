@@ -5,7 +5,8 @@ telling one rescue story: two hikers on the WildFire environment's map `ForestFi
 searches and finds them. It has four acts:
 
 1. the accident;
-2. the search: team, coverage, the gimballed search camera, ground truth, low flight, the fire no-fly zone;
+2. the search: team, coverage, the gimballed search camera (what it can do; how to use it is each AI's call),
+   ground truth, searching in the fire, the helicopter's no-fly corridor;
 3. how the AI finds a hiker, step by step on real photos:
    - the AI checks a search photo;
    - not sure, so the drone flies closer;
@@ -16,14 +17,16 @@ searches and finds them. It has four acts:
 4. the fire map: the AI model maps the burnt ground and every fire from the team's photos (time-lapse), one
    photo as it was shown it (the grid, the cells it called burnt, its fire points, its words), and its map
    checked against the truth;
-5. the scores.
+5. the real tests: on VIVID 2's leaderboards, the people found by the best complete vision-language
+   model stack and detector stack of each environment, against the oracle (`film.py real_boards`, from
+   `tools/leaderboard.py`; no model names). The film's own flights are the oracle's, and the card says so.
 The tools are in `tools/demo_movie/`; everything they produce goes to `runs/_film/<name>/`
 (git-ignored), and the Unreal side lives in `/Game/VIVID2/Demo` (git-ignored, never cooked).
 
 ## What is real
 
-The drones in the film fly **the logged paths of one real VIVID 2 run** (`scenarios/demo/golden_hour_01.jsonc`,
-`campaigns/demo_golden_hour.jsonc`), re-enacted in an Unreal Level Sequence. Every number, box, track,
+The drones in the film fly **the logged paths of one real VIVID 2 run** (`scenarios/demo/golden_hour_02.jsonc`,
+`campaigns/demo_golden_hour_v0.2.jsonc`), re-enacted in an Unreal Level Sequence. Every number, box, track,
 photo and AI sentence on screen comes from that run or from real model answers:
 
 * map shots: the run's trajectories, photo footprints (coverage), radio packets and reports;
@@ -40,16 +43,22 @@ photo and AI sentence on screen comes from that run or from real model answers:
   truth, the run's search area and fires); the mapper picks the photos as in flight (one mapper for the team;
   each report goes out through the drone whose photo it cites) and its reports are scored with the
   benchmark's damage metrics. Every cell, point, word and score on screen is that map's;
+* the helicopter: the scenario's hovering helicopter (`aircraft`, `vivid2.hazards.aircraft`) and its corridor,
+  closed to drones at every height; the time inside it is the run's `no_fly_s`. The fire is no no-fly area:
+  the team searches and maps it. The reference stacks don't route around closed areas yet, so the corridor
+  lies just outside the search area, over one more fire on the front's southern flank;
 * green boxes: the simulator's ground truth;
 * the AI's words and point: a VLM's real answer to a recorded photo (Claude Opus 5.5's, offline),
   through the benchmark's own VLM reasoner (same prompt, schema and image bytes as a live run). On
   screen it is "the AI model", never named, as in the disaster films. A VLM answers with a verdict, a
   confidence, **one point** and its reasons, not a bounding box;
-* captions with numbers (time to find, localisation error, collisions, no-fly time) and the
-  scorecard: the run's `result.json`.
+* captions with numbers (time to find, localisation error, collisions, no-fly time): the run's
+  `result.json`;
+* the last card: the leaderboards' saved campaign runs (written to `runs/_film/golden_hour/boards.json`).
 
 What is staged: the hikers' walk, fall and wave (animated copies of the benchmark hikers, ending
-in their benchmark poses), the story's clock times and names, the cameras, and the drones' paint.
+in their benchmark poses), the story's clock times and names, the cameras, the drones' paint, and the
+no-fly volume drawn round the helicopter's corridor (the corridor itself is the scenario's).
 The end card says which stack flew the run.
 
 ## Steps
@@ -59,13 +68,14 @@ The end card says which stack flew the run.
 python tools/demo_movie/film.py editor
 python tools/demo_movie/film.py probe              # Movie Render Queue, assets, clips present?
 
-# 1. the real run (Play-In-Editor on ForestFire, with the v0.2 hikers)
-vivid2 run --campaign campaigns\demo_golden_hour.jsonc --agent coverage_gt --team central --verify on --dip on --frame-bank rgbd --out runs\demo
+# 1. the real run (Play-In-Editor on ForestFire, with the v0.2 hikers and the helicopter blueprints:
+#    tools/build_helicopters.py)
+vivid2 run --campaign campaigns\demo_golden_hour_v0.2.jsonc --agent coverage_gt --team central --verify on --dip on --frame-bank rgbd --out runs\demo
 python tools/demo_movie/capture_quad.py            # RGB / depth / segmentation / ground truth, same instant
 python tools/demo_movie/capture_gimbal.py          # the search camera tilting, panning, zooming onto a hiker
 
 # 2. plan the story shots from the run, then Claude's assessment of the hiker photos (~$0.10, cached)
-python tools/demo_movie/film.py plan --run runs\demo\demo_golden_hour\<agent>\<run>
+python tools/demo_movie/film.py plan --run runs\demo\demo_golden_hour_v0.2\<agent>\<run>
 python tools/demo_movie/film.py claude
 python tools/demo_movie/film.py fire-map           # the AI model maps the fire on the run's photos (~$0.80, cached)
 python tools/demo_movie/film.py fire-map --answers truth   # free: the mapper's best on these photos
@@ -77,7 +87,7 @@ python tools/demo_movie/film.py ue-render --preset preview     # or final (8 tem
 
 # 4. the cut: data shots, captions, transitions, encode
 pip install -e ".[demo]"                           # bundled ffmpeg: H.264 + AAC music
-python tools/demo_movie/film.py compose --preset final --contrast-run runs\demo\demo_golden_hour\coverage_yolo-yolox-s-verify-dip-central\<run>
+python tools/demo_movie/film.py compose --preset final --contrast-run runs\demo\demo_golden_hour_v0.2\coverage_yolo-yolox-s-verify-dip-central\<run>
 ```
 
 `compose` works at any time: shots that are not rendered yet show a labelled placeholder, so the
@@ -111,13 +121,38 @@ burnt ground where the fire's edge was in the photo; in 5 of the 7 photos taken 
 woods without the flames beside them. With answers from the ground truth the same 29 photos score 86.6 (overlap
 0.81, 12 of 13 fires).
 
+On the re-flown 2026-12-10 run (`golden_hour_02`, 29 photos, $0.81) the fire map scores 42.3: 12 of the 13
+fires with 7 false alarms, and 1.1 of the 4.2 ha burnt area marked (overlap 0.26). Answers from the ground truth
+score 85.4 on the same photos (overlap 0.79, 12 of 13 fires). The AI model's words on the hiker photos cost
+$0.063: from 55 m, "possibly a person in a red jacket" at confidence 0.50 (below the 0.6 a report needs, so the
+drone looks closer); on the aimed close-up, found at 0.80, its point on him.
+
+The day's first `golden_hour_02` run lost lockstep 95 s in (one photo batch missed Project AirSim's 5 s
+capture wait) and took its last 32 photos with the simulator running. Their recorded poses and the
+simulator's annotation boxes were up to 22 m and 580 px off the photo, and the film drew the annotation box,
+so Chen's ground-truth box sat below him. The runner now retries a failed batch (`LOCKSTEP_TRIES`), marks
+such photos `"running": true` and warns in `result.json`; the films draw the segmentation box
+(`run_data.gt_box`). That run is kept in `runs/_film/golden_hour/golden_hour_02_lockstep_lost/`.
+
 The first reference-team run missed Lin when she stood under 9 m burnt snags:
 - its closer look had to stay at obstacle + 10 m = 36 m;
 - it lost her at the frame's leading edge, because the closer look doesn't use the gimbal;
 - it then dismissed the spot, so later clear sightings of her were ignored.
 
-For the film she stands in an open burnt patch. The reference agent's closer look should learn to
-point the gimbal at the candidate.
+For the film she stands in an open burnt patch. Since 2026-11-26 the reference agent's closer look
+points the gimbal at the candidate.
+
+The cut of 2026-12-10 re-enacts a new run (`golden_hour_02`, flown that day): the Nov 18 run's closer
+looks still pointed straight down, so its "closer photo: found" had Chen cut off at the photo's top edge.
+That cut also dropped the low flight between the crowns (the closer look shows flying low better), made
+the fire a place to search ("Searching in the fire") and the helicopter's corridor the no-fly zone, and
+shows the backdrop (the distant terrain past the map's edge). Then:
+- Lin's find is one scene: low in front of her as she waves up at the drone with the benchmark's own
+  two-arm wave, a tilt up to the drone coming down, then its photo;
+- the helicopter shot pulls back from the drone until all four corner posts of the corridor show
+  (`golden_plan.reveal_view`);
+- the film ends on the real tests instead of this run's scorecard: its flights had the oracle's eyes
+  (overall 94.8).
 
 Movie Render Queue is enabled for the editor only (`unreal/engines.json`, `TargetAllowList: Editor`),
 so packaged builds are unchanged.

@@ -52,6 +52,10 @@ HARD_TIMEOUT_WALL_FACTOR = 3.0  # wall-clock safety net, in case the simulator s
 LOCKSTEP_REGISTER_S = 0.02  # wall time for the server to take the image request before the clock moves
 LOCKSTEP_TIMEOUT_S = 15.0  # wall time to receive a lockstep frame (Project AirSim gives up after 5 s)
 TEAM_REPLY_EXTRA_S = 5.0  # more wall time per extra drone in a team's photo batch
+# Lockstep tries per photo (or team batch) before the run falls back to photos fetched running. A busy
+# editor can miss Project AirSim's 5 s capture wait once (golden_hour_02, 2026-12-10: one 4-photo batch
+# of 41), and photos fetched running are not taken at their recorded pose (docs/architecture.md).
+LOCKSTEP_TRIES = 3
 
 
 def _xyz(d: Dict[str, float]) -> List[float]:
@@ -530,18 +534,24 @@ class SimMissionContext(MissionContext):
         if not self.lockstep:
             return await self._running_frames(cams)
         w = self._world
-        try:
-            await asyncio.to_thread(w.pause)
-            t_request = int(await asyncio.to_thread(w.get_sim_time))
-            t_fetched, images = await lockstep_fetch(
-                w, [(self._camera_topic(c), self._types(c)) for c in cams], max(self._step_ns(c) for c in cams),
-                LOCKSTEP_REGISTER_S, LOCKSTEP_TIMEOUT_S + TEAM_REPLY_EXTRA_S * (len(cams) - 1))
-        except Exception as e:
-            self.lockstep = False
-            self._recorder.log("events", {"t": self.last_t_ns, "kind": "lockstep_unavailable", "error": repr(e)})
-            with contextlib.suppress(Exception):
-                await self._resume()
-            return await self._running_frames(cams)
+        for attempt in range(1, LOCKSTEP_TRIES + 1):
+            try:
+                await asyncio.to_thread(w.pause)
+                t_request = int(await asyncio.to_thread(w.get_sim_time))
+                t_fetched, images = await lockstep_fetch(
+                    w, [(self._camera_topic(c), self._types(c)) for c in cams], max(self._step_ns(c) for c in cams),
+                    LOCKSTEP_REGISTER_S, LOCKSTEP_TIMEOUT_S + TEAM_REPLY_EXTRA_S * (len(cams) - 1))
+                break
+            except Exception as e:
+                with contextlib.suppress(Exception):
+                    await self._resume()
+                if attempt < LOCKSTEP_TRIES:
+                    self._recorder.log("events", {"t": self.last_t_ns, "kind": "lockstep_retry", "attempt": attempt,
+                                                  "error": repr(e)})
+                    continue
+                self.lockstep = False
+                self._recorder.log("events", {"t": self.last_t_ns, "kind": "lockstep_unavailable", "error": repr(e)})
+                return await self._running_frames(cams)
         wall0 = time.monotonic()
         out: Dict[str, Optional[Frame]] = {}
         try:
@@ -573,7 +583,8 @@ class SimMissionContext(MissionContext):
                     self._team.frame_id += 1
                     fid = self._team.frame_id
                     self._team.frame_owner[fid] = self.drone_id
-                out[c] = await self._record_frame(imgs, rgb_msg, t_request, t_fetched, wall0, frame_id=fid, camera=c)
+                out[c] = await self._record_frame(imgs, rgb_msg, t_request, t_fetched, wall0, frame_id=fid, camera=c,
+                                                  running=True)
             return out
         finally:
             if paused:
@@ -599,12 +610,14 @@ class SimMissionContext(MissionContext):
 
     async def _record_frame(self, imgs, rgb_msg, t_request: int, t_fetched: int, wall0: float,
                             frame_id: Optional[int] = None, deferred: Optional[list] = None,
-                            batch: Optional[int] = None, camera: Optional[str] = None) -> Frame:
+                            batch: Optional[int] = None, camera: Optional[str] = None, running: bool = False) -> Frame:
         """Decode, add ground truth, encode and log one photo (the simulator is paused).
 
         A team batch passes the ``frame_id`` it assigned and a ``deferred`` list, which collects
         the ``frames`` record so the batch can write its records in frame order. Only the search
         camera's photos get ground truth; a navigation camera's are recorded without it.
+        ``running``: fetched with the simulator running (lockstep failed); the record says so, because
+        such a photo is not taken at its recorded pose and its annotation boxes can be off the target.
         """
         from projectairsim.types import ImageType
 
@@ -678,6 +691,7 @@ class SimMissionContext(MissionContext):
             # mission time the frame took (one capture step in lockstep), and VIVID 2's work on it (paused)
             "capture_s": round(max(0, t_fetched - t_request) / 1e9, 3),
             "record_wall_s": round(time.monotonic() - wall0, 3),
+            **({"running": True} if running else {}),
         }
         if deferred is not None:
             deferred.append((frame.frame_id, record))
@@ -928,6 +942,21 @@ def load_world(client, scene: Dict[str, Any], sim_config_dir: str):
     return world
 
 
+def capture_warning(log: RunLog) -> Optional[str]:
+    """Why a run's photos are not all trustworthy, or None: lockstep was lost and later photos were
+    fetched with the simulator running, so their recorded poses and annotation boxes can be metres off
+    (the segmentation box stays on the target). Such a run should be re-run."""
+    if (log.meta.get("frame_timing") or {}).get("lockstep") is not False:
+        return None
+    lost = next((e["t"] for e in log["events"] if e.get("kind") == "lockstep_unavailable"), None)
+    # "running" is recorded since 2026-12-10; before, a team photo outside a batch after the loss was one
+    later = [f for f in log["frames"] if f.get("running") or (log.meta.get("team") and f.get("batch") is None
+                                                               and lost is not None and f["t"] >= lost)]
+    at = f" at t={(lost - log.meta.get('t0_ns', 0)) / 1e9:.0f} s" if lost is not None else ""
+    return (f"lockstep lost{at}: {len(later)} of {len(log['frames'])} photos fetched with the simulator running "
+            "(poses and annotation boxes of moving photos can be metres off); re-run")
+
+
 def score_run_dir(run_dir: Path, weights: Optional[Dict[str, float]] = None) -> Dict[str, Any]:
     """(Re)compute metrics and scores for a recorded run; writes result.json.
 
@@ -954,6 +983,7 @@ def score_run_dir(run_dir: Path, weights: Optional[Dict[str, float]] = None) -> 
         # rankable (not the reference oracle), and broken search rules (docs/rules.md)
         "eligible": rules_eligible(meta),
         **({"rule_violations": violations} if rules_active(meta) else {}),
+        **({"capture_warning": w} if (w := capture_warning(log)) else {}),
     }
     with open(Path(run_dir) / "result.json", "w", encoding="utf-8") as f:
         json.dump(result, f, indent=2, default=lambda o: o.tolist() if hasattr(o, "tolist") else str(o))
@@ -1005,10 +1035,11 @@ async def execute_run(
     targets = run.resolved_targets(terrain, dmg["surface"])
     distractors = run.resolved_distractors(terrain)
     fires = run.resolved_fires(terrain)
+    aircraft = run.resolved_aircraft(terrain)
     clues = dmg["clues"]
     start_ned = run.resolved_start(terrain)
     sc = run.spec["scene"]
-    scene = build_scene(run, sim_config_dir, targets, distractors, start_ned, fires=fires, clues=clues)
+    scene = build_scene(run, sim_config_dir, targets, distractors, start_ned, fires=fires, clues=clues, aircraft=aircraft)
     cam = camera_settings(scene, sc.get("camera", "Payload"), sc.get("drone_name", "Drone1"))
 
     try:
@@ -1016,9 +1047,9 @@ async def execute_run(
     except Exception as e:
         raise PreflightError(
             f"loading the scene failed ({e!r}). Check that map {sc.get('map', '?')!r} is open and that it has "
-            f"the assets {sorted({t['asset'] for t in targets + fires + clues})}."
+            f"the assets {sorted({t['asset'] for t in targets + fires + clues + aircraft})}."
         ) from e
-    preflight = run_preflight(world, run.spec, targets + distractors + fires + clues)  # raises PreflightError before anything is recorded
+    preflight = run_preflight(world, run.spec, targets + distractors + fires + clues + aircraft)  # raises PreflightError before anything is recorded
     seg_ids: Dict[str, int] = {}
     if captures(scene, sc.get("camera", "Payload"), 3, sc.get("drone_name", "Drone1")):
         try:
@@ -1085,7 +1116,8 @@ async def execute_run(
         "config_hash": run_config_hash(run, agent.describe()),
         "map": sc.get("map"), "preflight": preflight,
         "mission_spec": ctx.mission.record(),  # what the DUT was told; open-loop evaluation reuses it
-        "distractors": distractors, **({"fires": fires} if fires else {}), "segmentation_ids": seg_ids,
+        "distractors": distractors, **({"fires": fires} if fires else {}),
+        **({"aircraft": aircraft} if aircraft else {}), "segmentation_ids": seg_ids,
         **damage_meta(dmg),
         # 2: ground truth carries per-target visible pixels; 3: and contrast in the colour image (fog)
         "gt_version": 3 if seg_ids else 1,
@@ -1147,6 +1179,7 @@ async def execute_team_run(client, run: Run, agent, sim_config_dir: str, out_dir
     targets = run.resolved_targets(terrain, dmg["surface"])
     distractors = run.resolved_distractors(terrain)
     fires = run.resolved_fires(terrain)
+    aircraft = run.resolved_aircraft(terrain)
     clues = dmg["clues"]
     centre = run.resolved_start(terrain)  # the pads sit around it; the team's height datum
     fleet = run.resolved_fleet(terrain)
@@ -1155,7 +1188,8 @@ async def execute_team_run(client, run: Run, agent, sim_config_dir: str, out_dir
         raise ValueError(f"{agent.name}: {len(agent.agents)} agents for a team of {len(fleet)}")
     sc = run.spec["scene"]
     camera_id = sc.get("camera", "Payload")
-    scene = build_scene(run, sim_config_dir, targets, distractors, centre, fleet=fleet, fires=fires, clues=clues)
+    scene = build_scene(run, sim_config_dir, targets, distractors, centre, fleet=fleet, fires=fires, clues=clues,
+                        aircraft=aircraft)
     cam = camera_settings(scene, camera_id, ids[0])
 
     try:
@@ -1163,9 +1197,9 @@ async def execute_team_run(client, run: Run, agent, sim_config_dir: str, out_dir
     except Exception as e:
         raise PreflightError(
             f"loading the scene failed ({e!r}). Check that map {sc.get('map', '?')!r} is open and that it has "
-            f"the assets {sorted({t['asset'] for t in targets + fires + clues})}."
+            f"the assets {sorted({t['asset'] for t in targets + fires + clues + aircraft})}."
         ) from e
-    preflight = run_preflight(world, run.spec, targets + distractors + fires + clues)
+    preflight = run_preflight(world, run.spec, targets + distractors + fires + clues + aircraft)
     seg_ids: Dict[str, int] = {}
     if captures(scene, camera_id, 3, ids[0]):
         try:
@@ -1252,7 +1286,8 @@ async def execute_team_run(client, run: Run, agent, sim_config_dir: str, out_dir
         "config_hash": run_config_hash(run, agent.describe()),
         "map": sc.get("map"), "preflight": preflight,
         "mission_spec": team_mission.record(),
-        "distractors": distractors, **({"fires": fires} if fires else {}), "segmentation_ids": seg_ids,
+        "distractors": distractors, **({"fires": fires} if fires else {}),
+        **({"aircraft": aircraft} if aircraft else {}), "segmentation_ids": seg_ids,
         **damage_meta(dmg),
         "gt_version": 3 if seg_ids else 1,
         "sim_version": SIM_VERSION, "fleet_version": FLEET_VERSION, "exposure": exposure,
@@ -1439,5 +1474,7 @@ async def _run_all(runs, campaign, agent_factory, out, sim_cfg, address, resume,
                 pass
         log(f"    -> success={r['metrics']['mission']['success']} end={r['metrics']['mission']['end_reason']} "
             f"overall={r['scores']['overall']:.1f}")
+        if r.get("capture_warning"):
+            log(f"    !! {r['capture_warning']}")
         results.append(r)
     return results

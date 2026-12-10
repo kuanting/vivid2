@@ -239,8 +239,9 @@ class MissionSpec:
     team: Optional[List[Dict[str, Any]]] = None  # every drone's {"id", "start_ned"}: public knowledge
     team_mode: Optional[str] = None  # "central" or "distributed"
     min_separation_m: Optional[float] = None  # drones closer than this (3D) cost safety score
-    # Fire restriction areas (None when the scenario has none): [{"polygon_ne", "ceiling_agl_m"}].
-    # Inside a polygon the drone must stay above the ceiling (m above ground); see vivid2.hazards.fire.
+    # No-fly areas (None when the scenario has none): [{"polygon_ne", "ceiling_agl_m"}] or, closed at every
+    # height (a hovering helicopter's airspace), [{"polygon_ne", "closed": true}]. Inside a polygon the drone
+    # must stay above the ceiling (m above ground), or out of it altogether; see vivid2.hazards.fire.
     no_fly_zones: Optional[List[Dict[str, Any]]] = None
     # The damage task (None without one): {"products", "aoi_ne", and what responders know before the
     # event: "area_classes" {name: about}, "roads" [{id, polyline_ne, width_m, kind}], "buildings"
