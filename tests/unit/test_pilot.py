@@ -60,6 +60,8 @@ def test_fpv5_robot(root):
     assert s["motor-sound"] == {"blades": 3, "max-rpm": 30000.0, "propeller-diameter": 0.127}
     quad = _settings(pilot.pilot_robot("quad", str(root / "sim_config")))
     assert quad["motor-sound"] == {"blades": 2, "max-rpm": pytest.approx(6396.667), "propeller-diameter": 0.2286}
+    # a drone landed on a slope takes off again
+    assert s["arming-max-tilt-deg"] == quad["arming-max-tilt-deg"] == pilot.ARM_MAX_TILT_DEG == 45.0
     with pytest.raises(ValueError):
         pilot.pilot_robot("glider", str(root / "sim_config"))
 
@@ -228,9 +230,11 @@ def test_scenario_flight_carries_the_search_game(root, forest_terrain):
     assert m["tolerance-m"] == 10.0 and m["timeout-s"] == 1200.0 and m["rules"] == "arcade"
     assert m["brief"].startswith("A family of three") and len(m["search-area"]) == 4
     assert m["start-ned"] == pytest.approx(info["start_ned"], abs=0.006)  # the console rounds to cm
-    assert info["game"] == {"rules": "arcade", "people": 3, "tolerance_m": 10.0, "timeout_s": 1200.0}
+    assert info["game"] == {"rules": "arcade", "people": 3, "tolerance_m": 10.0, "timeout_s": 1200.0,
+                            "crash_speed_mps": 3.0}  # the quad's
     keys = pilot.game_keys(info)
     assert "3 people" in keys and "10 m" in keys and "20:00" in keys and "+15 s" in keys
+    assert "Land anywhere" in keys and "faster than 3 m/s" in keys
     # benchmark rules; no game when asked, or without people
     scene, info = pilot.pilot_scene(run, str(root / "sim_config"), "fpv5", rules="benchmark")
     assert _mission(scene)["rules"] == "benchmark" and "ends the mission" in pilot.game_keys(info)
@@ -244,7 +248,7 @@ def test_test_yard_mission_uses_its_tolerance(root):
     run = pilot.scenario_run(str(root / "scenarios/forest_sar/testyard_hiker_01.jsonc"))
     scene, info = pilot.pilot_scene(run, str(root / "sim_config"), "quad")
     assert _mission(scene)["tolerance-m"] == 8.0 and info["game"]["people"] == 1
-    assert "1 person" in pilot.game_keys(info)
+    assert "1 person" in pilot.game_keys(info) and "faster than 3 m/s" in pilot.game_keys(info)  # the quad's
 
 
 def test_fly_list(root, capsys):

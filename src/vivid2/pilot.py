@@ -181,6 +181,14 @@ def quad_pilot_robot(robot: Dict[str, Any], density_ratio: float = 1.0,
     return set_stream_size(out, stream_size)
 
 
+# A drone landed on a slope or a root can take off again: arming up to this tilt (the flight
+# controller's profiles say 25 deg). Tipped past 60 deg for a second is a crash.
+ARM_MAX_TILT_DEG = 45.0
+# The pilot plugin's crash speed when a drone's settings give none (m/s): a landing coming down
+# faster, or a hit on anything steeper than ground faster, is a crash.
+DEFAULT_CRASH_SPEED_MPS = 4.0
+
+
 def motor_sound(robot: Dict[str, Any], blades: int) -> Optional[Dict[str, Any]]:
     """The props for the pilot plugin's motor sound, from the robot's first rotor."""
     rotor = next((a for a in robot.get("actuators", []) if a.get("type") == "rotor"), None)
@@ -206,11 +214,13 @@ def pilot_robot(drone: str, sim_config_dir: str, density_ratio: float = 1.0,
     else:
         robot["controller"]["external-controller-api-settings"]["air-density-ratio"] = round(density_ratio, 4)
         set_stream_size(robot, stream_size)
+    settings = robot["controller"]["external-controller-api-settings"]
+    settings["arming-max-tilt-deg"] = ARM_MAX_TILT_DEG
     sound = motor_sound(robot, DRONES[drone]["prop_blades"])
     if sound is not None:
-        robot["controller"]["external-controller-api-settings"]["motor-sound"] = sound
+        settings["motor-sound"] = sound
     if mission is not None:
-        robot["controller"]["external-controller-api-settings"]["mission"] = mission
+        settings["mission"] = mission
     return robot
 
 
@@ -390,7 +400,9 @@ def pilot_scene(run: Run, sim_config_dir: str, drone: str = "fpv5", with_targets
         "clues": [c["id"] for c in clues],
         "aircraft": [a["id"] for a in aircraft],
         "game": None if mission is None else {"rules": rules, "people": len(targets),
-                                              "tolerance_m": mission["tolerance-m"], "timeout_s": mission["timeout-s"]},
+                                              "tolerance_m": mission["tolerance-m"], "timeout_s": mission["timeout-s"],
+                                              "crash_speed_mps": DRONES[drone].get("crash_speed_mps",
+                                                                                   DEFAULT_CRASH_SPEED_MPS)},
     }
     return scene, info
 
@@ -465,6 +477,8 @@ KEYS_GAME = """Search game ({rules} rules): find {people}, put the crosshair on 
   A mark counts within {tolerance:g} m of a person; anywhere else it is a false alarm{fa_cost}.
   The clock starts at GO; the time limit is {limit}. A crash{crash_cost}.
   R / Y during the search counts as a crash; after it, R / Y flies the mission again.
+  Land anywhere and fly on (disarm, then arm). A crash: coming down faster than {crash_speed:g} m/s,
+  hitting something faster than that, or tipping over.
   G / View        map: grid squares, the ground you have seen (shaded blue), your trail;
                   the compass at the top points home (H) and, from outside it, to the search area"""
 
@@ -481,7 +495,8 @@ def game_keys(info: Dict[str, Any]) -> str:
         fa_cost=f" (+{FALSE_ALARM_PENALTY_S:g} s)" if arcade else " (-10 points)",
         limit=f"{int(limit // 60)}:{int(limit % 60):02d}",
         crash_cost=f" costs {CRASH_PENALTY_S:g} s and puts you back at the start" if arcade
-        else " ends the mission")
+        else " ends the mission",
+        crash_speed=game.get("crash_speed_mps", DEFAULT_CRASH_SPEED_MPS))
 
 
 def map_start(map_name: str, sim_config_dir: str) -> Optional[Dict[str, float]]:

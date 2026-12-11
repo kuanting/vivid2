@@ -142,10 +142,14 @@ benchmark's, so your time and score compare with an agent's on the same scenario
 4. **The end:** everyone found, or the hard limit (twice the time limit plus 3 minutes). Past the
    time limit the clock turns red and finds score half, as in the benchmark.
 
-| Rules | Crash or R / Y during the search | False alarm | Ranked by |
-|---|---|---|---|
-| `arcade` (default) | +30 s, back to the start, finds kept | +15 s | people found, then time plus penalties |
-| `benchmark` | ends the mission (finds so far count) | −10 points | the benchmark's mission score |
+| Rules | Landing | Crash or R / Y during the search | False alarm | Ranked by |
+|---|---|---|---|---|
+| `arcade` (default) | free, anywhere | +30 s, back to the start, finds kept | +15 s | people found, then time plus penalties |
+| `benchmark` | free, anywhere | ends the mission (finds so far count) | −10 points | the benchmark's mission score |
+
+Under `benchmark` rules a pilot may land where an agent's run would end: the benchmark counts any
+touch more than 5 m from the launch pad (or 2 m above it) as a crash (`src/vivid2/crash.py`). The
+time and the finds are scored the same way; only the landings are more lenient.
 
 The **score** is the benchmark's mission score: for each person, 1 − 0.5 × min(t / limit, 1) when
 found and 0 when not, averaged over the people, × 100, minus 10 per false alarm.
@@ -171,13 +175,37 @@ on in both rule modes:
   and, from outside it, **AREA** pointing to the search area. Under it: the distance home and the
   grid square you are in.
 
-The results add the share of the area seen and the distance flown.
+The results add the share of the area seen, the distance flown and the landings.
 F2 > Mission switches the rules (from the next try), sets the pilot name your records are kept
 under, and lists the best 10 for this mission, map, seed, drone and rules.
 
 Records stay on your computer: `unreal/VIVID2Env/Saved/FpvPilot/records.json`, and one file per
 flight in `Saved/FpvPilot/Results/` (the marks, finds and times). Nothing is uploaded or added to
 VIVID 2's leaderboard.
+
+## Landing and crashes
+
+You may land anywhere, disarm, look around, arm again and fly on. The game tells a landing from a
+crash at the moment of contact, from the surface the drone touched (its slope), how fast it was
+moving into the surface and along it, and how far it was tilted:
+
+| Contact | Judged |
+|---|---|
+| ground (sloped up to 40°), coming down slower than the crash speed, sliding slower than twice it | **landing**: a soft knock, LANDED on the HUD |
+| ground, coming down faster than the crash speed | crash: **hard landing** |
+| ground, sliding faster than twice the crash speed | crash: **skidded** |
+| ground, touching down tilted past 60° | crash: **upside down** |
+| anything steeper (a trunk, a rock face, a roof edge) faster than the crash speed | crash: **hit something** |
+| the same, slower | a **bump**: fly on |
+| on the ground, tipped past 60° for a second | crash: **tipped over** (as in the benchmark) |
+
+The crash speed is 4 m/s for `fpv5` and 3 m/s for `quad`. A drone switched off in the air falls,
+and the fall is judged the same way: from a few metres up it is a hard landing. A crash disarms the
+drone and shows its cause; under arcade rules it puts you back at the start, and outside the
+search game you switch the arm switch off and arm again (or R / Y to reset).
+
+The drone arms on slopes up to 45° (the flight controller's own limit is 25°), so it can take off
+from where it landed in the forest. Tipped further, R / Y puts it back at the start.
 
 ## Controls
 
@@ -199,7 +227,8 @@ VIVID 2's leaderboard.
 
 **Flight style** (F2 > Modes): **FPV** flies Betaflight's acro, horizon and angle modes.
 **ArduPilot** flies ArduCopter's STABILIZE on every drone: the sticks tilt the drone up to a max
-tilt and it levels when you let go, mid throttle hovers, and centred yaw holds the heading. With
+tilt and it levels when you let go, mid throttle hovers (on high maps too: the hover throttle is
+set for the map's thinner air, as ArduCopter learns it), and centred yaw holds the heading. With
 "Arm with the sticks" on, throttle down and yaw right for 2 s arms, and throttle down and yaw
 left for 2 s on the ground disarms.
 
