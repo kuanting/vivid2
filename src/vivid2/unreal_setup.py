@@ -23,6 +23,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -141,10 +142,32 @@ def has_team_weather_fix(airsim_root: Path) -> bool:
 # pacing for the sim clock. Inert unless a robot's controller is "external-controller-api".
 PILOT_HOOKS_PATCH = "patches/projectairsim-pilot-hooks.patch"
 PILOT_HOOKS_HEADER = "ProjectAirSim/Source/ProjectAirSim/Public/ProjectAirSimExternalController.h"
+# The hooks' version, as their header defines it (a header without the define is version 1).
+# Version 2: a drone at rest after a non-landing touchdown is settled, one stuck on a wall is let
+# go, and the swept collision snap and body-frame contact arm (both off unless the pilot turns
+# them on, so benchmark robots fly as before).
+PILOT_HOOKS_VERSION = 2
+_HOOKS_VERSION_RE = re.compile(r"#define\s+PROJECTAIRSIM_EXTERNAL_CONTROLLER_HOOKS_VERSION\s+(\d+)")
 
 
 def has_pilot_hooks(plugins_dir: Path) -> bool:
     return (Path(plugins_dir) / PILOT_HOOKS_HEADER).exists()
+
+
+def pilot_hooks_version(plugins_dir: Path) -> int:
+    """0 without the hooks, else the version their header declares."""
+    header = Path(plugins_dir) / PILOT_HOOKS_HEADER
+    if not header.exists():
+        return 0
+    m = _HOOKS_VERSION_RE.search(header.read_text(encoding="utf-8", errors="ignore"))
+    return int(m.group(1)) if m else 1
+
+
+def stale_hooks_message(root: Path, version: int) -> str:
+    return (f"{root} has pilot hooks version {version}; this VIVID 2 needs version {PILOT_HOOKS_VERSION}. "
+            f"Take the old hooks out (git -C \"{root}\" checkout -- the files {PILOT_HOOKS_PATCH} changes, "
+            f"and delete the files it added), then rerun with --apply-patch. Setup re-applies the team "
+            f"weather fix too if it goes with them.")
 
 
 # The pilot plugin (manual flight with a radio or gamepad); not part of VIVID 2.
@@ -368,7 +391,8 @@ def setup(
             else:  # single-drone runs don't need it
                 log(f"warning: {root} lacks the team weather fix; team runs (fleet.size > 1) would see every "
                     f"drone's fog. Apply it: git -C \"{root}\" apply \"{patch}\" (or rerun with --apply-patch)")
-        if not has_pilot_hooks(plugins):
+        hooks = pilot_hooks_version(plugins)
+        if not hooks:
             patch = REPO / PILOT_HOOKS_PATCH
             if apply_patch:
                 subprocess.run(["git", "-C", str(root), "apply", str(patch)], check=True)
@@ -376,6 +400,10 @@ def setup(
             elif pilot:
                 raise SetupError(f"{root} lacks the pilot hooks the pilot plugin needs. Apply them:\n"
                                  f"  git -C \"{root}\" apply \"{patch}\"\nor rerun with --apply-patch")
+        elif hooks < PILOT_HOOKS_VERSION:
+            if pilot:
+                raise SetupError(stale_hooks_message(root, hooks))
+            log("warning: " + stale_hooks_message(root, hooks))
         if copy_simlibs_from:
             copy_simlibs(Path(copy_simlibs_from), plugins, log)
         if not (plugins / "ProjectAirSim/SimLibs").exists():
@@ -402,9 +430,13 @@ def setup(
 
     link_plugins(plugins, env_dir, force)
     if pilot:
-        if not has_pilot_hooks(plugins):
+        hooks = pilot_hooks_version(plugins)
+        if not hooks:
             raise SetupError(f"the Project AirSim plugin in {plugins} lacks the pilot hooks "
                              f"({PILOT_HOOKS_PATCH}); use --airsim-root <checkout> --apply-patch")
+        if hooks < PILOT_HOOKS_VERSION:
+            raise SetupError(f"the Project AirSim plugin in {plugins} has pilot hooks version {hooks}; "
+                             f"the pilot needs version {PILOT_HOOKS_VERSION} ({PILOT_HOOKS_PATCH})")
         link_dir(pilot, pilot_link, force)
         log(f"pilot plugin linked: {pilot_link} -> {pilot}")
     elif _is_link(pilot_link):
@@ -421,6 +453,7 @@ def setup(
         "simlibs_commit": simlibs_commit(plugins),
         "plugins_dir": str(plugins),
         "pilot_hooks": has_pilot_hooks(plugins),
+        "pilot_hooks_version": pilot_hooks_version(plugins),
         "pilot_plugin": str(pilot) if pilot else None,
         "source": source,
         "uproject": str(uproject),

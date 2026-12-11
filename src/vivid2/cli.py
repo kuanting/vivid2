@@ -13,8 +13,10 @@
     vivid2 unreal setup --engine 5.7 --airsim-root ../ProjectAirSim
     vivid2 terrain build --map ForestSAR --lat 24.2436 --lon 121.2467
     vivid2 damage build --map Landslide
-    vivid2 fly --map ForestSAR --drone fpv5
+    vivid2 fly --list
+    vivid2 fly --map Avalanche --drone fpv5
     vivid2 fly --scenario scenarios/forest_sar/forest_clearing_01.jsonc --drone quad --launch
+    vivid2 fly --scenario scenarios/landslide/landslide_sar_01.jsonc --drone quad --rules benchmark
 """
 from __future__ import annotations
 
@@ -184,7 +186,8 @@ def cmd_unreal_setup(args) -> int:
         return 1
     print(f"VIVID2Env set up for UE {state['engine']}: {state['uproject']}")
     print(f"  plugins: {state['plugins_dir']} (BuildId {state['plugin_build_id']}, engine {state['engine_build_id']})")
-    print(f"  manual flight: pilot hooks {'yes' if state['pilot_hooks'] else 'no'}, "
+    hooks = state.get("pilot_hooks_version") or 0
+    print(f"  manual flight: pilot hooks {f'version {hooks}' if state['pilot_hooks'] else 'no'}, "
           f"pilot plugin {state['pilot_plugin'] or 'not linked'}")
     return 0
 
@@ -218,23 +221,41 @@ def cmd_fly(args) -> int:
 
     repo = Path(__file__).resolve().parents[2]
     sim_config_dir = str(Path(args.sim_config_dir) if args.sim_config_dir else repo / "sim_config")
+    if args.list:
+        for map_name, missions in pilot.catalog(repo, sim_config_dir).items():
+            where = pilot.map_start(map_name, sim_config_dir)
+            air = (f", start {where['altitude_m']:.0f} m above sea level, air density "
+                   f"x{where['air_density_ratio']:.2f}" if where else ", terrain not pulled (git lfs pull)")
+            print(f"{map_name}  (vivid2 fly --map {map_name}: free flight{air})")
+            for m in missions:
+                limit = m["timeout_s"]
+                note = "  team only: not flyable" if m["team_only"] else ""
+                people = f"{m['people']} {'person' if m['people'] == 1 else 'people'}"
+                print(f"  {m['path']:<48} {people}, {m['decoys']} decoys"
+                      f"{f', {int(limit) // 60} min' if limit else ''}{note}")
+        return 0
     try:
         if args.scenario:
             run = pilot.scenario_run(args.scenario, args.seed, args.map)
         elif args.map:
             run = pilot.map_run(args.map)
         else:
-            print("error: give --map or --scenario", file=sys.stderr)
+            print("error: give --map or --scenario (vivid2 fly --list shows them)", file=sys.stderr)
             return 2
-        scene, info = pilot.pilot_scene(run, sim_config_dir, args.drone, with_targets=not args.no_targets)
+        scene, info = pilot.pilot_scene(run, sim_config_dir, args.drone, with_targets=not args.no_targets,
+                                        game=not args.free, rules=args.rules,
+                                        stream_size=pilot.parse_view_size(args.view_size))
     except (ValueError, FileNotFoundError) as e:
         print(f"error: {e}", file=sys.stderr)
         return 2
     map_name = info["map"]
     print(f"{info['drone']} on {map_name} ({info['scenario']}{', ' + json.dumps(info['params']) if info['params'] else ''}): "
-          f"start {info['start_ned']} NED, {info['altitude_m']} m above sea level, air density x{info['air_density_ratio']}")
-    if info["targets"] or info["distractors"] or info["fires"]:
-        print(f"  targets {info['targets']}, decoys {info['distractors']}, fires {info['fires']}")
+          f"start {info['start_ned']} NED, {info['altitude_m']} m above sea level, air density x{info['air_density_ratio']}, "
+          f"view {info['view_size'][0]}x{info['view_size'][1]}")
+    if info["start_moved_m"]:
+        print(f"  the start moved {info['start_moved_m']} m to flat, clear ground")
+    if info["targets"] or info["distractors"] or info["fires"] or info["clues"]:
+        print(f"  targets {info['targets']}, decoys {info['distractors']}, fires {info['fires']}, clues {info['clues']}")
     if args.print_scene:
         print(json.dumps(scene, indent=2))
         return 0
@@ -273,6 +294,8 @@ def cmd_fly(args) -> int:
     print(pilot.KEYS)
     if args.drone == "quad":
         print(pilot.KEYS_GIMBAL)
+    if info["game"]:
+        print(pilot.game_keys(info))
     if proc is not None and args.wait:
         return proc.wait()
     return 0
@@ -580,15 +603,24 @@ def main(argv=None) -> int:
     u.add_argument("--strip-pdb", action="store_true", help="omit debug symbols (*.pdb) to shrink the zip")
     u.set_defaults(fn=cmd_unreal_pack)
 
-    s = sub.add_parser("fly", help="fly a map by hand with a radio or gamepad (needs the pilot plugin; "
-                                   "docs/manual_flight.md)")
+    s = sub.add_parser("fly", help="fly a map by hand with a radio or gamepad; a scenario is a search game "
+                                   "against the clock (needs the pilot plugin; docs/manual_flight.md)")
     s.add_argument("--map", help="map to fly (with --scenario: fly the scenario on this map instead)")
     s.add_argument("--scenario", help="scenario file: its start, hikers, decoys, fires and weather")
     s.add_argument("--seed", type=int, default=0, help="the scenario's seed (target jitter)")
     s.add_argument("--drone", choices=["fpv5", "quad"], default="fpv5",
                    help="fpv5: 5-inch FPV quad (acro); quad: VIVID 2's benchmark quad (angle mode, tilting "
                         "search camera)")
-    s.add_argument("--no-targets", action="store_true", help="leave the scenario's hikers and decoys out")
+    s.add_argument("--no-targets", action="store_true",
+                   help="leave the scenario's people, decoys and clues out (no search game)")
+    s.add_argument("--rules", choices=["arcade", "benchmark"], default="arcade",
+                   help="search game: arcade (a crash or false alarm costs time) or benchmark (a crash ends the "
+                        "mission; scored like a benchmark mission)")
+    s.add_argument("--free", action="store_true", help="fly the scenario without the search game")
+    s.add_argument("--view-size", default="1280x720",
+                   help="render size of the drone's views, WIDTHxHEIGHT (default 1280x720; bigger is sharper "
+                        "but slower: 1920x1080 runs the forest maps below real time)")
+    s.add_argument("--list", action="store_true", help="list the maps and their missions (scenarios) and exit")
     s.add_argument("--launch", action="store_true", help="start the map in a game window first (else load into "
                                                          "the editor's Play session or a running game)")
     s.add_argument("--wait", action="store_true", help="with --launch: wait for the game to exit, return its code")

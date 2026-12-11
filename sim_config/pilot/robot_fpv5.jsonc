@@ -208,6 +208,7 @@
     {
       // FPV camera: drives the main viewport (streaming only, no capture).
       // +pitch in rpy-deg tilts the camera up (DownCamera configs use -90): 30 degrees of uptilt.
+      // vivid2 fly renders every view at --view-size (default 1280 x 720).
       "id": "FPV",
       "type": "camera",
       "enabled": true,
@@ -216,8 +217,8 @@
       "capture-settings": [
         {
           "image-type": 0,
-          "width": 1920,
-          "height": 1080,
+          "width": 1280,
+          "height": 720,
           "fov-degrees": 120,
           "capture-enabled": false,
           "streaming-enabled": true,

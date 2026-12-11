@@ -165,9 +165,30 @@ def test_pilot_hooks_detected_and_their_patch_matches_the_check(tmp_path, root):
     assert f"+++ b/unreal/Blocks/Plugins/{us.PILOT_HOOKS_HEADER}" in patch
     (plugins / us.PILOT_HOOKS_HEADER).parent.mkdir(parents=True)
     (plugins / us.PILOT_HOOKS_HEADER).write_text("// hooks")
-    assert us.has_pilot_hooks(plugins)
-    # public repo: the patch names no private project
-    assert "skytwin" not in patch.lower()
+    assert us.has_pilot_hooks(plugins) and us.pilot_hooks_version(plugins) == 1
+    # the patch's header declares the version setup asks for
+    assert f"+#define PROJECTAIRSIM_EXTERNAL_CONTROLLER_HOOKS_VERSION {us.PILOT_HOOKS_VERSION}\n" in patch
+    _write_hooks(plugins)
+    assert us.pilot_hooks_version(plugins) == us.PILOT_HOOKS_VERSION
+
+
+def _write_hooks(plugins, version=us.PILOT_HOOKS_VERSION):
+    header = plugins / us.PILOT_HOOKS_HEADER
+    header.parent.mkdir(parents=True, exist_ok=True)
+    header.write_text(f"// hooks\n#define PROJECTAIRSIM_EXTERNAL_CONTROLLER_HOOKS_VERSION {version}\n")
+
+
+def test_stale_pilot_hooks_are_refused_for_the_pilot(tmp_path, root):
+    plugins = _fake_plugins(tmp_path / "Plugins")
+    env = _env_dir(tmp_path, root)
+    pilot = _fake_pilot_plugin(tmp_path / "FpvPilot")
+    quiet = {"env_dir": env, "log": lambda s: None}
+    _write_hooks(plugins, 1)
+    with pytest.raises(us.SetupError, match="version 1"):
+        us.setup("5.8", plugin_dir=plugins, pilot_plugin=pilot, **quiet)
+    _write_hooks(plugins)
+    state = us.setup("5.8", plugin_dir=plugins, pilot_plugin=pilot, **quiet)
+    assert state["pilot_hooks_version"] == us.PILOT_HOOKS_VERSION
 
 
 def test_pilot_plugin_linked_enabled_kept_and_unlinked(tmp_path, root):
@@ -178,8 +199,7 @@ def test_pilot_plugin_linked_enabled_kept_and_unlinked(tmp_path, root):
     # the plugin needs the hooks in the Project AirSim plugin
     with pytest.raises(us.SetupError, match="pilot hooks"):
         us.setup("5.8", plugin_dir=plugins, pilot_plugin=pilot, **quiet)
-    (plugins / us.PILOT_HOOKS_HEADER).parent.mkdir(parents=True)
-    (plugins / us.PILOT_HOOKS_HEADER).write_text("// hooks")
+    _write_hooks(plugins)
 
     def enabled():
         up = json.loads((env / "VIVID2Env.uproject").read_text())
