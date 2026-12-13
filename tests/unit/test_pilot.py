@@ -3,7 +3,7 @@ import json
 
 import pytest
 
-from conftest import lfs_file
+from conftest import lfs_file, lfs_pointer
 from vivid2 import pilot
 from vivid2.cli import main
 from vivid2.scenario import load_jsonc
@@ -149,12 +149,28 @@ def test_launch_needs_the_pilot_plugin(tmp_path):
 
 # -- every map ------------------------------------------------------------------------------------
 
-def _terrain_for(root, map_name):
-    """Skip unless the map's terrain model (Git LFS) is checked out; flat maps have none."""
+def _lfs_missing(root, map_name):
+    """The name of the map's Git LFS file a pilot scene loads but that is not checked out, or None: its terrain
+    model (flat maps have none) and its surface model (roofs and water), when it has one."""
+    from vivid2.damage.gt import gt_paths
+
     meta = root / "sim_config/maps" / map_name / "terrain.json"
     if meta.exists():
         source = json.loads(meta.read_text(encoding="utf-8")).get("terrain_of", map_name)
-        lfs_file(root / "sim_config/maps" / source / "terrain_dtm.npz")
+        dtm = root / "sim_config/maps" / source / "terrain_dtm.npz"
+        if not dtm.exists() or lfs_pointer(dtm):
+            return dtm.name
+    surface = gt_paths(root / "sim_config", map_name)["surface"]
+    if surface.exists() and lfs_pointer(surface):
+        return surface.name
+    return None
+
+
+def _terrain_for(root, map_name):
+    """Skip unless the map's terrain and surface models (Git LFS) are checked out."""
+    missing = _lfs_missing(root, map_name)
+    if missing:
+        pytest.skip(f"{map_name}'s {missing} is stored in Git LFS and not checked out")
 
 
 def test_every_packaged_map_can_be_flown(root):
@@ -245,6 +261,7 @@ def test_scenario_flight_carries_the_search_game(root, forest_terrain):
 
 
 def test_test_yard_mission_uses_its_tolerance(root):
+    _terrain_for(root, "TestYard")
     run = pilot.scenario_run(str(root / "scenarios/forest_sar/testyard_hiker_01.jsonc"))
     scene, info = pilot.pilot_scene(run, str(root / "sim_config"), "quad")
     assert _mission(scene)["tolerance-m"] == 8.0 and info["game"]["people"] == 1
@@ -257,5 +274,8 @@ def test_fly_list(root, capsys):
     for map_name in pilot.MAP_BASES:
         assert f"--map {map_name}" in out
     assert "scenarios/forest_sar/testyard_hiker_01.jsonc" in out and "1 person" in out
-    assert "air density x0.82" in out  # TestYard, about 2,000 m up
+    if _lfs_missing(root, "TestYard"):  # without its surface model the list says so instead of failing
+        assert "--map TestYard: free flight, terrain not pulled (git lfs pull)" in out
+    else:
+        assert "air density x0.82" in out  # TestYard, about 2,000 m up
     assert "golden_hour_01.jsonc" in out and "team only" in out

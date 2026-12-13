@@ -53,9 +53,15 @@ def root() -> Path:
     return ROOT
 
 
+def lfs_pointer(path: Path) -> bool:
+    """Is ``path`` a Git LFS pointer, i.e. the file itself not checked out (CI checks out without LFS)?"""
+    with open(path, "rb") as f:
+        return f.read(40).startswith(b"version https://git-lfs")
+
+
 def lfs_file(path: Path) -> Path:
     """``path``, or skip the test if it is a Git LFS pointer (CI checks out without LFS)."""
-    if not path.exists() or path.read_bytes()[:40].startswith(b"version https://git-lfs"):
+    if not path.exists() or lfs_pointer(path):
         pytest.skip(f"{path.name} is stored in Git LFS and not checked out")
     return path
 
