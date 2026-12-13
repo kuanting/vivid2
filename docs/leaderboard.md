@@ -41,15 +41,15 @@ Two usual mountain rescues in a Taiwan forest with a hiking trail: a lost party 
 | 4 | Detector search | YOLOX-s | **10.7** | 1 / 12 | 2 | 2.4 | 2.9 | 3.0 | 41.2 | 96.6 | 79.0 | 100.0 | 0.00 | 4 |
 | ref. | Oracle | ground truth | 98.1 | 12 / 12 | 0 | 1.1 | 97.5 | 100.0 | 100.0 | 100.0 | 82.4 | 100.0 | 0.00 | 4 |
 
-### WildFire: Wildfire search and rescue
+### WildFire: Wildfire search and fire mapping
 
-Hikers trapped near a fire front in Lishan, Taiwan. The fire's no-fly area is off limits, and smoke haze hides people. Campaign `wildfire_v0.2`, 4 runs per stack, updated 2026-12-03.
+Hikers trapped near a fire front in Lishan, Taiwan. The fire's no-fly area is off limits, and smoke haze hides people. Map the fire for the incident commander: the burnt area, its size and every fire. Campaign `wildfire_v0.3`, 4 runs per stack, updated 2026-12-08.
 
-| # | Stack | Model | Overall | People found | False alarms | Minutes | Mission | Perception | Reasoning | Planning | Control | Safety | API $ / run | Runs |
-|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| 1 | VLM search | Claude Opus 5.5 | **39.2** | 5 / 14 | 1 | 6.1 | 33.8 | – | 55.7 | 92.8 | 81.6 | 100.0 | 1.44 | 4 |
-| 2 | Detector search | YOLOX-s | **11.2** | 2 / 14 | 12 | 3.5 | 0.0 | 6.3 | 43.5 | 70.1 | 81.8 | 100.0 | 0.00 | 4 |
-| ref. | Oracle | ground truth | 97.0 | 14 / 14 | 0 | 4.3 | 94.8 | 100.0 | 100.0 | 100.0 | 81.3 | 100.0 | 0.00 | 4 |
+| # | Stack | Model | Overall | People found | False alarms | Minutes | Mission | Perception | Reasoning | Planning | Control | Safety | Damage map | API $ / run | Runs |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| 1 | VLM search | Claude Opus 5.5 | **23.4** | 2 / 14 | 2 | 5.8 | 10.5 | – | 46.9 | 94.5 | 81.6 | 100.0 | 35.2 | 2.02 | 4 |
+| 2 | Detector search | YOLOX-s | **9.2** | 2 / 14 | 12 | 3.7 | 0.0 | 6.2 | 46.9 | 72.2 | 81.9 | 100.0 | 0.0 | 0.00 | 4 |
+| ref. | Oracle | ground truth | 96.3 | 14 / 14 | 0 | 4.9 | 94.8 | 100.0 | 100.0 | 100.0 | 82.2 | 100.0 | 93.8 | 0.00 | 4 |
 
 ### Landslide: Landslide search and damage mapping
 

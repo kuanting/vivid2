@@ -41,6 +41,8 @@ class Story:
     # every closer look of the run, with the person it found (None: nobody, or a report outside the tolerance;
     # "confirmed": the stack confirmed a sighting and reported it)
     looks: List[Dict[str, Any]] = field(default_factory=list)
+    # the closest pass of a drone by a hovering helicopter: {"aircraft", "drone", "t", "distance_m"}
+    heli_pass: Optional[Dict[str, Any]] = None
 
     def target(self, tid: str) -> Dict[str, Any]:
         return self.run.target(tid)
@@ -96,11 +98,11 @@ def build_story(run: FilmRun, people: Optional[Tuple[str, ...]] = (CHEN, LIN)) -
     else:
         notes.append("no dips in this run")
 
-    # the drone that spends longest over the fire no-fly area (above its ceiling)
+    # the drone that spends longest over the fire front: the band round the front's fires in the search area
     fire_pass = None
-    zones = (run.meta.get("limits") or {}).get("no_fly") or []
-    if zones:
-        poly = np.asarray(zones[0]["polygon_ne"], float)
+    band = front_band(run.meta)
+    if band is not None:
+        poly = band
         best = None
         for d, tr in run.tracks.items():
             inside = points_in_polygon(tr.pos[:, :2], poly)
@@ -119,6 +121,30 @@ def build_story(run: FilmRun, people: Optional[Tuple[str, ...]] = (CHEN, LIN)) -
                     best = (d, dur, tr.t[s], tr.t[e])
         if best:
             fire_pass = {"drone": best[0], "start": float(best[2]), "end": float(best[3])}
+            # the fire of the front it flies over most closely (the biggest of the near ones)
+            tr = run.tracks[best[0]]
+            span = (tr.t >= best[2]) & (tr.t <= best[3])
+            near = []
+            for f in run.meta.get("fires") or []:
+                if not str(f.get("description", "")).startswith("front") or not span.any():
+                    continue
+                dist = np.hypot(tr.pos[span, 0] - f["ned"][0], tr.pos[span, 1] - f["ned"][1])
+                k = int(np.argmin(dist))
+                size = {"Large": 0, "Medium": 1}.get(str(f.get("asset", "")).rsplit("_", 1)[-1], 2)
+                near.append((size, float(dist[k]), f, float(tr.t[span][k])))
+            close = [x for x in near if x[1] <= 15.0] or near
+            if close:
+                _, dist_m, f, t_f = min(close, key=lambda x: (x[0], x[1]))
+                fire_pass.update(fire=f["id"], fire_ned=[float(v) for v in f["ned"]], t_fire=t_f, fire_dist_m=dist_m)
+
+    # the closest any drone comes (horizontally) to a hovering helicopter
+    heli_pass = None
+    for a in run.meta.get("aircraft") or []:
+        for d, tr in run.tracks.items():
+            dist = np.hypot(tr.pos[:, 0] - a["ned"][0], tr.pos[:, 1] - a["ned"][1])
+            k = int(np.argmin(dist))
+            if heli_pass is None or dist[k] < heli_pass["distance_m"]:
+                heli_pass = {"aircraft": a["id"], "drone": d, "t": float(tr.t[k]), "distance_m": float(dist[k])}
 
     # a calm survey stretch for the chase shot: the drone with the longest straight lane
     chase = {"drone": run.drones[min(1, len(run.drones) - 1)], "start": takeoff + 40.0}
@@ -129,4 +155,18 @@ def build_story(run: FilmRun, people: Optional[Tuple[str, ...]] = (CHEN, LIN)) -
         chase = {"drone": p.get("drone", run.drones[0]), "start": p["rt"] + 8.0}
 
     return Story(run=run, finds=finds, takeoff_rt=takeoff, end_rt=run.duration, landed_rt=km["landed"],
-                 dip=dip, fire_pass=fire_pass, chase=chase, notes=notes, looks=looks)
+                 dip=dip, fire_pass=fire_pass, chase=chase, notes=notes, looks=looks, heli_pass=heli_pass)
+
+
+def front_band(meta: Dict[str, Any], pad_e_m: float = 30.0, pad_n_m: float = 10.0) -> Optional[np.ndarray]:
+    """The fire front as a box (NE polygon): its fires ("front..." in their description) inside the search
+    area, padded. None without such fires. (Until 2026-12-10 the film took the fire's no-fly area.)"""
+    area = np.asarray(meta["search_area"]["polygon_ne"], float)
+    pts = [f["ned"][:2] for f in meta.get("fires") or [] if str(f.get("description", "")).startswith("front")]
+    pts = np.asarray(pts, float).reshape(-1, 2)
+    if len(pts):
+        pts = pts[points_in_polygon(pts, area)]
+    if not len(pts):
+        return None
+    lo, hi = pts.min(0) - (pad_n_m, pad_e_m), pts.max(0) + (pad_n_m, pad_e_m)
+    return np.array([[lo[0], lo[1]], [hi[0], lo[1]], [hi[0], hi[1]], [lo[0], hi[1]]])

@@ -26,9 +26,9 @@ import numpy as np
 
 from vivid2.geo import focal_px, points_in_polygon, world_to_pixel, yaw_deg_of
 from vivid2.stack.base import Assessment, Frame, MissionContext, TargetReport, UsageStats
-from vivid2.stack.reference.agents import (DEPTH_SATURATION_M, LANDING_OVERHEAD_S, LOOK_MIN_AGL_M, MAX_GUARD_CLIMBS,
-                                           NO_FRAME_RETRY_S, VERIFY_CLEARANCE_M, VERIFY_DESCENT_MPS, VERIFY_RADIUS_M,
-                                           SearchAgent,
+from vivid2.stack.reference.agents import (DEPTH_SATURATION_M, GEOLOCATE, LANDING_OVERHEAD_S, LOOK_MIN_AGL_M,
+                                           MAX_GUARD_CLIMBS, NO_FRAME_RETRY_S, VERIFY_CLEARANCE_M,
+                                           VERIFY_DESCENT_MPS, VERIFY_RADIUS_M, SearchAgent,
                                            camera_geometry, decision_record, geolocate, no_fly_floor_down,
                                            progress_along, waypoints_after)
 from vivid2.stack.reference.controllers import DESCENT_MPS
@@ -268,7 +268,7 @@ class PilotAgent(SearchAgent):
             "look": {"approach": "line_of_sight", "aim": "candidate", "min_height_m": LOOK_MIN_AGL_M,
                      "clearance_m": VERIFY_CLEARANCE_M, "measure_from_m": MEASURE_AGL_M, "inside_area": True,
                      "unmeasured_floor_m": MEASURE_AGL_M},
-            "geolocate": "depth_or_terrain_ray",
+            "geolocate": GEOLOCATE,
             "prompts": self.reasoner.prompt_sha(),
             **({"damage_mapper": self.mapper.describe()} if self.mapper is not None else {}),
             "params": {"provider": provider.fingerprint() if hasattr(provider, "fingerprint") else None},

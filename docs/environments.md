@@ -51,7 +51,8 @@ the packs themselves are ignored by git.
 | Forest Fire (Fab) | `Content/ForestFire/` | ForestSAR vegetation (birch trees, shrubs, ferns, grass, stumps, logs, rocks); ForestTaiwan's birches, ferns, grass, stumps, logs and rocks, and the parents of its wind-free material instances; the flipbook textures and materials of VIVID 2's fire effects; ForestFire's burnt ground texture and the parents of its burnt material instances | Made for UE4; see [the pack in UE 5.8](#the-forest-fire-pack-in-ue-58). |
 | Hiking Collection (Fab) | `Content/Hiking_Collection/` | The hikers: a man and a woman in hiking clothes with a backpack | `tools/build_hikers.py` changes it locally: compatible skeletons, textures capped at 2048 px |
 | Lie Down Animation Pack (Fab, Ailive) | `Content/Fab/Lie_Down_Animation_Pack/` | Hiker poses: on the back, face down, on the side; its Manny skeleton also carries VIVID 2's waving clips | Fab imports it from FBX; save it after adding it to the project |
-| Third Person template (engine) | `Content/Characters/` | Hiker pose: crouching (`MM_Death_Back_01`) | See [Targets](#targets-hikers) |
+| Third Person template (engine) | `Content/Characters/` | Hiker pose: crouching (`MM_Death_Back_01`); the scanned people's standing (`MM_Idle`) | See [Targets](#targets-hikers) |
+| Scanned 3D People Pack (Fab, Renderpeople) | `Content/Scanned3DPeoplePack/` | Scanned people in everyday clothes: the drivers of `landslide_v0.3` (`VIVID2_Person_*`) | `tools/build_hikers.py` changes it locally: compatible skeletons (the pack's own retarget modes kept) |
 | Vehicles VOL 20 - Snow Sports (Fab) | `Content/VEHICLES/VOL20_SnowSports/` | The skis and snowboard of `avalanche_v0.3` (`VIVID2_Clue_SkiPair_*`, `VIVID2_Clue_Board_Blue`) | Its low-poly meshes and printed topsheets; `tools/build_avalanche.py --steps gear` |
 | Morbid Motions: Animations and Poses (Fab, Ursa.Animation) | `Content/MorbidMotions_Pack/` | Hiker poses: lying hurt on the side (`anim_22`), sitting on the ground (`anim_03_B`) | Unreal format only (Manny skeleton in the pack's `Demo/Characters/Mannequins`) |
 | Velocity Cars Pack (Fab) | `Content/Velocity_Cars_Pack/` | The cars in LandslideBefore and Landslide | Only its static blueprints (`Blueprints/Static_Blueprints/BP_Static_Velocity_*`) are placed, so builds carry their meshes and materials, not the drivable cars' skeletal meshes |
@@ -88,6 +89,19 @@ get the current one.
   | `GreenJacket` | man | olive (low contrast) | khaki |
   | `BlackJacket` | man | black | black |
   | `GreyJacket` | woman | light grey | dark grey |
+
+- **Scanned people** (2026-12-13): `VIVID2_Person_<Name>_<Pose>`, for people who aren't hiking.
+  They come from Renderpeople's Scanned 3D People Pack, with the scan's own textures and real size:
+
+  | Person | Looks like | Pose |
+  |---|---|---|
+  | `Carla` | woman, 1.73 m, black jacket, light trousers | `Waving` |
+  | `Eric` | man, 1.86 m, dark waistcoat over a white shirt, dark trousers | `Standing` |
+
+  They are rigged on Epic's UE4 skeleton. It lists the clips' skeletons as compatible but keeps
+  its own retarget modes: with the clips' modes Carla took Manny's spine lengths and her head sat
+  20 cm low. They stand in the Third Person template's idle (`MM_Idle`; the hikers' idle clips are
+  on the hiker skeleton). Standing and waving, they face the same way as the hikers.
 
 - **Poses:** each is one frame of a clip: motion capture from the packs, or
   VIVID 2's own keyframed waving clips.
@@ -580,6 +594,10 @@ and a null control (nothing damaged).
   fog), campaign `campaigns/landslide_v0.1.jsonc`. The slide falls 185 m from the scar to its toe,
   so they fly a terrain-following survey (`search_area.altitude_ref: "terrain"`, see
   [missions.md](missions.md)).
+- **Drivers in everyday clothes (landslide v0.3):** `landslide_sar_05` and `_06` are `_01` and
+  `_02` with the drivers as scanned people (Carla waving, Eric standing) in place of hikers with
+  backpacks, campaign `campaigns/landslide_v0.3.jsonc`. In muted clothes they stand out less from
+  50 m than the blue hoodie and the red jacket did.
 - **Harder scenarios (landslide v0.2):** `landslide_sar_03` (morning, low sun) and `_04` (midday
   haze), campaign `campaigns/landslide_v0.2.jsonc`.
   - **People:** buried to the chest or shoulders, in grey, black and olive, beside boulders and

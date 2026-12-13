@@ -14,6 +14,7 @@ from vivid2 import terrain as terrain_mod
 TARGETS = "/Game/VIVID2/Targets"
 FIRES = "/Game/VIVID2/Fire"
 CLUES = "/Game/VIVID2/Clues"
+AIRCRAFT = "/Game/VIVID2/Aircraft"
 FILM_LEVEL = "/Game/VIVID2/Demo/Maps/ForestFire_Film"
 BASE_LEVEL = "/Game/VIVID2/Maps/ForestFire"
 FPS = 30

@@ -3,6 +3,7 @@
 Scenarios spawn hikers by blueprint name (``targets`` in a scenario). This tool (re)creates
 
   /Game/VIVID2/Targets/VIVID2_Hiker_<Outfit>_<Pose>     one blueprint per outfit and pose
+  /Game/VIVID2/Targets/VIVID2_Person_<Name>_<Pose>      a scanned person in everyday clothes (PEOPLE)
   /Game/VIVID2/Targets/Materials/M_VIVID2_ClothTint      the clothing tint material
   /Game/VIVID2/Targets/Materials/Hiker/MI_VIVID2_Hiker_<Outfit>_<Jacket|Pants>
   /Game/VIVID2/Targets/Anims/VIVID2_Wave_<OneArm|TwoArms>[_Anim]   the waving clips (imported once)
@@ -15,6 +16,9 @@ from these Fab packs (installed locally, never committed; see docs/environments.
   Lie Down Animation Pack (Content/Fab/...)        Manny clips: on the back, face down, on the side;
                                                   its Manny skeleton also carries the waving clips
   Morbid Motions (Content/MorbidMotions_Pack)      Manny clips (Unreal format): lying hurt, sitting
+  Scanned 3D People Pack (Content/Scanned3DPeoplePack)  Renderpeople's photogrammetry people in everyday
+                                                  clothes, rigged on Epic's UE4 skeleton: people who aren't
+                                                  hikers (a car's driver)
 
 the engine's Third Person template (Content/Characters: the crouch), and VIVID 2's own clips
 (unreal/VIVID2Env/SourceData/Hikers/*.fbx: waving, keyframed by tools/wave_clips_blender.py; unconscious,
@@ -36,11 +40,18 @@ How a hiker is made:
   * hair is mesh (cards), so segmentation covers the whole person (grooms would be missed);
   * the pivot is on the ground, under the body's centre.
 
+A scanned person is made the same way, with the scan's own textures (no tint, no backpack). The scan
+skeleton lists the clips' skeletons as compatible but keeps its own retarget modes (Epic's UE4 set-up):
+with the clips' modes a scanned person would take Manny's spine lengths (Carla's head 20 cm low). The
+hikers' Standing clips are on the hiker skeleton, so a scanned person stands in the Third Person
+template's idle, which faces the same way.
+
 It also caps the pack textures the hikers use at 2048 px (a local pack change; they ship at 8K).
 
     1. open unreal/VIVID2Env in UE 5.8 with the MCP server on (ModelContextProtocol.StartServer)
     2. stop Play-In-Editor, then: python tools/build_hikers.py [--only RedJacket_LyingBack] [--skip-textures]
        [--blueprints-only]  (keeps the materials as they are: no re-save of unchanged assets)
+       [--people]  (only the scanned people; a default run builds them too when their pack is installed)
 
 Standard library only.
 """
@@ -133,6 +144,18 @@ POSES: Dict[str, Dict[str, Any]] = {
     # sitting on the ground, propped on both hands, legs out (Morbid Motions anim_03_B, a near-still loop)
     "Sitting": dict(anim=f"{MORBID}/anim_03_B", t=2.0, offset={"man": (2, -40), "woman": (2, -40)}),
 }
+
+# Scanned people: the scan's skeletal mesh, the body whose pose offsets and clip variant they use, and
+# their poses. Blueprints VIVID2_Person_<Name>_<Pose>.
+SCAN = "/Game/Scanned3DPeoplePack/RP_Character"
+SCAN_SKELETON = f"{SCAN}/00_rp_master/Mannequin/UE4_Mannequin_Skeleton"
+PEOPLE: Dict[str, Dict[str, Any]] = {
+    # landslide_sar_05's driver, waving by her car
+    "Carla": dict(mesh=f"{SCAN}/rp_carla_rigged_001_ue4/rp_carla_rigged_001_ue4", body="woman", poses=["Waving"]),
+    # landslide_sar_06's driver, standing by his car
+    "Eric": dict(mesh=f"{SCAN}/rp_eric_rigged_001_ue4/rp_eric_rigged_001_ue4", body="man", poses=["Standing"]),
+}
+SCAN_CLIPS = {"Standing": "/Game/Characters/Mannequins/Anims/Unarmed/MM_Idle"}  # in place of the hiker skeleton's
 
 # The body collides like any obstacle (drones hit hikers) and is query-enabled, so Project AirSim's
 # 3D box (GetComponentsBoundingBox skips non-colliding components) has the hiker's size.
@@ -301,6 +324,25 @@ def make_compatible(mcp: Mcp) -> None:
     print(f"{SKELETON}: {len(want)} compatible skeletons, their retarget modes")
 
 
+def make_scan_compatible(mcp: Mcp) -> None:
+    """Let the scan skeleton play the scanned people's clips by bone name, keeping its own retarget
+    modes (a local pack change; see the module notes)."""
+    sk = ref(SCAN_SKELETON)
+    have = [s["refPath"] if isinstance(s, dict) else s for s in _get(mcp, sk, "compatibleSkeletons")]
+    clips = sorted({SCAN_CLIPS.get(pose) or pose_clip(pose, who["body"])
+                    for who in PEOPLE.values() for pose in who["poses"]})
+    want = list(have)
+    for c in clips:
+        s = _get(mcp, ref(c), "skeleton")["refPath"]
+        if s != sk["refPath"] and s not in want:
+            want.append(s)
+    if want != have or _get(mcp, sk, "bUseRetargetModesFromCompatibleSkeleton"):
+        _set(mcp, sk, {"CompatibleSkeletons": []})
+        _set(mcp, sk, {"CompatibleSkeletons": want, "bUseRetargetModesFromCompatibleSkeleton": False})
+        mcp.tool(ASSETS, "save_assets", {"asset_paths": [SCAN_SKELETON]})
+    print(f"{SCAN_SKELETON}: {len(want)} compatible skeletons, its own retarget modes")
+
+
 def cap_textures(mcp: Mcp) -> None:
     """Cap every texture the hiker meshes use at MAX_TEXTURE px (local pack change; they are 8K)."""
     seen, todo, textures = set(), [b["mesh"] for b in BODIES.values()], []
@@ -334,7 +376,29 @@ def build_blueprint(mcp: Mcp, outfit: str, pose: str, mats: Dict[str, str], fold
                     name: Optional[str] = None, t: Optional[float] = None, anim: Optional[str] = None) -> str:
     o, p = OUTFITS[outfit], POSES[pose]
     body = BODIES[o["body"]]
-    name = name or f"VIVID2_Hiker_{outfit}_{pose}"
+    clip = anim or pose_clip(pose, o["body"])
+    overrides: List[Optional[str]] = [None] * body["slots"]
+    overrides[body["jacket"]] = ref(mats["Jacket"])["refPath"]
+    overrides[body["pants"]] = ref(mats["Pants"])["refPath"]
+    return _blueprint(mcp, folder, name or f"VIVID2_Hiker_{outfit}_{pose}", body["mesh"], overrides, clip,
+                      p["t"] if t is None else t, p["offset"][o["body"]], o["scale"])
+
+
+def build_person(mcp: Mcp, person: str, pose: str) -> str:
+    """A scanned person in one pose: the scan's own materials, its real size."""
+    who, p = PEOPLE[person], POSES[pose]
+    clip = SCAN_CLIPS.get(pose) or pose_clip(pose, who["body"])
+    return _blueprint(mcp, TARGETS, f"VIVID2_Person_{person}_{pose}", who["mesh"], [], clip, p["t"],
+                      p["offset"][who["body"]], 1.0)
+
+
+def pose_clip(pose: str, body: str) -> str:
+    anim = POSES[pose]["anim"]
+    return anim[body] if isinstance(anim, dict) else anim
+
+
+def _blueprint(mcp: Mcp, folder: str, name: str, mesh: str, overrides: List[Optional[str]], clip: str, t: float,
+               offset: Tuple[float, float], s: float) -> str:
     path = f"{folder}/{name}"
     bp = ref(path)
     comp = {"refPath": f"{path}.{name}_C:Body_GEN_VARIABLE"}  # the component template of an existing blueprint
@@ -344,20 +408,15 @@ def build_blueprint(mcp: Mcp, outfit: str, pose: str, mats: Dict[str, str], fold
                                                  "component_type": {"refPath": "/Script/Engine.SkeletalMeshComponent"}})
     elif mcp.tool(OBJ, "get_class", {"instance": comp})["refPath"] != "/Script/Engine.SkeletalMeshComponent":
         raise RuntimeError(f"{path} has no SkeletalMeshComponent 'Body'; delete it and run again")
-    clip = anim or (p["anim"][o["body"]] if isinstance(p["anim"], dict) else p["anim"])
-    overrides: List[Optional[str]] = [None] * body["slots"]
-    overrides[body["jacket"]] = ref(mats["Jacket"])["refPath"]
-    overrides[body["pants"]] = ref(mats["Pants"])["refPath"]
-    s = o["scale"]
-    ox, oy = p["offset"][o["body"]]
+    ox, oy = offset
     # clear first: resizing and changing an existing list in one go is refused as ambiguous
     _set(mcp, comp, {"OverrideMaterials": []})
     _set(mcp, comp, {
-        "SkeletalMeshAsset": ref(body["mesh"])["refPath"],
+        "SkeletalMeshAsset": ref(mesh)["refPath"],
         "OverrideMaterials": overrides,
         "AnimationMode": "AnimationSingleNode",
         "AnimationData": {"AnimToPlay": ref(clip)["refPath"], "bSavedLooping": False, "bSavedPlaying": False,
-                          "SavedPosition": p["t"] if t is None else t, "SavedPlayRate": 0.0},
+                          "SavedPosition": t, "SavedPlayRate": 0.0},
         # pose evaluated even when the component isn't rendered by the editor view (scene captures)
         "VisibilityBasedAnimTickOption": "AlwaysTickPoseAndRefreshBones",
         "bEnableUpdateRateOptimizations": False,
@@ -388,6 +447,7 @@ def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--only", action="append", help="build only these <Outfit>_<Pose> hikers")
     ap.add_argument("--skip-textures", action="store_true", help="don't cap the pack's texture sizes")
+    ap.add_argument("--people", action="store_true", help="build only the scanned people (VIVID2_Person_<Name>_<Pose>)")
     ap.add_argument("--blueprints-only", action="store_true",
                     help="build only the blueprints, with the outfit materials as they are (no textures, no materials)")
     args = ap.parse_args(argv)
@@ -400,11 +460,22 @@ def main(argv=None) -> int:
     if mcp.tool("EditorToolset.EditorAppToolset", "IsPIERunning", {}):
         print("stop Play-In-Editor first: assets can't be edited while it runs", file=sys.stderr)
         return 1
-    if not mcp.tool(ASSETS, "exists", {"path": SKELETON}):
+    if not args.people and not mcp.tool(ASSETS, "exists", {"path": SKELETON}):
         print(f"the Hiking_Collection pack is not installed ({SKELETON})", file=sys.stderr)
         return 1
     import_own_clips(mcp)
     poses = available_poses(mcp)
+    people = [(n, p) for n, who in PEOPLE.items() for p in who["poses"]
+              if p in poses and (not args.only or f"{n}_{p}" in args.only)]
+    if people and not _exists(mcp, SCAN_SKELETON):
+        print(f"scanned people skipped: the Scanned 3D People Pack is not installed ({SCAN_SKELETON})")
+        people = []
+    if people:
+        make_scan_compatible(mcp)
+        for person, pose in people:
+            print(f"{build_person(mcp, person, pose)}: built")
+    if args.people:
+        return 0
     make_compatible(mcp)
     if not args.skip_textures and not args.blueprints_only:
         cap_textures(mcp)

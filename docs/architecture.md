@@ -54,10 +54,17 @@
   - The cost is wall time. A run takes longer than its mission time: about
     1.7 s more per frame on that laptop (1.2 s sending the images, 0.5 s
     recording them).
-  - If a lockstep frame fails, the run fetches frames with the simulator
-    running from then on. That cost then depends on the machine. The run logs
-    a `lockstep_unavailable` event, and `meta.json` records it under
-    `frame_timing`.
+  - If a lockstep frame fails, it is tried again, up to 3 tries, each failure
+    logged as a `lockstep_retry` event. A busy editor can miss Project AirSim's
+    5 s wait for a capture. If every try fails, the run fetches frames with the
+    simulator running from then on, and the cost then depends on the machine.
+    Such a photo is not taken at its recorded pose either. While the drone
+    moves, the pose and the simulator's annotation box (`bbox`) can be metres
+    off; the segmentation box (`bbox_vis`) comes from the photo's own render
+    and stays on the target. The run logs a `lockstep_unavailable` event,
+    marks each such frame `"running": true`, records it in `meta.json` under
+    `frame_timing`, and gives `result.json` a `capture_warning`. Re-run such a
+    run.
   - **The agent's thinking takes mission time**, as on a real drone: the drone
     flies on, or hovers, while the model answers. Decisions record it as
     `response_s`. A find is timed when the agent reports it, not when its frame
@@ -279,12 +286,37 @@ and `hybrid` agents; `vivid2 run --verify on|off` overrides it), the reference
    first sees people, then stayed at the edge of the close-ups, cut off. In
    the avalanche Claude runs the VLM then missed a person it had seen six
    times. Runs since then have `"aim": "candidate"` in their `verify` settings.
+   - **Ground beyond the depth range.** Depth saturates at 65 m. When the survey
+     photo saw nothing around the candidate within that range, the ground there is
+     unmeasured, not clear: the look is planned as if something stood 65 m below
+     the camera. From that look point the ground is in range, so the agent takes a
+     straight-down photo there and comes down the line of sight to 10 m above what
+     it really measures (`_measure_again`, the `look_measured_again` event). Until
+     2026-12-13 unmeasured ground counted as clear: a look from a photo 81 m above
+     a landslide came down to 8 m above the ground and hit the person standing on a
+     7 m roof. Runs since then have `"beyond_depth"` in their `verify` settings.
 3. It takes up to three close-ups. For each one the VLM gets a full-resolution
    960 x 720 crop around the candidate (a digital zoom). It reports only if a
    majority confirm the target at 0.6 or more, located as the mean of those
    close-ups. One noisy "yes" is not enough: in the second Claude run on
    ForestSAR (2026-11-03), a single confirming close-up turned the red-tarp
    decoy into a false alarm.
+
+   With `--zoom on` (off by default), the close-ups after the first also use the
+   search camera's **optical zoom**. The first close-up stays wide (80 degrees),
+   so it finds the person even if the survey placed them a few metres off. Then the
+   camera is aimed at where that close-up saw the person (or at the candidate if it
+   saw nobody), and zoomed in so that about 8 m of ground fills the photo
+   (`ZOOM_VIEW_M`, within the gimbal's 8 to 80 degrees; it zooms back out after the
+   look). From 15–20 m that is 25–30 degrees: about 4 mm a pixel, a person some
+   400 px long and a face some 50 px across. That is about four times the detail of an
+   unzoomed close-up.
+   - **Optical zoom vs digital zoom.** An optical zoom is a new photo: the simulator
+     renders the scene again at the narrower field of view, at the camera's full
+     1920 × 1440. Like any gimbal move, it costs mission time (0.5 s per e-fold of zoom).
+   - The 960 x 720 crop and any enlargement of a photo are a digital zoom. Digital zoom
+     costs no time, but it only shows the pixels the photo already has.
+   - Runs with zoom are named `-zoom` and have `"zoom"` in their `verify` settings.
 4. It climbs back, returns to the point where it left the path and flies on from
    there, so a closer look skips none of the survey. Dismissed spots are not checked
    again, and after 8 detours it falls back to reporting finds at 0.6 directly.
@@ -301,7 +333,36 @@ and energy. Planning metrics also count `verifications`,
 look carry `"phase": "verify"`.
 
 Agent names separate the behaviours: `vlm-<model>` verifies, while
-`vlm-<model>-noverify` and `coverage_gt-verify` are the non-default variants.
+`vlm-<model>-noverify`, `coverage_gt-verify` and `vlm-<model>-zoom` are the non-default
+variants.
+
+### Where a find is placed (geolocation)
+
+The reference stacks place a find from the point the reasoner marks in a photo
+(`geolocate` in `vivid2/stack/reference/agents.py`; `"geolocate"` in their settings):
+
+- **Depth first.** The point is back-projected with the depth around it (the 75th
+  percentile of a 7 × 7 patch, so a person at a crown's edge leans on the ground).
+- **Under a crown.** A depth point more than 3 m above the terrain model is usually
+  the crown a person is partly under (crowns were 15–23 m up in the forest runs).
+  Then the pixel's ray is followed down to the terrain, as when there is no depth.
+- **On a roof.** Since 2026-12-13 a raised depth point is kept when it is a person on
+  a raised surface: the depth on a ring 2.5 m around it must show a flat surface
+  (40 % of the ring within 0.15 m of a plane, at most 40 degrees steep) just below
+  the point (up to 2.2 m below it, as a standing person's head is above the roof, or
+  0.3 m above it), at most 12 m above the terrain. A crown
+  is ragged and higher. Before, a person on a roof seen in a tilted photo was placed
+  where the ray meets the ground, past her by the roof's height times the tangent of
+  the view angle: 7.2 m for the resident on the landslide's 7 m roof.
+  Project AirSim's depth comes in whole metres, so seen 55 degrees below the horizon a
+  flat roof's points spread 0.8 m in height: the fit allows each point half a depth step
+  along its ray (`depth_step` finds the step from the values). Without it, a zoomed
+  close-up of the landslide's resident near her roof's edge found no roof.
+- **A point off the photo is not a point.** The reasoner's point is on a 0–1000 grid;
+  since 2026-12-13 a point outside it is dropped (`point_outside` in the decisions
+  record), and the agent locates nothing from that photo. In a landslide run the AI
+  model answered x 1245 for the driver at 885; placed 30 m away, it sent a closer look
+  to empty ground. The reasoning score counts such a point as a grounding miss.
 
 ## The AI pilot
 
@@ -323,6 +384,13 @@ The benchmark quad's simple_flight turns at most 90°/s (`MC_YAWRATE_MAX` in
 143°/s, the yaw demand saturated the motors, and the drone lost height at every
 corner of its route: 8 m in a 180° turn at 1 m/s and 14 m at 8 m/s. At 90°/s
 it stays within 1 m of its height, as VIVID 2 Lite assumes.
+
+The search camera's photos have no depth of field (`depth-of-field-focal-region`
+0 in both robot configs, since `SIM_VERSION` 11). Unreal's cine camera behind
+every capture defaults to f/2 focused at 1 km. That hardly shows at 80°, but a
+zoomed photo is a long lens: at 8° a person 57 m away was a smear (Laplacian
+variance 5.6, against 491 without depth of field). A small-sensor drone camera
+keeps everything past a few metres sharp.
 
 ## HITL path (Phases 4–5)
 

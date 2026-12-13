@@ -2,12 +2,14 @@
 from __future__ import annotations
 
 import asyncio
+import itertools
 import math
 from typing import Any, Awaitable, Callable, Dict, List, Optional
 
 import numpy as np
 
-from vivid2.geo import nadir_footprint, pixel_ray_to_ground, pixel_to_world, world_to_pixel, yaw_deg_of
+from vivid2.geo import (focal_px, nadir_footprint, pixel_ray_to_ground, pixel_to_world, quat_to_rot, world_to_pixel,
+                        yaw_deg_of)
 from vivid2.hazards.fire import no_fly_ceiling_agl
 from vivid2.stack.base import (Agent, Assessment, DamageMapper, Frame, MissionContext, Perception, Planner, Reasoner,
                                TargetReport, UsageStats)
@@ -26,10 +28,16 @@ VERIFY_CLEARANCE_M = 10.0   # stay this far above the highest obstacle around th
 # gain. A stack under test may fly as low as the scenario allows (limits.min_agl_m, 0.5 m).
 LOOK_MIN_AGL_M = 8.0
 VERIFY_RADIUS_M = 8.0       # ground radius checked for obstacles, and how far a confirmation may be from the candidate
+LOOK_MEASURE_AGAIN = 2      # photos taken at a look point planned on unmeasured ground, to come lower
 VERIFY_DESCENT_MPS = 3.0
 TRACK_SLACK_M = 10.0        # look for a drone this much further along its route than its top speed allows
 TRACK_TIE_M = 3.0           # of two parts of the route about as close to the drone, take the earlier one
 AIM_MIN_OFF_NADIR_DEG = 2.0  # a candidate closer than this to straight down is looked at without moving the camera
+# Optical zoom on close-ups (opt-in, --zoom on): the first close-up stays wide to find the person, the
+# camera is then aimed at what it found and zoomed in so this much ground fills the photo's width. At
+# 1920 px that is about 4 mm a pixel: a person some 400 px long, a face some 50 px.
+ZOOM_VIEW_M = 8.0
+ZOOM_AFTER_CLOSEUPS = 1
 
 # Dips into clearings (see lowflight.py)
 DIP_DESCENT_MPS = 3.0
@@ -58,6 +66,20 @@ def no_fly_floor_down(mission, n: float, e: float) -> Optional[float]:
 
 
 GROUND_TOLERANCE_M = 3.0  # a depth point this far above the coarse terrain is not on the ground
+# ... it is a person on a raised surface (a roof) when the depth around it is a flat surface just below it, no
+# more than RAISED_MAX_M above the terrain; else the crown a person is partly under (crowns were 15-23 m up in
+# the forest runs), and the pixel's ray is followed down to the terrain.
+RAISED_RING_M = 2.5       # the surface is looked for on a ring this far around the point (clear of a lying person)
+RAISED_RING_SAMPLES = 24
+RAISED_FIT_M = 0.15       # ring points this close to a plane lie on it (plus half a depth step, see depth_step) ...
+RAISED_SHARE = 0.4        # ... and this share of the ring must (by a roof's edge, part of the ring is the ground below)
+RAISED_MAX_SLOPE_DEG = 40.0
+RAISED_MAX_M = 12.0       # people stand on roofs lower than this above the terrain
+BODY_ABOVE_SURFACE_M = (-0.3, 2.2)  # the marked point is on the person: from the surface up to head height
+# How the reference stacks turn a pixel into a position (part of describe(): a change re-runs).
+GEOLOCATE = {"method": "depth_or_terrain_ray", "inside_photo": True,  # since 2026-12-13
+             "raised_surface": {"ring_m": RAISED_RING_M, "fit_m": RAISED_FIT_M, "share": RAISED_SHARE,
+                                "max_m": RAISED_MAX_M, "depth_step": "half_step_tolerance"}}
 
 
 async def camera_geometry(ctx: MissionContext):
@@ -96,15 +118,27 @@ def ray_to_terrain(frame: Frame, u: float, v: float, terrain: TerrainModel, iter
     return p
 
 
+def in_photo(frame: Frame, u: float, v: float) -> bool:
+    """Whether pixel (u, v) lies in the photo (edges included)."""
+    return bool(np.isfinite(u) and np.isfinite(v) and 0.0 <= u <= frame.width and 0.0 <= v <= frame.height)
+
+
 def geolocate(frame: Frame, u: float, v: float, ground_down_m: float,
               terrain: Optional[TerrainModel] = None) -> Optional[np.ndarray]:
-    """Pixel -> NED of a person on the ground.
+    """Pixel -> NED of a person on the ground, or on a raised surface such as a roof.
 
-    Uses the depth around the pixel. When that lands well above the terrain (the
-    patch caught the crown a person is partly under), or there is no depth, the
-    pixel's ray is intersected with the terrain instead (flat ``ground_down_m``
-    without a terrain model).
+    Uses the depth around the pixel. When that lands well above the terrain, it is either a
+    person on a raised surface (``on_raised_surface``: the point is kept) or the crown a person
+    is partly under; then, as when there is no depth, the pixel's ray is intersected with the
+    terrain (flat ``ground_down_m`` without a terrain model). On a tilted photo the ray lands
+    beyond a person on a roof, by the roof's height times the tangent of the view angle (7 m for
+    a person on a 7 m roof seen 45 degrees off straight down).
+
+    A pixel outside the photo locates nothing (None): a reasoner's point off the photo is an
+    error, not a position.
     """
+    if not in_photo(frame, u, v):
+        return None
     terrain = terrain if terrain is not None else TerrainModel.flat(ground_down_m)
     if frame.depth is not None:
         x, y = int(round(u)), int(round(v))
@@ -116,7 +150,93 @@ def geolocate(frame: Frame, u: float, v: float, ground_down_m: float,
                                frame.width, frame.height, frame.fov_deg)
             if p[2] >= float(terrain.down_at(p[0], p[1])) - GROUND_TOLERANCE_M:
                 return p
+            if on_raised_surface(frame, u, v, p, terrain):
+                return p
     return ray_to_terrain(frame, u, v, terrain)
+
+
+def depth_step(values: np.ndarray) -> float:
+    """The step (m) of a quantized depth image, from some of its values; 0 if the depth looks continuous.
+
+    Project AirSim's planar depth comes in whole metres (``depth_units`` events say 1 m per unit): every
+    value is a multiple of the smallest gap between two of them.
+    """
+    uniq = np.unique(np.asarray(values, float))
+    if uniq.size < 2:
+        return 0.0
+    gap = float(np.diff(uniq).min())
+    if gap < 0.05:
+        return 0.0
+    k = uniq / gap
+    return gap if bool(np.all(np.abs(k - np.round(k)) < 0.02)) else 0.0
+
+
+def on_raised_surface(frame: Frame, u: float, v: float, p: np.ndarray, terrain: TerrainModel) -> bool:
+    """Whether ``p``, a depth point at pixel (u, v) well above the terrain, is a person on a raised surface.
+
+    The depth on a ring RAISED_RING_M around the point must show a flat surface (a plane, at most
+    RAISED_MAX_SLOPE_DEG steep, holding RAISED_SHARE of the ring within RAISED_FIT_M) from which
+    ``p`` stands BODY_ABOVE_SURFACE_M, and the surface must be at most RAISED_MAX_M above the
+    terrain. A crown is ragged (leaves at many heights, the ground through its gaps) and higher.
+
+    Quantized depth (whole metres) puts each ring point up to half a step along its ray from the
+    surface; the tolerance grows by that much, as seen across the plane. Seen 55 degrees below the
+    horizon a flat roof's points spread 0.8 m in height, and a zoomed close-up of a person near a
+    roof's edge found no roof within 0.15 m (Roof1 in the landslide check run, 2026-12-13).
+    """
+    if float(terrain.down_at(p[0], p[1])) - float(p[2]) > RAISED_MAX_M + BODY_ABOVE_SURFACE_M[1]:
+        return False
+    cam = np.asarray(frame.cam_pos, float)
+    rot = quat_to_rot(frame.cam_q)
+    f = focal_px(frame.width, frame.fov_deg)
+    planar = float((rot.T @ (np.asarray(p, float) - cam))[0])
+    if planar <= 0.1:
+        return False
+    r_px = RAISED_RING_M * f / planar
+    ang = np.linspace(0.0, 2.0 * np.pi, RAISED_RING_SAMPLES, endpoint=False)
+    us, vs = u + r_px * np.cos(ang), v + r_px * np.sin(ang)
+    h, w = frame.depth.shape[:2]
+    sx, sy = w / frame.width, h / frame.height  # the depth image may be smaller than the photo
+    inside = (us >= 0) & (us < frame.width) & (vs >= 0) & (vs < frame.height)
+    if inside.sum() < RAISED_RING_SAMPLES // 2:
+        return False
+    pts, rays, seen = [], [], []
+    for uu, vv in zip(us[inside], vs[inside]):
+        x, y = int(uu * sx), int(vv * sy)
+        patch = frame.depth[max(y - 1, 0):y + 2, max(x - 1, 0):x + 2]
+        d = patch[(patch > 0.1) & (patch < DEPTH_SATURATION_M)]
+        if d.size:
+            ray = pixel_to_world(uu, vv, 1.0, cam, frame.cam_q, frame.width, frame.height, frame.fov_deg) - cam
+            pts.append(cam + float(np.median(d)) * ray)  # planar depth: the point is linear in it
+            rays.append(ray)
+            seen.append(d)
+    need = max(6, int(np.ceil(RAISED_SHARE * inside.sum())))
+    if len(pts) < need:
+        return False
+    pts, rays = np.asarray(pts), np.asarray(rays)
+    half_step = 0.5 * depth_step(np.concatenate(seen))
+    tri = np.asarray(list(itertools.combinations(range(len(pts)), 3)))
+    a, b, c = pts[tri[:, 0]], pts[tri[:, 1]], pts[tri[:, 2]]
+    n = np.cross(b - a, c - a)
+    norm = np.linalg.norm(n, axis=1)
+    ok = norm > 1e-6
+    n, a = n[ok] / norm[ok, None], a[ok]
+    ok = np.abs(n[:, 2]) >= np.cos(np.radians(RAISED_MAX_SLOPE_DEG))  # roughly level, not a wall
+    if not ok.any():
+        return False
+    n, a = n[ok], a[ok]
+    dist = np.abs(np.einsum("tk,tpk->tp", n, pts[None, :, :] - a[:, None, :]))
+    tol = RAISED_FIT_M + half_step * np.abs(n @ rays.T)  # a half step along each ray, across each plane
+    flat = (dist <= tol).sum(axis=1) >= need
+    if not flat.any():
+        return False
+    # Any of those surfaces just below p: by a roof's edge the ground seen past it can hold more of the ring
+    n, a = n[flat], a[flat]
+    surface_down = a[:, 2] - (n[:, 0] * (p[0] - a[:, 0]) + n[:, 1] * (p[1] - a[:, 1])) / n[:, 2]  # each plane under p
+    above = surface_down - float(p[2])
+    lo, hi = BODY_ABOVE_SURFACE_M
+    low_enough = float(terrain.down_at(p[0], p[1])) - surface_down <= RAISED_MAX_M
+    return bool(np.any((above >= lo) & (above <= hi) & low_enough))
 
 
 def is_default_view(frame: Frame) -> bool:
@@ -125,11 +245,23 @@ def is_default_view(frame: Frame) -> bool:
 
 
 def highest_obstacle_down(frame: Frame, u: float, v: float, radius_m: float = VERIFY_RADIUS_M) -> Optional[float]:
-    """NED down of the highest surface within ``radius_m`` of pixel (u, v), from a nadir depth image."""
+    """NED down of the highest surface within ``radius_m`` of pixel (u, v), from a nadir depth image.
+
+    Ground beyond the depth camera's range (DEPTH_SATURATION_M) is unseen, not clear: whatever stands
+    there may be as high as the range allows, so that height is returned. (Until 2026-12-13 it counted
+    as no obstacle: a closer look from a survey photo 81 m above a landslide's roof came down to
+    LOOK_MIN_AGL_M, below the person standing on the roof, and hit her.)
+    """
+    return obstacle_top(frame, u, v, radius_m)[0]
+
+
+def obstacle_top(frame: Frame, u: float, v: float, radius_m: float = VERIFY_RADIUS_M):
+    """(``highest_obstacle_down``, whether that is only the range limit: all the ground there lay beyond
+    the depth camera's range, so nothing was measured)."""
     if not is_default_view(frame):  # planar depth is the vertical distance only for a nadir photo
-        return None
+        return None, False
     if frame.depth is None:
-        return None
+        return None, False
     d_center = frame.depth[int(np.clip(round(v), 0, frame.height - 1)), int(np.clip(round(u), 0, frame.width - 1))]
     rng = float(d_center) if 0.1 < d_center < DEPTH_SATURATION_M else 50.0
     f = frame.width / 2.0 / np.tan(np.radians(frame.fov_deg) / 2.0)
@@ -138,8 +270,11 @@ def highest_obstacle_down(frame: Frame, u: float, v: float, radius_m: float = VE
     patch = frame.depth[max(y - r_px, 0):y + r_px + 1, max(x - r_px, 0):x + r_px + 1]
     valid = patch[(patch > 0.1) & (patch < DEPTH_SATURATION_M)]
     if not valid.size:
-        return None
-    return float(frame.cam_pos[2] + valid.min())  # planar depth of a nadir camera ~ vertical distance
+        if np.any(patch >= DEPTH_SATURATION_M):  # all beyond the range: as high as an unseen surface can be
+            return float(frame.cam_pos[2] + DEPTH_SATURATION_M), True
+        return None, False
+    # planar depth of a nadir camera ~ vertical distance; ground beyond the range is lower than any valid point
+    return float(frame.cam_pos[2] + valid.min()), False
 
 
 def progress_along(path: List[List[float]], pos_ne, done_m: float, reach_m: float) -> float:
@@ -454,7 +589,10 @@ class SearchAgent(LowFlightMixin, Agent):
     3. takes up to ``verify_frames`` close-ups, the VLM looking at a full-resolution
        crop around the candidate, and reports the target only if a majority confirm
        it at ``min_confidence`` (a single noisy "yes" is not enough), located as the
-       mean of the confirming close-ups;
+       mean of the confirming close-ups; with ``zoom_view_m``, the close-ups after the
+       first are taken with the search camera's optical zoom, aimed at what the first
+       one found (or the candidate) so that about ``zoom_view_m`` of ground fills the
+       photo's width;
     4. climbs back, returns to where it left the path and flies on from there.
 
     Dismissed spots are not checked again. ``max_verifications`` bounds the
@@ -481,9 +619,13 @@ class SearchAgent(LowFlightMixin, Agent):
         dip: Optional[DipSettings] = None,
         look_around: Optional[LookAround] = None,
         damage_mapper: Optional[DamageMapper] = None,
+        zoom_view_m: Optional[float] = None,
     ):
         if look_around is not None and dip is None:
             raise ValueError("look-around happens at the bottom of a dip: it needs dip settings")
+        if zoom_view_m is not None and not verify:
+            raise ValueError("zoomed close-ups are part of the closer look: they need verify")
+        self.zoom_view_m = zoom_view_m
         self.name = name
         self.low = dip
         self.look = look_around
@@ -518,10 +660,16 @@ class SearchAgent(LowFlightMixin, Agent):
             "min_confidence": self.min_confidence,
             "frame_period_s": self.frame_period_s,
             "dedup_radius_m": self.dedup_radius_m,
-            "geolocate": "depth_or_terrain_ray",
+            "geolocate": GEOLOCATE,
             "verify": ({"candidate_confidence": self.candidate_confidence, "frames": self.verify_frames,
                         "max": self.max_verifications, "approach": "line_of_sight", "aim": "candidate",
-                        "rejoin": "where_left", "min_height_m": LOOK_MIN_AGL_M} if self.verify else False),
+                        "rejoin": "where_left", "min_height_m": LOOK_MIN_AGL_M,
+                        # since 2026-12-13: unseen ground is as high as the range allows (obstacle_top), and the
+                        # look point is measured again from there (_measure_again)
+                        "beyond_depth": {"assume": "highest_unseen", "measure_again": LOOK_MEASURE_AGAIN},
+                        # only with zoom, so old run hashes stay valid
+                        **({"zoom": {"view_m": self.zoom_view_m, "after_closeups": ZOOM_AFTER_CLOSEUPS}}
+                           if self.zoom_view_m else {})} if self.verify else False),
             **({"dip": self._lf_describe()} if self.low is not None else {}),  # old run hashes stay valid
             **({"look_around": self.look.describe()} if self.look is not None else {}),
             **({"damage_mapper": self.mapper.describe()} if self.mapper is not None else {}),
@@ -762,21 +910,44 @@ class SearchAgent(LowFlightMixin, Agent):
                                                note=last[1].description))
         self._lf_event(ctx, "look_around", at=[spot.n, spot.e], looks=la.steps, votes=len(best), confirmed=confirmed)
 
-    async def _aim_at(self, ctx: MissionContext, ned: np.ndarray) -> bool:
-        """Point the search camera at ``ned`` from where the drone is; True if it moved (the caller
-        points it back down), False if the candidate is about straight below or there is no gimbal."""
-        pos, q = ctx.pose()
+    @staticmethod
+    def _aim_angles(pos, q, ned) -> Optional[tuple]:
+        """Gimbal (tilt, pan) that points the search camera at ``ned`` from ``pos`` (attitude ``q``);
+        None if it is about straight below."""
         v = np.asarray(ned, float)[:3] - np.asarray(pos, float)[:3]
         h = float(np.hypot(v[0], v[1]))
         tilt = -math.degrees(math.atan2(float(v[2]), h))  # NED: v[2] > 0 is below the drone
         if tilt <= -90.0 + AIM_MIN_OFF_NADIR_DEG:
-            return False  # (nearly) straight down already
+            return None  # (nearly) straight down already
         pan = wrap_deg(math.degrees(math.atan2(v[1], v[0])) - yaw_deg_of(q))  # the gimbal pans around the drone
+        return tilt, pan
+
+    async def _aim_at(self, ctx: MissionContext, ned: np.ndarray) -> bool:
+        """Point the search camera at ``ned`` from where the drone is; True if it moved (the caller
+        points it back down), False if the candidate is about straight below or there is no gimbal."""
+        pos, q = ctx.pose()
+        angles = self._aim_angles(pos, q, ned)
+        if angles is None:
+            return False
         try:
-            await ctx.point_camera(tilt_deg=tilt, pan_deg=pan)
+            await ctx.point_camera(tilt_deg=angles[0], pan_deg=angles[1])
         except NotImplementedError:
             return False  # a context without a gimbal: look straight down, as before
         return True
+
+    async def _zoom_at(self, ctx: MissionContext, ned: np.ndarray) -> Optional[float]:
+        """Aim the search camera at ``ned`` and zoom in optically, so about ``zoom_view_m`` of ground
+        fills the photo's width (within the gimbal's limits); one move. The field of view it zoomed
+        to, or None if there is no gimbal."""
+        pos, q = ctx.pose()
+        rng = float(np.linalg.norm(np.asarray(ned, float)[:3] - np.asarray(pos, float)[:3]))
+        fov = math.degrees(2.0 * math.atan(self.zoom_view_m / 2.0 / max(rng, 1e-3)))
+        tilt, pan = self._aim_angles(pos, q, ned) or (-90.0, 0.0)
+        try:
+            g = await ctx.point_camera(tilt_deg=tilt, pan_deg=pan, fov_deg=fov)
+        except NotImplementedError:
+            return None
+        return float((g or {}).get("fov_deg", fov))
 
     def _is_new(self, ned: np.ndarray, known: List[np.ndarray]) -> bool:
         return all(np.linalg.norm(ned[:2] - k[:2]) > self.dedup_radius_m for k in known)
@@ -800,8 +971,13 @@ class SearchAgent(LowFlightMixin, Agent):
     def _look_point(self, m, frame: Frame, assessment: Assessment, ned: np.ndarray, survey_down: float):
         """Where a closer look at the candidate ``ned`` (seen in ``frame`` at ``assessment.pixel``) is
         taken from: (look point, its NED down, whether a fire's no-fly ceiling limited it). See ``_verify``."""
+        return self._look_plan(m, frame, assessment.pixel[0], assessment.pixel[1], ned, survey_down)[:3]
+
+    def _look_plan(self, m, frame: Frame, u: float, v: float, ned: np.ndarray, survey_down: float):
+        """``_look_point`` for the candidate at pixel (u, v) of ``frame``, and whether its height rests on
+        ground beyond the depth range (unmeasured: ``obstacle_top``)."""
         ground = float(ned[2])  # the candidate sits on the ground
-        top = highest_obstacle_down(frame, assessment.pixel[0], assessment.pixel[1])
+        top, unseen = obstacle_top(frame, u, v)
         height = LOOK_MIN_AGL_M
         if top is not None:
             height = max(height, ground - top + VERIFY_CLEARANCE_M)
@@ -812,8 +988,9 @@ class SearchAgent(LowFlightMixin, Agent):
         # Keep clear of whatever lies under the look point too (it is between the candidate and the camera's nadir).
         below = world_to_pixel([look[0], look[1], ground], cam, frame.cam_q, frame.width, frame.height, frame.fov_deg)
         if below is not None and 0 <= below[0] < frame.width and 0 <= below[1] < frame.height:
-            top_look = highest_obstacle_down(frame, below[0], below[1])
+            top_look, unseen_look = obstacle_top(frame, below[0], below[1])
             if top_look is not None and look[2] > top_look - VERIFY_CLEARANCE_M:
+                unseen = unseen or unseen_look
                 frac = float(np.clip((ground - (top_look - VERIFY_CLEARANCE_M)) / seen_from, frac, 1.0))
                 look = ned + frac * (cam - ned)
         look_down = max(float(look[2]), survey_down)  # never climb above the survey altitude to look
@@ -821,7 +998,35 @@ class SearchAgent(LowFlightMixin, Agent):
         limited = floor is not None and look_down > floor
         if limited:  # inside a fire's no-fly area: look from above its ceiling
             look_down = max(floor, survey_down)
-        return look, look_down, limited
+        return look, look_down, limited, unseen
+
+    async def _measure_again(self, ctx: MissionContext, ned: np.ndarray, look_down: float, survey_down: float) -> float:
+        """The look point was planned on ground beyond the depth range (as if something stood as high as the
+        range allows). From there the ground is in range: take a straight-down photo, plan the look on its
+        depth and come down the line of sight to it. Returns the look's NED down."""
+        m = ctx.mission
+        for _ in range(LOOK_MEASURE_AGAIN):
+            if ctx.should_stop():
+                break
+            here = await ctx.get_frame()
+            if here is None:
+                break
+            self._lf_observe(here)
+            px = world_to_pixel(ned, here.cam_pos, here.cam_q, here.width, here.height, here.fov_deg)
+            if px is None or not (0 <= px[0] < here.width and 0 <= px[1] < here.height):
+                break
+            if obstacle_top(here, px[0], px[1])[0] is None:  # nothing measured (no depth, or not straight down)
+                break
+            look, down, limited, unseen = self._look_plan(m, here, px[0], px[1], ned, survey_down)
+            if limited or down < look_down + 1.0:  # no lower than planned (NED: down grows downwards)
+                break
+            ctx.log("events", {"t": here.t_ns, "kind": "look_measured_again", "frame_id": here.frame_id,
+                               "height_m": float(ned[2]) - down, "was_m": float(ned[2]) - look_down})
+            await ctx.controller.goto([float(look[0]), float(look[1]), down], VERIFY_DESCENT_MPS)
+            look_down = down
+            if not unseen:
+                break
+        return look_down
 
     async def _verify(self, ctx: MissionContext, frame: Frame, assessment: Assessment, ned: np.ndarray,
                       survey_down: float) -> Optional[TargetReport]:
@@ -834,10 +1039,15 @@ class SearchAgent(LowFlightMixin, Agent):
         under the look point, and LOOK_MIN_AGL_M. There the search camera is pointed at the
         candidate (``_aim_at``), so it is in the middle of the close-ups, not where the survey
         photo saw it: a person at the edge of that photo would stay at the edge, cut off.
+
+        With ``zoom_view_m``, after the first (wide) close-up the camera is aimed at where that
+        close-up saw the person, or at the candidate if it saw nobody, and zoomed in optically
+        (``_zoom_at``): the close-ups after it are new, sharper photos, not enlargements.
         """
         m = ctx.mission
         ground = float(ned[2])  # the candidate sits on the ground
-        look, look_down, limited = self._look_point(m, frame, assessment, ned, survey_down)
+        look, look_down, limited, unseen = self._look_plan(m, frame, assessment.pixel[0], assessment.pixel[1], ned,
+                                                           survey_down)
         pos, _ = ctx.pose()
         ctx.log("events", {"t": frame.t_ns, "kind": "verify_start", "candidate": [float(v) for v in ned],
                            "confidence": assessment.confidence, "height_m": ground - look_down,
@@ -850,14 +1060,21 @@ class SearchAgent(LowFlightMixin, Agent):
             level = min(level, self._survey_down_between(pos, look))
         await ctx.controller.goto([float(look[0]), float(look[1]), level], m.max_speed_mps)
         await ctx.controller.goto([float(look[0]), float(look[1]), look_down], VERIFY_DESCENT_MPS)
+        if unseen and not limited:
+            look_down = await self._measure_again(ctx, ned, look_down, survey_down)
         need = self.verify_frames // 2 + 1  # majority of the close-ups
         yes: List[Any] = []  # (ned, assessment, frame) of confirming close-ups
         looks = 0
         best_conf = 0.0
         last_t = frame.t_ns
         aimed = await self._aim_at(ctx, ned)
+        near = lambda p: np.linalg.norm(p[:2] - ned[:2]) <= 2 * VERIFY_RADIUS_M + self.dedup_radius_m
+        more = lambda: looks < self.verify_frames and len(yes) < need and (looks - len(yes)) <= self.verify_frames - need
+        look_at = ned  # where the close-ups are aimed: the candidate, then what the zoom was aimed at
+        wide_fov: Optional[float] = None
+        zoom_fov: Optional[float] = None
         try:
-            while looks < self.verify_frames and len(yes) < need and (looks - len(yes)) <= self.verify_frames - need:
+            while more():
                 if ctx.should_stop():
                     break
                 close = await ctx.get_frame()
@@ -867,17 +1084,32 @@ class SearchAgent(LowFlightMixin, Agent):
                 self._lf_observe(close)
                 looks += 1
                 last_t = close.t_ns
-                px = world_to_pixel(ned, close.cam_pos, close.cam_q, close.width, close.height, close.fov_deg)
+                px = world_to_pixel(look_at, close.cam_pos, close.cam_q, close.width, close.height, close.fov_deg)
                 inside = px is not None and 0 <= px[0] < close.width and 0 <= px[1] < close.height
                 close.focus = (px[0], px[1]) if inside else (close.width / 2.0, close.height / 2.0)
                 a, _ = await self._assess(ctx, close, phase="verify")
                 best_conf = max(best_conf, a.confidence if a.target_found else 0.0)
-                if a.target_found and a.pixel and a.confidence >= self.min_confidence:
-                    at = geolocate(close, a.pixel[0], a.pixel[1], m.ground_down_m, m.terrain)
-                    if at is not None and np.linalg.norm(at[:2] - ned[:2]) <= 2 * VERIFY_RADIUS_M + self.dedup_radius_m:
-                        yes.append((at, a, close))
+                seen = None  # where this close-up saw the person, if it did
+                if a.target_found and a.pixel:
+                    seen = geolocate(close, a.pixel[0], a.pixel[1], m.ground_down_m, m.terrain)
+                    seen = seen if seen is not None and near(seen) else None
+                if seen is not None and a.confidence >= self.min_confidence:
+                    yes.append((seen, a, close))
+                if (self.zoom_view_m and zoom_fov is None and looks == ZOOM_AFTER_CLOSEUPS and more()
+                        and not ctx.should_stop()):
+                    # Zoom in on what this close-up found if that is the candidate (within VERIFY_RADIUS_M),
+                    # else on the candidate: a wide close-up may show someone else nearby. Votes for anyone
+                    # else are dropped; the zoomed close-ups judge the spot zoomed on.
+                    wide_fov = close.fov_deg
+                    on = lambda p: np.linalg.norm(np.asarray(p)[:2] - ned[:2]) <= VERIFY_RADIUS_M
+                    look_at = seen if seen is not None and on(seen) else ned
+                    yes = [y for y in yes if np.linalg.norm(y[0][:2] - look_at[:2]) <= VERIFY_RADIUS_M]
+                    if more():
+                        zoom_fov = await self._zoom_at(ctx, look_at)
         finally:
-            if aimed:
+            if zoom_fov is not None:  # back to straight down and zoomed out for the survey
+                await ctx.point_camera(tilt_deg=-90.0, pan_deg=0.0, fov_deg=wide_fov)
+            elif aimed:
                 await ctx.point_camera(tilt_deg=-90.0, pan_deg=0.0)  # back to straight down for the survey
         found: Optional[TargetReport] = None
         if len(yes) >= need:
@@ -887,7 +1119,8 @@ class SearchAgent(LowFlightMixin, Agent):
                                  source=self.reasoner.name, frame_id=last[2].frame_id, t_ns=last[2].t_ns,
                                  note=last[1].description)
         ctx.log("events", {"t": last_t, "kind": "verify_end", "confirmed": found is not None,
-                           "confidence": best_conf, "looks": looks, "votes": len(yes)})
+                           "confidence": best_conf, "looks": looks, "votes": len(yes),
+                           **({"zoom_fov_deg": round(zoom_fov, 2)} if zoom_fov is not None else {})})
         return found
 
 
@@ -900,7 +1133,7 @@ def decision_record(frame: Frame, assessment: Assessment, usage: UsageStats) -> 
         "description": assessment.description, "hazards": assessment.hazards,
         "next_action": assessment.next_action,
     }
-    for k in ("error", "point_raw"):
+    for k in ("error", "point_raw", "point_outside"):
         if k in raw:
             out[k] = raw[k]
     rec = {

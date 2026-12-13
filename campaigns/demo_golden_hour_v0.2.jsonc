@@ -1,0 +1,10 @@
+// DEMO, not part of the benchmark: the team run that the demo movie "The Golden Hour" re-enacts since 2026-12-10
+// (tools/demo_movie, docs/demo_movie.md): golden_hour_02, with the water-bombing helicopter's closed corridor and
+// no height rule over the fire. One seed; the movie uses exactly this run. (demo_golden_hour: golden_hour_01, the
+// cut before.)
+{
+  "name": "demo_golden_hour_v0.2",
+  "sim_config_dir": "../sim_config",
+  "scenarios": ["../scenarios/demo/golden_hour_02.jsonc"],
+  "seeds": 1
+}

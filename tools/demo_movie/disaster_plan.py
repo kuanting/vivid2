@@ -219,13 +219,17 @@ def drone_follow(sh: Shots, rig: Rig2, sid: str, story: Story, spot: Sequence[fl
     target = np.array([sn, se, g - 0.8])
     p_start = tr.pose_at(t0 - 15.0)[0]
     frames, eyes, tgts = [], [], []
+    b0 = None
     for k in range(9):
         t = t0 + (t1 - t0) * k / 8
         dp = tr.pose_at(t)[0]
         v = np.array([dp[0] - sn, dp[1] - se])
-        if np.linalg.norm(v) < 3.0:  # right above it: stay on the side it came from
-            v = np.array([p_start[0] - sn, p_start[1] - se])
-        b = math.atan2(v[1], v[0]) + math.radians(orbit_deg * k / 8)
+        if np.linalg.norm(v) >= 3.0:
+            b0 = math.atan2(v[1], v[0])
+        elif b0 is None:  # right above it from the start: the side it came from
+            b0 = math.atan2(p_start[1] - se, p_start[0] - sn)
+        # (right above it later: keep the last bearing; the side it came from can be behind, a whip pan)
+        b = b0 + math.radians(orbit_deg * k / 8)
         eye = dp + np.array([back * math.cos(b), back * math.sin(b), -up])
         eye[2] = min(eye[2], rig.g.down(eye[0], eye[1]) - 2.0)
         ud = (dp - eye) / np.linalg.norm(dp - eye)
@@ -386,9 +390,22 @@ def landslide_subjects(story: Story) -> Dict[str, Any]:
         if rep is not None:
             near_target = min(story.run.meta["targets"],
                               key=lambda t: math.hypot(t["ned"][0] - rep["ned"][0], t["ned"][1] - rep["ned"][1]))["id"]
-    empty = next((v for v in story.looks if v["found"] is None and not v.get("confirmed")), None)
+    # a closer look that found nobody: best one after a sighting of nothing (no person in that photo), not a
+    # person the AI model placed in the wrong spot (2026-12-13: it saw the driver again, its point off the photo)
+    empties = [v for v in story.looks if v["found"] is None and not v.get("confirmed")]
+    empty = next((v for v in empties if not _people_in(story, v.get("frame_id"))), empties[0] if empties else None)
     return {"main": found[0], "second": found[1] if len(found) > 1 else None, "near": near,
-            "near_target": near_target, "empty": empty}
+            "near_target": near_target, "empty": empty,
+            "empty_seen": _people_in(story, empty.get("frame_id")) if empty is not None else []}
+
+
+def _people_in(story: Story, frame_id: Optional[int]) -> List[str]:
+    """The people visible in a photo (its ground truth); every person when the photo is unknown."""
+    try:
+        rec = story.run.frame(frame_id)
+    except KeyError:
+        return [t["id"] for t in story.run.meta["targets"]]
+    return [a["object_id"] for a in rec.get("gt", []) if a.get("visible_px", 0) > 0]
 
 
 def landslide_plans(story: Story, before_meta: Optional[Dict[str, Any]] = None) -> Tuple[Dict[str, Any], Dict[str, Any]]:

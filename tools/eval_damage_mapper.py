@@ -136,9 +136,11 @@ def _pose_frame(rec: Dict[str, Any]) -> Frame:
 
 
 def evaluate(run_dir: Path, mapper: VLMDamageMapper, out_root: Path, concurrency: int = 1, dry_run: bool = False,
-             save_sent: bool = False, log=print) -> Dict[str, Any]:
+             save_sent: bool = False, log=print, meta: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+    """``meta``: the run's meta.json with a damage task given to it (default: the run's own), e.g. the film's
+    fire map of a run flown without one (tools/demo_movie/fire_map.py)."""
     run_dir = Path(run_dir)
-    meta = json.loads((run_dir / "meta.json").read_text(encoding="utf-8"))
+    meta = meta or json.loads((run_dir / "meta.json").read_text(encoding="utf-8"))
     if not meta.get("damage"):
         raise SystemExit(f"{run_dir} has no damage task")
     if (meta.get("frame_bank") or {}).get("mode") != "rgbd":
@@ -177,13 +179,16 @@ def evaluate(run_dir: Path, mapper: VLMDamageMapper, out_root: Path, concurrency
         log(f"  wrote what would be sent for {len(picked)} photos to {sent_dir}")
         return {}
     damage, decisions = [], []
+    # a team's report goes out through the drone whose photo it cites, as in flight (team_runtime.report_damage)
+    owner = {f["frame_id"]: f.get("drone") for f in frames} if meta.get("team") else {}
+    by = lambda r: {"drone": owner[r.frame_id]} if owner.get(r.frame_id) else {}
     for rec, reports, usage, out in sorted(looked, key=lambda x: x[0]["frame_id"]):
         decisions.append({"t": rec["t"], "frame_id": rec["frame_id"], "layer": "damage_mapper", "output": out,
                           "latency_s": usage.latency_s, "input_tokens": usage.input_tokens,
                           "output_tokens": usage.output_tokens, "cost_usd": usage.cost_usd, "model": usage.model})
-        damage += [{"t": rec["t"], "t_report": rec["t"], **damage_record(r)} for r in reports]
+        damage += [{"t": rec["t"], "t_report": rec["t"], **by(r), **damage_record(r)} for r in reports]
     end_t = max((f["t"] for f in frames), default=0)
-    damage += [{"t": r.t_ns, "t_report": end_t, **damage_record(r)} for r in mapper.finish(mission)]
+    damage += [{"t": r.t_ns, "t_report": end_t, **by(r), **damage_record(r)} for r in mapper.finish(mission)]
     out_meta = {**meta, "mode": "open_loop", "source_run": str(run_dir),
                 "agent": {"agent": f"damage_mapper:{mapper.provider.model}", "damage_mapper": mapper.describe()}}
     (out_dir / "meta.json").write_text(json.dumps(out_meta, indent=2), encoding="utf-8")

@@ -3,6 +3,7 @@ import json
 import math
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
@@ -158,9 +159,47 @@ def test_map_view_is_north_up():
 
 def test_golden_plan_shot_lengths_match_the_edit():
     from demo_movie.golden_plan import FRAMES
-    # the edit uses: S03a 55 (+8 black), S10 90, S12 45, S14 120 of the rendered frames
-    assert FRAMES["S03a"] >= 55 and FRAMES["S10"] >= 90
+    # the edit uses: S03a 55 (+8 black), S12 45 of the rendered frames, and S14 and H1 whole
+    assert FRAMES["S03a"] >= 55
     assert FRAMES["S12"] >= 45 and FRAMES["S14"] >= 120
+    assert "S10" not in FRAMES  # the dip between the crowns was cut (2026-12-10)
+
+
+def test_no_fly_words_and_volumes():
+    from demo_movie import data_shots as ds
+    from demo_movie import edit
+    from demo_movie.golden_plan import CLOSED_TOP_AGL_M, map_hfov, nofly_actors
+
+    closed = {"polygon_ne": [[0, 0], [20, 0], [20, 30], [0, 30]], "closed": True}
+    ceiling = {"polygon_ne": [[0, 0], [20, 0], [20, 30], [0, 30]], "ceiling_agl_m": 30}
+    assert ds.nofly_label(closed) == "NO-FLY · HELICOPTER" and ds.nofly_label(ceiling) == "NO-FLY < 30 m"
+    assert "helicopter" in edit.nofly_words(closed) and edit.nofly_words(ceiling) == "no-fly below 30 m"
+
+    class Flat:
+        model = SimpleNamespace(down_at=lambda n, e: np.zeros_like(np.asarray(n, float)))
+
+        def down(self, n, e):
+            return 0.0
+
+    vol = nofly_actors(Flat(), closed, "NoFly0")
+    assert [a["name"] for a in vol][:3] == ["NoFly0", "NoFly0Post0", "NoFly0Edge0"] and len(vol) == 9
+    assert all(a["hidden"] for a in vol)
+    assert vol[0]["scale"][2] == pytest.approx(CLOSED_TOP_AGL_M + 10)  # a closed area is drawn tall
+    assert nofly_actors(Flat(), ceiling, "NoFly0")[0]["scale"][2] == pytest.approx(40)
+    assert map_hfov((300, 330)) == pytest.approx(24.0)  # the search area alone fits the default
+    assert map_hfov((420, 330)) > 24.0  # a helicopter south of it widens the map
+
+
+def test_front_band_takes_the_front_fires_in_the_search_area():
+    from demo_movie.story import front_band
+
+    meta = {"search_area": {"polygon_ne": [[-100, -100], [100, -100], [100, 100], [-100, 100]]},
+            "fires": [{"ned": [-50, 40, 0], "description": "front"}, {"ned": [50, 60, 0], "description": "front"},
+                      {"ned": [-150, 50, 0], "description": "front, outside the area"},
+                      {"ned": [0, -60, 0], "description": "spot fire ahead of the front"}]}
+    band = front_band(meta)
+    assert band.min(0) == pytest.approx([-60, 10]) and band.max(0) == pytest.approx([60, 90])
+    assert front_band({"search_area": meta["search_area"], "fires": []}) is None
 
 
 # -- the disaster films ---------------------------------------------------------------------------
@@ -235,6 +274,25 @@ def test_pick_eye_avoids_the_wall_and_keeps_ground_behind():
     assert not (20 <= eye[1] <= 40)   # not on the far side of the wall
     assert math.hypot(eye[0], eye[1]) == pytest.approx(30.0)
 
+
+
+def test_drone_follow_keeps_its_side_when_the_drone_is_over_the_spot(monkeypatch):
+    """A closer look whose drone is right above the spot at one key, having come from the far side 15 s earlier:
+    the camera stays on the side of the other keys (it swung round for that key: a whip pan)."""
+    from types import SimpleNamespace
+    from demo_movie import disaster_plan as dp
+
+    class Track:
+        def pose_at(self, t):
+            n = 20.0 if t < 0 else (0.0 if abs(t - 6.0) < 0.5 else -5.0)  # from the north; south; over it at 6 s
+            return np.array([n, 0.0, -20.0]), np.array([1.0, 0.0, 0.0, 0.0])
+
+    monkeypatch.setattr(dp, "flight", lambda *a, **k: {})
+    story = SimpleNamespace(run=SimpleNamespace(tracks={dp.DRONE: Track()}))
+    sh = dp.Shots("landslide", {})
+    dp.drone_follow(sh, dp.Rig2(_Ground()), "L11", story, (0.0, 0.0), 0.0, 8.0)
+    yaws = np.unwrap(np.radians([r[2] for r in sh.shots[-1]["camera"]["transform"]["rot"]]))
+    assert np.degrees(yaws.max() - yaws.min()) < 10.0
 
 def _lane_run(tmp_path):
     """One drone flying a lane north (n 0 -> 60 m at 1 m/s), then back south; a closer look at 8-12 s."""
@@ -325,6 +383,19 @@ def test_films_name_no_model_and_damage_words():
     assert found_clue(run, ("Pack1", "Skis1")) == "Skis1"
 
 
+def test_films_name_no_photo_interval():
+    import re
+    from demo_movie import disaster_edit
+    # how often a stack takes photos is its own setting and depends on the hardware: captions don't name it
+    interval = re.compile(r"photo every|every \d+(\.\d+)? ?s(ec|econds?)?\b|every second", re.I)
+    films = sorted(Path(disaster_edit.__file__).parent.glob("*.py"))
+    assert len(films) > 6
+    for f in films:
+        code = [l.split("#")[0] for l in f.read_text(encoding="utf-8").splitlines()]
+        strings = [l for l in code if '"' in l and '"""' not in l]
+        assert not [l for l in strings if interval.search(l)], f.name
+
+
 def test_placed_keeps_a_slope_laid_targets_roll_and_pitch():
     from demo_movie import planlib as pl
 
@@ -334,3 +405,186 @@ def test_placed_keeps_a_slope_laid_targets_roll_and_pitch():
     laid = pl.placed({"id": "Hiker2", "asset": "A", "ned": [1, 2, -3], "yaw_deg": 40, "rpy_deg": [5.7, -6.3, 40.0]},
                      "/Game/T")
     assert laid["rotation"] == [5.7, -6.3, 40.0]  # an Unreal rotator's roll, pitch, yaw are the NED ones
+
+
+def test_a_find_below_the_reporting_confidence_reads_not_sure():
+    from demo_movie.edit import below_report
+
+    w = {"description": "possibly the injured man", "confidence": 0.45, "found": True, "pixel": [866, 101]}
+    out = below_report(w, 0.6)
+    assert out["found"] is False and "not sure" in out["verdict"] and out["pixel"] == [866, 101]
+    assert below_report(dict(w, confidence=0.8), 0.6)["found"] is True
+    assert below_report(None, 0.6) is None
+
+
+def test_the_counter_example_is_the_most_confident_false_alarm():
+    from demo_movie.edit import false_alarm
+
+    run = SimpleNamespace(meta={"targets": [{"id": "Hiker1", "ned": [0, 0, 0]}], "success": {"localization_tolerance_m": 10}},
+                          reports=lambda: [{"ned": [3, 0, 0], "confidence": 0.9}, {"ned": [50, 0, 0], "confidence": 0.4},
+                                           {"ned": [0, 60, 0], "confidence": 0.7}])
+    assert false_alarm(run)["ned"] == [0, 60, 0]
+    assert false_alarm(SimpleNamespace(meta=run.meta, reports=lambda: [{"ned": [1, 1, 0], "confidence": 0.9}])) is None
+
+
+def test_the_film_draws_the_segmentation_box_which_stays_on_the_target():
+    from demo_movie.run_data import gt_box
+
+    # golden_hour_02 frame 92, fetched running: the annotation box is 80 px below Chen, the segmentation's on him
+    g = {"object_id": "Hiker1", "bbox": [848, 161, 888, 201], "bbox_vis": [846.0, 85.0, 879.0, 117.0], "visible_px": 375}
+    assert gt_box(g) == [846.0, 85.0, 879.0, 117.0]
+    assert gt_box({"bbox": [1, 2, 3, 4], "bbox_vis": None}) == [1, 2, 3, 4]  # nothing visible: the annotation
+
+
+
+def test_the_last_card_shows_complete_boards_by_kind_of_ai_and_no_model_names():
+    from demo_movie.data_shots import Leaderboard, board_summary
+
+    def row(agent, overall, found, total, runs=4, of=4):
+        return {"agent": agent, "model": "Some Model 9", "overall": overall, "found": found, "total": total,
+                "runs": runs, "of": of}
+
+    boards = [({"env": "ForestSAR"}, [row("ai_pilot-x", 47.4, 5, 9, runs=3), row("coverage_yolo-yolox-s-verify", 13.1, 1, 12),
+                                       row("coverage_yolo-yolox-s", 10.7, 1, 12), row("coverage_gt", 98.1, 12, 12)]),
+              ({"env": "Landslide"}, [row("vlm-x", 24.9, 0, 16), row("coverage_yolo-yolox-s", 3.4, 0, 16),
+                                       row("coverage_gt", 96.3, 16, 16)])]
+    s = board_summary(boards)
+    assert s[0] == {"env": "ForestSAR", "model": None,  # 3 of 4 runs: not on the board yet
+                    "detector": {"found": 1, "total": 12, "overall": 13.1}, "oracle": {"found": 12, "total": 12, "overall": 98.1}}
+    assert s[1]["model"] == {"found": 0, "total": 16, "overall": 24.9}
+    assert "Some Model" not in repr(s)  # films don't name models
+    img = Leaderboard(s, 240, "note").frame(200)
+    assert img.shape == (1080, 1920, 3) and img.mean() > 16
+
+
+def test_the_helicopter_shot_ends_on_all_four_corner_posts():
+    from demo_movie.golden_plan import H1_FOCAL_MM, project_ned, reveal_view
+
+    class Flat:
+        def down(self, n, e):
+            return 0.0
+
+    zone = {"polygon_ne": [[-245, 55], [-162, 55], [-162, 160], [-245, 160]], "closed": True}
+    drone, heli = np.array([-150.0, 90.0, -40.0]), np.array([-190.0, 100.0, -42.0])
+    u = (heli[:2] - drone[:2]) / np.linalg.norm(heli[:2] - drone[:2])
+    side = np.array([-u[1], u[0]])
+    eye, tgt = reveal_view(Flat(), zone, [drone, heli], u, side, drone, H1_FOCAL_MM)
+    for n_, e_ in [(-245, 55), (-162, 55), (-162, 160), (-245, 160)]:
+        for z in (0.0, -45.0):
+            x, y = project_ned(eye, tgt, np.array([n_, e_, z]), H1_FOCAL_MM)
+            assert 0 < x < 1920 and 0 < y < 1080
+    x, y = project_ned(eye, tgt, drone, H1_FOCAL_MM)
+    assert 0 < x < 1920 and 0 < y < 1080
+
+
+def test_the_lock_on_closes_in_on_the_person():
+    from demo_movie.disaster_shots import LockOn
+
+    plan = {"actors": [{"name": "Cam", "focal_mm": 50.0}],
+            "shots": [{"id": "S14", "camera": {"actor": "Cam", "transform": {
+                "frames": [0, 100], "loc": [[0, 0, 0], [0, 0, 0]], "rot": [[0, 0, 0], [0, 0, 0]]}}}]}
+    base = SimpleNamespace(n=100, frame=lambda i: np.zeros((1080, 1920, 3), np.uint8))
+    lo = LockOn(base, plan, "S14", head_ue=[2000, 0, 80], feet_ue=[2000, 0, -80], label="Lin", start=20, settle=40)
+    assert lo.box(10) is None
+    w = lambda b: b[2] - b[0]
+    assert w(lo.box(20)) == pytest.approx(3 * w(lo.box(90)))  # three times her size, then settled on her
+    cx = (lo.box(90)[0] + lo.box(90)[2]) / 2
+    assert cx == pytest.approx(960, abs=1)
+    assert lo.frame(90).any()
+
+
+# -- optical zoom vs the film's own enlargement ------------------------------------------------------
+
+def _zoomed_look_run(tmp_path):
+    """The single-drone run with three photos in its first closer look: the survey sighting, a wide close-up
+    (more confident) and a close-up the camera zoomed in on (25 degrees)."""
+    root = _single_drone_run(tmp_path)
+    t0, s = 5_000_000_000, 10**9
+    meta = json.loads((root / "meta.json").read_text())
+    meta["mission_spec"] = {"camera": {"width": 1920, "height": 1440, "fov_deg": 80.0}}
+    (root / "meta.json").write_text(json.dumps(meta))
+    gt = [{"object_id": "Trapped1", "bbox": [900, 700, 1000, 760], "visible_px": 900}]
+    frames = [{"t": t0 + s // 2, "frame_id": 4, "camera": "Payload", "fov_deg": 80.0, "gt": gt, "rgb": "frames/4.jpg"},
+              {"t": t0 + 13 * s // 10, "frame_id": 5, "camera": "Payload", "fov_deg": 80.0, "gt": gt, "rgb": "frames/5.jpg"},
+              {"t": t0 + 16 * s // 10, "frame_id": 6, "camera": "Payload", "fov_deg": 25.0, "gt": gt, "rgb": "frames/6.jpg",
+               "gimbal": {"tilt_deg": -60.0, "pan_deg": 10.0, "fov_deg": 25.0}}]
+    (root / "frames.jsonl").write_text("\n".join(json.dumps(f) for f in frames))
+    decisions = [{"t": f["t"], "frame_id": f["frame_id"], "layer": "reasoner",
+                  "output": {"target_found": True, "confidence": c, "pixel": [950, 730], "description": "a person"}}
+                 for f, c in zip(frames, (0.5, 0.95, 0.8))]
+    (root / "decisions.jsonl").write_text("\n".join(json.dumps(d) for d in decisions))
+    return root
+
+
+def test_the_found_shot_prefers_the_optically_zoomed_close_up(tmp_path):
+    from demo_movie.disaster_edit import best_found_frame, look_zoom
+    from demo_movie.story import build_story
+    story = build_story(load_run(_zoomed_look_run(tmp_path)), people=None)
+    f = story.finds["Trapped1"]
+    assert best_found_frame(story, "Trapped1", f.verify["start"], f.report_rt + 1) == 6  # not the more confident 5
+    want = math.tan(math.radians(40)) / math.tan(math.radians(12.5))
+    assert look_zoom(story, f.verify) == pytest.approx(want)
+    assert look_zoom(story, story.looks[1]) is None  # the second look took no zoomed photo
+
+
+def test_zoom_tags_tell_optical_zoom_from_an_enlarged_photo(tmp_path, monkeypatch):
+    from demo_movie import data_shots as ds
+    run = load_run(_zoomed_look_run(tmp_path))
+    assert ds.photo_zoom(run, run.frame(5)) == (pytest.approx(1.0), 80.0)
+    optical, fov = ds.photo_zoom(run, run.frame(6))
+    assert optical == pytest.approx(math.tan(math.radians(40)) / math.tan(math.radians(12.5))) and fov == 25.0
+    said = []
+    monkeypatch.setattr(ds.ty, "text", lambda img, xy, s, *a, **k: said.append(s))
+    img = np.zeros((ds.H, ds.W, 3), np.uint8)
+    ds.zoom_tag(img, 1.0, optical, fov, 1.25)
+    ds.zoom_tag(img, 1.0, 1.0, 80.0, 3.2)
+    ds.zoom_tag(img, 1.0, 1.0, 80.0, 1.1)  # hardly enlarged: no tag
+    assert said == [f"OPTICAL ZOOM {optical:.1f}× · 25° field of view", "DIGITAL ZOOM 3.2× · the photo enlarged"]
+    # the film hardly enlarges a photo the camera zoomed in on, and keeps enlarging unzoomed ones
+    monkeypatch.setattr(ds.cv2, "imread", lambda p, *a: np.zeros((1440, 1920, 3), np.uint8))
+    assert ds.DetectionZoom(run, 6, "Trapped1", 30, zoom_to=3.0).zoom_to == ds.OPTICAL_ENLARGE_MAX
+    assert ds.DetectionZoom(run, 5, "Trapped1", 30, zoom_to=3.0).zoom_to == 3.0
+
+
+def test_the_empty_look_is_a_sighting_of_nobody_not_a_person_placed_wrong():
+    from demo_movie.disaster_plan import landslide_subjects
+
+    frames = {20: [{"object_id": "Driver1", "visible_px": 628}], 46: []}
+
+    class Run:
+        meta = {"targets": [{"id": "Driver1", "ned": [0, 0, 0]}, {"id": "Roof1", "ned": [50, 0, 0]}]}
+
+        def frame(self, fid):
+            if fid not in frames:
+                raise KeyError(fid)
+            return {"frame_id": fid, "gt": frames[fid]}
+
+        def reports(self):
+            return []
+
+    looks = [{"start": 10.0, "found": "Roof1", "confirmed": True, "frame_id": 7},
+             {"start": 170.0, "found": None, "confirmed": False, "frame_id": 20},
+             {"start": 306.0, "found": None, "confirmed": False, "frame_id": 46}]
+    story = SimpleNamespace(finds={"Roof1": None}, looks=looks, run=Run())
+    sub = landslide_subjects(story)
+    assert sub["empty"]["frame_id"] == 46 and sub["empty_seen"] == []
+    # only the misplaced sighting: it is still shown, with what it really was
+    story.looks = looks[:2]
+    sub = landslide_subjects(story)
+    assert sub["empty"]["frame_id"] == 20 and sub["empty_seen"] == ["Driver1"]
+
+
+@pytest.mark.parametrize("target", [(1110, 253), (1910, 10), (10, 1430), (960, 720), (40, 700)])
+def test_a_zoom_keeps_its_target_on_screen_from_the_first_frame(target):
+    """The belongings shot's sleeping bag sat near the top of an oblique photo: the zoom moved its centre in
+    photo pixels while the enlargement grew, and the bag left the screen until the zoom was nearly done."""
+    from demo_movie import data_shots as ds
+    iw, ih = 1920, 1440
+    for zoom_to in (4.0, 1.3):
+        for k in range(21):
+            zt = k / 20
+            z = 1.0 + (zoom_to - 1.0) * zt
+            u, v = ty.cover_map(iw, ih, ty.W, ty.H, ds.zoom_center(iw, ih, target, zt, z), z)(*target)
+            assert 0 <= u <= ty.W and 0 <= v <= ty.H, (zoom_to, zt, u, v)
+        cx, cy = ds.zoom_center(iw, ih, target, 1.0, zoom_to)
+        assert (cx, cy) == pytest.approx(target)

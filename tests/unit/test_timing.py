@@ -256,12 +256,29 @@ def test_without_lockstep_the_simulator_is_paused_while_a_frame_is_recorded(bloc
     ctx, rec = _context(blocks_run, tmp_path, world)
     assert asyncio.run(ctx.get_frame()) is not None and asyncio.run(ctx.get_frame()) is not None
     rec.close()
-    # 1st frame: the lockstep attempt fails (logged once), the sim is resumed, then a running capture;
-    # from then on only running captures, each recorded paused
-    assert world.calls == ["pause", "resume", "capture", "pause", "resume", "capture", "pause", "resume"]
+    # 1st frame: every lockstep try fails (each resumes the sim; the last is logged as the loss), then a
+    # running capture; from then on only running captures, each recorded paused
+    from vivid2.runner import LOCKSTEP_TRIES
+
+    assert world.calls == ["pause", "resume"] * LOCKSTEP_TRIES + ["capture", "pause", "resume", "capture", "pause", "resume"]
     log = RunLog.load(tmp_path / "ctx")
-    assert [e["kind"] for e in log["events"]] == ["lockstep_unavailable"]
+    assert [e["kind"] for e in log["events"]] == ["lockstep_retry"] * (LOCKSTEP_TRIES - 1) + ["lockstep_unavailable"]
     assert [f["capture_s"] for f in log["frames"]] == [pytest.approx(1.2)] * 2  # the transfer took mission time
+    assert [f.get("running") for f in log["frames"]] == [True, True]
+
+
+def test_a_run_that_lost_lockstep_says_so_in_its_result(tmp_path):
+    from vivid2.runner import capture_warning
+
+    log = RunLog(tmp_path, meta={"t0_ns": 10_000_000_000, "team": {"mode": "central"},
+                                 "frame_timing": {"lockstep": False}},
+                 streams={"events": [{"t": 40_000_000_000, "kind": "lockstep_unavailable"}],
+                          "frames": [{"t": 30_000_000_000, "batch": 3}, {"t": 41_000_000_000, "batch": None},
+                                     {"t": 42_000_000_000, "running": True}]})
+    w = capture_warning(log)
+    assert w.startswith("lockstep lost at t=30 s: 2 of 3 photos fetched with the simulator running") and "re-run" in w
+    log.meta["frame_timing"]["lockstep"] = True
+    assert capture_warning(log) is None
 
 
 def test_a_clock_that_cannot_pause_is_logged_once_and_runs_on(blocks_run, tmp_path):

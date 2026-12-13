@@ -377,6 +377,10 @@
           "pixels-as-float": false,
           "compress": false,
           "target-gamma": 2.5,
+          // no depth of field (SIM_VERSION 11): Unreal's cine camera behind every capture defaults to f/2 focused
+          // at 1 km, so zoomed photos (a long lens) blurred a person 57 m away (Laplacian variance 5.6 instead
+          // of 491). 0 turns depth of field off, as on a small-sensor drone camera, sharp past a few metres.
+          "depth-of-field-focal-region": 0,
           // auto exposure, as on a real camera: the project default is a fixed exposure set for noon,
           // which renders dusk scenes almost black (histogram method). Unreal adapts by speed x frame time on
           // each capture, so a game running at hundreds of fps adapts very slowly: packaged builds cap the

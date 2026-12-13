@@ -181,11 +181,16 @@ def parse_assessment(out: Any, width: int, height: int) -> Assessment:
         raise ValueError("reply has no target_found field")
     found = _as_bool(out["target_found"])
     pixel = None
+    raw = out
     pt = out.get("point")
     if found and isinstance(pt, (list, tuple)) and len(pt) == 2:
         u, v = _as_float(pt[0], -1.0), _as_float(pt[1], -1.0)
-        if u >= 0 and v >= 0:
+        if 0 <= u <= 1000 and 0 <= v <= 1000:
             pixel = (u / 1000.0 * width, v / 1000.0 * height)
+        elif u >= 0 and v >= 0:
+            # off the 0-1000 grid, i.e. off the image (a model once gave x 1245 for a person at 885): not a
+            # point. Kept for the record, and scored as a point that missed (metrics.reasoning).
+            raw = {**out, "point_outside": [u, v]}
     hazards = out.get("hazards")
     action = out.get("next_action")
     return Assessment(
@@ -195,7 +200,7 @@ def parse_assessment(out: Any, width: int, height: int) -> Assessment:
         description=str(out.get("description") or ""),
         hazards=[str(h) for h in hazards] if isinstance(hazards, list) else [],
         next_action=action if action in NEXT_ACTIONS else "continue",
-        raw=out,
+        raw=raw,
     )
 
 

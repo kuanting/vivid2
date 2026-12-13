@@ -43,8 +43,9 @@ def decision(story: Story, frame_id: Optional[int]) -> Optional[Dict[str, Any]]:
 
 
 def best_found_frame(story: Story, tid: str, lo: float, hi: float) -> Optional[int]:
-    """The photo in [lo, hi] run seconds showing ``tid`` that Claude called a find most confidently."""
-    best, best_c = None, -1.0
+    """The photo in [lo, hi] run seconds showing ``tid`` that Claude called a find: the one the camera
+    zoomed in on most (a sharp close-up), then the most confident."""
+    best, best_c = None, (-1.0, -1.0)
     run = story.run
     for d in run.log["decisions"]:
         out = d.get("output") or {}
@@ -54,9 +55,19 @@ def best_found_frame(story: Story, tid: str, lo: float, hi: float) -> Optional[i
         rt = run.rt(rec["t"])
         if not (lo <= rt <= hi) or not any(g["object_id"] == tid and g.get("visible_px", 0) > 0 for g in rec.get("gt", [])):
             continue
-        if (out.get("confidence") or 0) > best_c:
-            best, best_c = d["frame_id"], out.get("confidence") or 0
+        key = (round(ds.photo_zoom(run, rec)[0], 2), out.get("confidence") or 0)
+        if key > best_c:
+            best, best_c = d["frame_id"], key
     return best
+
+
+def look_zoom(story: Story, look: Optional[Dict[str, Any]]) -> Optional[float]:
+    """The optical zoom of a closer look's most zoomed photo; None if the camera did not zoom."""
+    if not look:
+        return None
+    zooms = [ds.photo_zoom(story.run, f)[0] for f in story.run.frames("Payload")
+             if look["start"] <= f["rt"] <= (look["end"] or f["rt"])]
+    return max(zooms) if zooms and max(zooms) > 1.05 else None
 
 
 def missed_frame(story: Story, tid: str) -> Optional[int]:
@@ -306,7 +317,7 @@ def landslide(c: Common) -> List[cp.Item]:
                          [cp.Caption(f"The whole mission in 5 seconds · {_mmss(t_end - st.takeoff_rt)} of flight",
                                      "every photo and every report is logged", 10)], "dissolve:8"))
     items.append(cp.Item("L07", c.feed_pip("L07", "SEARCH CAMERA · the run's real photos"),
-                         [cp.Caption("A photo every 2 seconds", "1920 × 1440 search camera, straight down", 24)]))
+                         [cp.Caption("Photographing the ground", "1920 × 1440 search camera, straight down", 24)]))
     first_trapped = run.best_frame("Trapped1") or run.frames("Payload")[0]
     items.append(cp.Item("QUAD", c.quad(120, first_trapped["frame_id"]),
                          [cp.Caption("Pixel-exact ground truth", "depth · segmentation · every person and belonging", 14)]))
@@ -325,12 +336,16 @@ def landslide(c: Common) -> List[cp.Item]:
                                        cp.Caption(f"1 · {cap(c.who)} checks every search photo",
                                                   f"from 50 m up: {ph[main]['sight']}", 56)], "dissolve:10"))
     rng = look_range(f_main.verify)
+    zm = look_zoom(st, f_main.verify)
+    zoomed = f" and zooms in {zm:.0f}×" if zm else ""
     items.append(cp.Item("L09", c.seq("L09", label=f"the closer look at {ph[main]['who']}"),
                          [cp.Caption("2 · A sighting? Fly closer to confirm",
-                                     (f"the drone flies in to {rng:.0f} m and points its camera at it" if rng
-                                      else "the drone flies in and points its camera at it"), 16)]))
+                                     (f"the drone flies in to {rng:.0f} m, points its camera at it{zoomed}" if rng
+                                      else f"the drone flies in, points its camera at it{zoomed}"), 16)]))
     items.append(cp.Item("STEP3", c.zoom(f_close, main, 150, words=w2, zoom_to=3.0),
-                         [cp.Caption("3 · Confirmed from close up", f"{c.who} marks a point and says why", 14)]))
+                         [cp.Caption("3 · Confirmed from close up",
+                                     (f"a sharp, optically zoomed photo · {c.who} marks a point and says why" if zm
+                                      else f"{c.who} marks a point and says why"), 14)]))
     items.append(cp.Item("STEP4", c.position(main, f_close, 165, ph[main]["stands"]),
                          [cp.Caption("4 · Point + depth → a position", "sent to the rescue team", 110)], "dissolve:8", grade=False))
     items.append(cp.Item("PIN", c.report_pin(main, f"FOUND · {ph[main]['label']} · T+{_mmss(f_main.report_rt - st.takeoff_rt)}"),
@@ -360,7 +375,9 @@ def landslide(c: Common) -> List[cp.Item]:
         w = decision(st, empty["frame_id"])
         s = cp.Concat([c.zoom(empty["frame_id"], None, 90, words=w, zoom_to=2.5), c.seq("L11", label="closer look: nobody")],
                       dissolve=12)
-        items.append(cp.Item("EMPTY", s, [cp.Caption("Not every sighting is a person", "", 12, 76),
+        # a person in the sighting photo: the AI model saw them but placed them wrong, so not "not a person"
+        title = "A sighting placed in the wrong spot" if sub.get("empty_seen") else "Not every sighting is a person"
+        items.append(cp.Item("EMPTY", s, [cp.Caption(title, "", 12, 76),
                                           cp.Caption("A closer look: nobody there", "nothing reported, no false alarm", 84)],
                              "dissolve:8"))
     # the miss: the person not found that the photos showed best (not the near miss)
@@ -439,7 +456,7 @@ def avalanche(c: Common) -> List[cp.Item]:
                          [cp.Caption(f"The whole mission in 5 seconds · {_mmss(st.end_rt - st.takeoff_rt)} of flight",
                                      "every photo and every report is logged", 10)], "dissolve:8"))
     items.append(cp.Item("A07", c.feed_pip("A07", "SEARCH CAMERA · the run's real photos"),
-                         [cp.Caption("White on white", "1920 × 1440 search camera · a photo every 2 seconds", 24)]))
+                         [cp.Caption("White on white", "1920 × 1440 search camera, straight down", 24)]))
     gd = c.film_dir / "gimbal"
     if (gd / "photos.json").exists():
         g = ds.GimbalFeed(gd, 210, label="buried skier")

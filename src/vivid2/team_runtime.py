@@ -44,7 +44,7 @@ class ClockState:
         self.depth_scale: Optional[float] = None  # metres per raw depth unit, detected in flight
         self.frame_id = 0  # unique across the team and its cameras: frame-bank file names and metric joins use it
         self.frames_by_camera: Dict[str, int] = {}
-        self.lockstep = True  # off if a lockstep frame fails (logged once); frames then cost machine time
+        self.lockstep = True  # off if a lockstep frame fails LOCKSTEP_TRIES times (logged); frames then cost machine time
         self.pause_to_record = True  # off if the simulator's clock cannot pause (logged once)
         self.capture_step_ns = int(0.25e9)  # set from the camera's capture-interval by the runner
         self.stop = False
@@ -226,7 +226,7 @@ class TeamRuntime(ClockState):
                         if not any(c is ctx and k == cam for c, k in items):
                             items.append((ctx, cam))
                 try:
-                    shots = await self._one_batch(items)
+                    shots = await self._batch_with_retries(items, batch)
                     by_item = {(id(c), k): shot for (c, k), shot in zip(items, shots)}
                     for ctx, cams, f in batch:
                         got = {k: by_item[(id(ctx), k)] for k in cams}
@@ -267,6 +267,21 @@ class TeamRuntime(ClockState):
                     fut.set_exception(LockstepFailed())
             if self._pending:
                 self._kick()
+
+    async def _batch_with_retries(self, items: List[Tuple[Any, str]], batch) -> List[Any]:
+        """``_one_batch``, tried up to ``LOCKSTEP_TRIES`` times (the clock stays paused between tries)."""
+        from vivid2.runner import LOCKSTEP_TRIES
+
+        for attempt in range(1, LOCKSTEP_TRIES + 1):
+            try:
+                return await self._one_batch(items)
+            except FetchFailed as e:
+                if attempt == LOCKSTEP_TRIES:
+                    raise
+                self.recorder.log("events", {"t": self.last_t_ns, "kind": "lockstep_retry", "attempt": attempt,
+                                             "error": repr(e.__cause__ or e),
+                                             "batch": [c.drone_id for c, _, _ in batch]})
+        raise AssertionError("unreachable")
 
     async def _wake_due(self) -> None:
         """Wake every drone whose sleep ends by now (plus FRAME_COALESCE_S), so it joins this batch."""

@@ -54,6 +54,8 @@ def reasoning_metrics(log: RunLog, layer: str = "reasoner") -> Optional[Dict[str
             if px is not None:
                 grounding_trials += 1
                 grounded += any(_in_box(px, g.get("bbox_vis") or g["bbox"]) for g in visible)
+            elif rec["output"].get("point_outside") is not None:
+                grounding_trials += 1  # a point off the image (dropped by the agent) missed every person
         elif found:
             fp += 1
             fp_on_distractor += bool(frame.get("distractors_visible"))

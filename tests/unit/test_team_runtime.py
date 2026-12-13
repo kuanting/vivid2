@@ -43,17 +43,24 @@ class _Socket:
 class _World:
     """A fake simulator recording the order of calls. Time moves only in capture steps."""
 
-    def __init__(self, lockstep=True):
+    def __init__(self, lockstep=True, fail_first=0):
         self.t = 5_000_000_000
         self.calls = []
+        self.fail_first = fail_first  # this many lockstep tries fail before photos arrive
         self.step_ns = []
         self.steps_done = 0
         self.stepped = threading.Event()
         client = SimpleNamespace(unsubscribe=lambda topic: None, preprocess_request=lambda r: r,
                                  postprocess_response=lambda m: m)
         if lockstep:
-            client.socket_services = SimpleNamespace(new_context=lambda: _Socket(self))
+            client.socket_services = SimpleNamespace(new_context=self._new_context)
         self.client = client
+
+    def _new_context(self):
+        if self.fail_first:
+            self.fail_first -= 1
+            raise RuntimeError("GetImages() Timeout waiting for new captured_images.")
+        return _Socket(self)
 
     def get_sim_time(self):
         return self.t
@@ -102,10 +109,10 @@ def _cameras():
             "Front": CameraInfo("Front", NAV, 4, 4, 90.0, int(0.15e9), [0, 1], (0.7, 0.0, 0.1), (0.0, -10.0, 0.0))}
 
 
-def _team(run, tmp_path, n=2, lockstep=True, cameras=False):
+def _team(run, tmp_path, n=2, lockstep=True, cameras=False, fail_first=0):
     from vivid2.runner import SimMissionContext
 
-    world = _World(lockstep)
+    world = _World(lockstep, fail_first)
     rec = Recorder(tmp_path / "team")
     ids = [f"Drone{i + 1}" for i in range(n)]
     team = TeamRuntime(world, rec, ids)
@@ -245,8 +252,25 @@ def test_after_a_failed_batch_photos_are_fetched_running_one_at_a_time(run, tmp_
     rest = world.calls[2:]
     assert sorted(rest[i] for i in (0, 3)) == ["capture Drone1 Payload", "capture Drone2 Payload"]
     assert rest[1:3] == ["pause", "resume"] and rest[4:] == ["pause", "resume"]
-    events = RunLog.load(tmp_path / "team")["events"]
-    assert [e["kind"] for e in events] == ["lockstep_unavailable"]
+    log = RunLog.load(tmp_path / "team")
+    assert [e["kind"] for e in log["events"]] == ["lockstep_retry", "lockstep_retry", "lockstep_unavailable"]
+    assert [f.get("running") for f in log["frames"]] == [True, True]  # marked: not taken at their recorded pose
+
+
+def test_a_batch_that_fails_once_is_retried_and_lockstep_is_kept(run, tmp_path):
+    world, rec, team, (a, b) = _team(run, tmp_path, fail_first=1)
+
+    async def both():
+        return await asyncio.gather(a.get_frame(), b.get_frame())
+
+    fa, fb = asyncio.run(both())
+    rec.close()
+    assert team.lockstep and fa.t_ns == fb.t_ns
+    assert world.calls == ["pause", "request", "request", "step", "resume"]  # one pause: the retry stays paused
+    log = RunLog.load(tmp_path / "team")
+    assert [e["kind"] for e in log["events"]] == ["lockstep_retry"]
+    assert log["events"][0]["batch"] == ["Drone1", "Drone2"]
+    assert [(f["batch"], f.get("running")) for f in log["frames"]] == [(1, None), (1, None)]
 
 
 def test_thinking_while_another_drone_s_photo_pauses_the_clock_is_charged(run, tmp_path):

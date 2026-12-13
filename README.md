@@ -15,7 +15,7 @@ finds, how fast, and how safely.
 
 *Under the Canopy*, *The Golden Hour*, *The Road Is Cut* and *White Silence* re-enact recorded benchmark runs.
 
-| [![Under the Canopy](docs/assets/films/forest.jpg)](https://kuanting.github.io/vivid2/films/) | [![The Golden Hour](docs/assets/films/golden_hour.jpg)](https://www.youtube.com/watch?v=OH5hdPNvfJY) |
+| [![Under the Canopy](docs/assets/films/forest.jpg)](https://kuanting.github.io/vivid2/films/) | [![The Golden Hour](docs/assets/films/golden_hour.jpg)](https://www.youtube.com/watch?v=UZqIoW8DjWw) |
 |:---:|:---:|
 | **Under the Canopy**: an AI model flies the search itself, planning on a map of its own photos | **The Golden Hour**: four drones search a burning forest for two injured hikers |
 | [![The Road Is Cut](docs/assets/films/landslide.jpg)](https://kuanting.github.io/vivid2/films/) | [![White Silence](docs/assets/films/avalanche.jpg)](https://kuanting.github.io/vivid2/films/) |
@@ -45,15 +45,15 @@ Two usual mountain rescues in a Taiwan forest with a hiking trail: a lost party 
 | 2 | Detector search | YOLOX-s | **10.7** | 1 / 12 | 2 | 2.4 | 100 | 0.00 |
 | ref. | Oracle | ground truth | 98.1 | 12 / 12 | 0 | 1.1 | 100 | 0.00 |
 
-### WildFire: Wildfire search and rescue
+### WildFire: Wildfire search and fire mapping
 
-Hikers trapped near a fire front in Lishan, Taiwan. The fire's no-fly area is off limits, and smoke haze hides people. Campaign `wildfire_v0.2`, 4 runs per stack, updated 2026-12-03.
+Hikers trapped near a fire front in Lishan, Taiwan. The fire's no-fly area is off limits, and smoke haze hides people. Map the fire for the incident commander: the burnt area, its size and every fire. Campaign `wildfire_v0.3`, 4 runs per stack, updated 2026-12-08.
 
-| # | Stack | Model | Overall | People found | False alarms | Minutes | Safety | API $ / run |
-|---|---|---|---|---|---|---|---|---|
-| 1 | VLM search | Claude Opus 5.5 | **39.2** | 5 / 14 | 1 | 6.1 | 100 | 1.44 |
-| 2 | Detector search | YOLOX-s | **11.2** | 2 / 14 | 12 | 3.5 | 100 | 0.00 |
-| ref. | Oracle | ground truth | 97.0 | 14 / 14 | 0 | 4.3 | 100 | 0.00 |
+| # | Stack | Model | Overall | People found | False alarms | Minutes | Safety | Damage map | API $ / run |
+|---|---|---|---|---|---|---|---|---|---|
+| 1 | VLM search | Claude Opus 5.5 | **23.4** | 2 / 14 | 2 | 5.8 | 100 | 35.2 | 2.02 |
+| 2 | Detector search | YOLOX-s | **9.2** | 2 / 14 | 12 | 3.7 | 100 | 0.0 | 0.00 |
+| ref. | Oracle | ground truth | 96.3 | 14 / 14 | 0 | 4.9 | 100 | 93.8 | 0.00 |
 
 ### Landslide: Landslide search and damage mapping
 

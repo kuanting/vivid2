@@ -113,3 +113,12 @@ def test_visible_threshold_scales_with_image_size():
     g = {"visible_px": 50}
     assert visibility_state(g, frame_wh=(960, 720)) == "visible"
     assert visibility_state(g, frame_wh=(1920, 1440)) == "partial"
+
+
+def test_a_point_off_the_image_counts_as_a_point_that_missed():
+    box, vis_box = [100, 100, 140, 160], [110, 140, 130, 160]
+    frames = [{"frame_id": 3, "gt": [{"object_id": "Hiker1", "bbox": box, "visible_px": 300, "bbox_vis": vis_box}]}]
+    off = _decision(3, True)
+    off["output"]["point_outside"] = [1245.0, 920.0]
+    r = reasoning_metrics(_log(frames, [off, _decision(3, True, [120, 150])]))
+    assert r["confusion"]["tp"] == 2 and r["grounding_accuracy"] == 0.5

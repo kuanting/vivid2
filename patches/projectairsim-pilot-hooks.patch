@@ -28,10 +28,10 @@ index d73d844..08ccfeb 100644
            "required": [ "actuator-order" ],
 diff --git a/unreal/Blocks/Plugins/ProjectAirSim/Source/ProjectAirSim/Private/Controllers/ExternalControllerApi.cpp b/unreal/Blocks/Plugins/ProjectAirSim/Source/ProjectAirSim/Private/Controllers/ExternalControllerApi.cpp
 new file mode 100644
-index 0000000..bfc4de0
+index 0000000..fbf68d9
 --- /dev/null
 +++ b/unreal/Blocks/Plugins/ProjectAirSim/Source/ProjectAirSim/Private/Controllers/ExternalControllerApi.cpp
-@@ -0,0 +1,221 @@
+@@ -0,0 +1,315 @@
 +// Copyright (C) 2026 K. T. Lai
 +//
 +// MIT License.
@@ -41,6 +41,7 @@ index 0000000..bfc4de0
 +#include <algorithm>
 +#include <exception>
 +
++#include "HAL/IConsoleManager.h"
 +#include "HAL/PlatformTime.h"
 +#include "UnrealLogger.h"
 +#include "core_sim/clock.hpp"
@@ -162,18 +163,111 @@ index 0000000..bfc4de0
 +  if (!Mailbox.IsValid() || !Mailbox->ConsumeReset(Pos, Quat)) return;
 +
 +  projectairsim::Kinematics NewKin;  // zero twist and accels
++  // A hair of upward speed (NED: -z) ends fast physics' "grounded" state, which would otherwise
++  // hold a robot teleported off the ground in the air until thrust beats its weight. On the pad it
++  // settles back at once (a landing).
++  NewKin.twist.linear = projectairsim::Vector3(0.0f, 0.0f, -1.0e-3f);
 +  NewKin.pose.position = projectairsim::Vector3(Pos[0], Pos[1], Pos[2]);
 +  NewKin.pose.orientation =
 +      projectairsim::Quaternion(Quat[0], Quat[1], Quat[2], Quat[3]).normalized();
-+  SimRobot.UpdateKinematics(NewKin);
++  // Collision first: the robot then sees a teleport, not a collision response.
 +  SimRobot.UpdateCollisionInfo(projectairsim::CollisionInfo());
++  SimRobot.UpdateKinematics(NewKin);
 +
 +  LastSimNanos = -1;
 +  if (Impl.IsValid()) Impl->OnReset();
 +}
 +
++static TAutoConsoleVariable<int32> CVarSettleRestingContact(
++    TEXT("pas.ExtCtrl.SettleRestingContact"), 1,
++    TEXT("1 (default): external-controller robots resting on a ground-like "
++         "surface lose the velocity and spin fast physics leaves them with. "
++         "0: off (fast physics as is)."),
++    ECVF_Default);
++
++void FExternalControllerApi::SettleRestingContact() {
++  // Ground-like: the contact normal within 45 deg of up (NED: up is -z).
++  constexpr float kMinUpNormal = 0.7f;
++  // Slower than this (m/s), the contact is a rest, not a bounce or a crash.
++  constexpr float kMaxSettleSpeed = 0.5f;
++  if (Kinematics == nullptr ||
++      CVarSettleRestingContact.GetValueOnAnyThread() == 0) {
++    return;
++  }
++  const auto& Collision = SimRobot.GetCollisionInfo();
++  if (!Collision.has_collided || -Collision.normal.z() < kMinUpNormal) return;
++  const auto& Twist = Kinematics->twist;
++  if (Twist.linear.norm() > kMaxSettleSpeed) return;
++  if (Collision.normal.dot(Twist.linear) > 0.0f) return;  // leaving it
++  if (Twist.linear.isZero() && Twist.angular.isZero()) return;  // settled
++  projectairsim::Kinematics Settled;  // zero twist and accels
++  Settled.pose = Kinematics->pose;
++  SimRobot.UpdateKinematics(Settled);
++}
++
++static TAutoConsoleVariable<int32> CVarReleaseWallContact(
++    TEXT("pas.ExtCtrl.ReleaseWallContact"), 1,
++    TEXT("1 (default): an external-controller robot touching a wall with its "
++         "motors off is stepped off it, so it falls instead of hanging there. "
++         "0: off (fast physics as is)."),
++    ECVF_Default);
++
++void FExternalControllerApi::ReleaseWallContact() {
++  constexpr float kMinUpNormal = 0.7f;   // ground-like: SettleRestingContact
++  constexpr float kMotorsOff = 0.05f;
++  constexpr float kLeaveSpeed = 0.5f;    // m/s away from the wall
++  constexpr float kStepOut = 0.02f;      // m
++  if (Kinematics == nullptr ||
++      CVarReleaseWallContact.GetValueOnAnyThread() == 0) {
++    return;
++  }
++  const auto& Collision = SimRobot.GetCollisionInfo();
++  if (!Collision.has_collided || -Collision.normal.z() >= kMinUpNormal) return;
++  {
++    std::lock_guard<std::mutex> Lock(OutputLock);
++    for (int32 i = 0; i < NumMotors; ++i) {
++      if (Output.Motor[i] > kMotorsOff) return;  // flying: as it is
++    }
++  }
++  const projectairsim::Vector3 N = Collision.normal.normalized();
++  projectairsim::Kinematics Kin = *Kinematics;
++  const float Vn = Kin.twist.linear.dot(N);
++  if (Vn >= kLeaveSpeed) return;  // leaving already
++  Kin.twist.linear += N * (kLeaveSpeed - Vn);
++  Kin.twist.angular *= 0.5f;
++  Kin.pose.position += N * kStepOut;
++  SimRobot.UpdateKinematics(Kin);
++}
++
 +void FExternalControllerApi::Update() {
++  // Diagnostics: the first non-finite state, with the last finite one and the contact.
++  if (Kinematics != nullptr) {
++    const auto& K = *Kinematics;
++    const bool bFinite = K.pose.position.allFinite() && K.pose.orientation.coeffs().allFinite() &&
++                         K.twist.linear.allFinite() && K.twist.angular.allFinite();
++    if (bFinite) {
++      LastFinite = K;
++    } else if (!bLoggedNonFinite) {
++      bLoggedNonFinite = true;
++      const auto& C = SimRobot.GetCollisionInfo();
++      UnrealLogger::Log(
++          projectairsim::LogLevel::kError,
++          TEXT("[external-controller-api] '%s': non-finite kinematics. Last finite: pos %.3f %.3f %.3f "
++               "vel %.3f %.3f %.3f rate %.3f %.3f %.3f q %.4f %.4f %.4f %.4f. Contact %d normal %.3f %.3f %.3f "
++               "pen %.4f at %.3f %.3f %.3f; now vel %f %f %f rate %f %f %f acc %f %f %f"),
++          *RobotId, LastFinite.pose.position.x(), LastFinite.pose.position.y(), LastFinite.pose.position.z(),
++          LastFinite.twist.linear.x(), LastFinite.twist.linear.y(), LastFinite.twist.linear.z(),
++          LastFinite.twist.angular.x(), LastFinite.twist.angular.y(), LastFinite.twist.angular.z(),
++          LastFinite.pose.orientation.w(), LastFinite.pose.orientation.x(), LastFinite.pose.orientation.y(),
++          LastFinite.pose.orientation.z(), C.has_collided ? 1 : 0, C.normal.x(), C.normal.y(), C.normal.z(),
++          C.penetration_depth, C.position.x(), C.position.y(), C.position.z(), K.twist.linear.x(),
++          K.twist.linear.y(), K.twist.linear.z(), K.twist.angular.x(), K.twist.angular.y(), K.twist.angular.z(),
++          K.accels.linear.x(), K.accels.linear.y(), K.accels.linear.z());
++    }
++  }
 +  ApplyPendingReset();
++  SettleRestingContact();
++  ReleaseWallContact();
 +
 +  FExtCtrlState State;
 +  const int64 Now = projectairsim::SimClock::Get()->NowSimNanos();
@@ -255,10 +349,10 @@ index 0000000..bfc4de0
 +}
 diff --git a/unreal/Blocks/Plugins/ProjectAirSim/Source/ProjectAirSim/Private/Controllers/ExternalControllerApi.h b/unreal/Blocks/Plugins/ProjectAirSim/Source/ProjectAirSim/Private/Controllers/ExternalControllerApi.h
 new file mode 100644
-index 0000000..f1332b3
+index 0000000..afda7c8
 --- /dev/null
 +++ b/unreal/Blocks/Plugins/ProjectAirSim/Source/ProjectAirSim/Private/Controllers/ExternalControllerApi.h
-@@ -0,0 +1,73 @@
+@@ -0,0 +1,90 @@
 +// Copyright (C) 2026 K. T. Lai
 +//
 +// MIT License.
@@ -314,6 +408,21 @@ index 0000000..f1332b3
 +
 + private:
 +  void ApplyPendingReset();
++  // Fast physics treats a contact as a landing only when the robot comes down
++  // nearly level (within about 8 deg) and mostly vertically
++  // (FastPhysicsBody::IsLandingCollision). Any other contact gets an impulse
++  // computed from the previous state with the accelerations zeroed, every
++  // step it is still moving into the surface. A robot that comes to rest that
++  // way (touching down while drifting or tilted) keeps a constant small
++  // velocity and spin it never moves by, and its thrust never builds up: it
++  // can't take off again. In slow contact with a ground-like surface, clear
++  // the leftover velocity and spin (pose kept), as a landing would.
++  void SettleRestingContact();
++  // The same trap on a wall (or under an overhang) with the motors off: the
++  // robot keeps answering the contact with gravity zeroed and hangs on the
++  // wall, then slowly turns through it. Take away its speed into the wall and
++  // step it 2 cm out, so it falls along the wall.
++  void ReleaseWallContact();
 +
 +  microsoft::projectairsim::Robot SimRobot;
 +  FExternalFlightControllerPtr Impl;
@@ -330,6 +439,8 @@ index 0000000..f1332b3
 +  FExtCtrlOutput Output;
 +
 +  int64 LastSimNanos = -1;
++  microsoft::projectairsim::Kinematics LastFinite;  // diagnostics
++  bool bLoggedNonFinite = false;
 +  GimbalState DefaultGimbal;
 +};
 diff --git a/unreal/Blocks/Plugins/ProjectAirSim/Source/ProjectAirSim/Private/Controllers/ExternalControllerRegistry.cpp b/unreal/Blocks/Plugins/ProjectAirSim/Source/ProjectAirSim/Private/Controllers/ExternalControllerRegistry.cpp
@@ -601,7 +712,7 @@ index 75d4967..fcc489e 100644
  
  void AProjectAirSimGameMode::EndPlay(const EEndPlayReason::Type EndPlayReason) {
 diff --git a/unreal/Blocks/Plugins/ProjectAirSim/Source/ProjectAirSim/Private/Robot/UnrealRobot.cpp b/unreal/Blocks/Plugins/ProjectAirSim/Source/ProjectAirSim/Private/Robot/UnrealRobot.cpp
-index 72e6049..a1c3c55 100644
+index 72e6049..41a784e 100644
 --- a/unreal/Blocks/Plugins/ProjectAirSim/Source/ProjectAirSim/Private/Robot/UnrealRobot.cpp
 +++ b/unreal/Blocks/Plugins/ProjectAirSim/Source/ProjectAirSim/Private/Robot/UnrealRobot.cpp
 @@ -16,6 +16,8 @@
@@ -613,7 +724,74 @@ index 72e6049..a1c3c55 100644
  #include "Misc/ScopeLock.h"
  #include "ProjectAirSim.h"
  #include "Runtime/Engine/Classes/Engine/StaticMesh.h"
-@@ -404,16 +406,106 @@ void AUnrealRobot::InitializeSensors(
+@@ -24,12 +26,26 @@
+ #include "UnrealLogger.h"
+ #include "UnrealScene.h"
+ #include "core_sim/clock.hpp"
++#include "core_sim/link.hpp"
++#include "core_sim/link/collision.hpp"
++#include "core_sim/link/inertial.hpp"
+ #include "core_sim/math_utils.hpp"
+ #include "core_sim/physics_common_types.hpp"
+ #include "core_sim/transforms/transform_utils.hpp"
+ 
+ namespace projectairsim = microsoft::projectairsim;
+ 
++static TAutoConsoleVariable<int32> CVarContactArmInBodyFrame(
++    TEXT("pas.Robot.ContactArmInBodyFrame"), 0,
++    TEXT("1: collision info gives fast physics the contact arm "
++         "(impact point - position) in the body frame, as its collision "
++         "response expects, shortened for heavy robots so the impact spin "
++         "stays real (fast physics leaves out the inverse inertia). 0 (default, "
++         "as upstream): the world-frame arm, which throws a heavy robot that "
++         "hits at a corner to an impossible position. Off by default so "
++         "benchmark robots fly as before; a game turns it on."),
++    ECVF_Default);
++
+ AUnrealRobot::AUnrealRobot(const FObjectInitializer& ObjectInitialize)
+     : AActor(ObjectInitialize) {
+   PrimaryActorTick.bCanEverTick = true;
+@@ -142,6 +158,39 @@ void AUnrealRobot::OnCollisionHit(UPrimitiveComponent* HitComponent,
+     NewCollisionInfo.penetration_depth =
+         projectairsim::TransformUtils::ToMeters(Hit.PenetrationDepth);
+ 
++    // Fast physics' collision response works in the body frame (normal,
++    // contact velocity, angular rates) but takes the contact arm as
++    // impact_point - position, which is in the world frame. Its impulse
++    // denominator 1/m + ((I^-1 (r x n)) x r) . n is then not a positive
++    // quadratic form: for a heavy, wide robot hitting tilted (1/m small, |r|
++    // over a metre) it can reach zero, the impulse explodes and the robot is
++    // thrown to an impossible position. Report the arm in the body frame.
++    if (CVarContactArmInBodyFrame.GetValueOnAnyThread() != 0) {
++      const projectairsim::Quaternion Q =
++          SimRobot.GetKinematics().pose.orientation.normalized();
++      projectairsim::Vector3 Arm =
++          Q.conjugate() *
++          (NewCollisionInfo.impact_point - NewCollisionInfo.position);
++      // It also adds the angular impulse as (r x n) J, without the inverse
++      // inertia: a heavy robot hitting at a corner two metres out spun at
++      // over a thousand rad/s and was thrown hundreds of metres. With a
++      // shorter arm the spin comes out near what a real corner hit gives
++      // (about v / r): k = 1 / ((1 + e) m |r|^2), never longer than the arm.
++      // Light robots (the 5-inch: k > 1) keep their arm.
++      if (ContactMassKg < 0.0f) {
++        // As fast physics takes them: from the first link.
++        const auto& Links = SimRobot.GetLinks();
++        ContactMassKg = Links.empty() ? 0.0f : Links[0].GetInertial().GetMass();
++        ContactRestitution = Links.empty() ? 0.0f : Links[0].GetCollision().GetRestitution();
++      }
++      const float R2 = Arm.squaredNorm();
++      if (ContactMassKg > 0.0f && R2 > 1.0e-6f) {
++        const float K = 1.0f / ((1.0f + ContactRestitution) * ContactMassKg * R2);
++        if (K < 1.0f) Arm *= K;
++      }
++      NewCollisionInfo.impact_point = NewCollisionInfo.position + Arm;
++    }
++
+     NewCollisionInfo.time_stamp = projectairsim::SimClock::Get()->NowSimNanos();
+     NewCollisionInfo.object_name =
+         std::string(TCHAR_TO_UTF8(*(OtherActor->GetName())));
+@@ -404,16 +453,121 @@ void AUnrealRobot::InitializeSensors(
        });
  }
  
@@ -635,6 +813,21 @@ index 72e6049..a1c3c55 100644
 +// A jump larger than this between consecutive sim poses is a teleport: the
 +// history is cleared and the robot moves without a collision sweep.
 +static constexpr float PoseTeleportDistanceM = 2.0f;
++
++// A jump that lands this close to the last collision's position is fast
++// physics answering that collision (it restarts from the contact point, so a
++// fast robot jumps back by its speed times a frame), not a teleport.
++static constexpr float CollisionSnapDistanceM = 1.0f;
++
++static TAutoConsoleVariable<int32> CVarSweepCollisionSnaps(
++    TEXT("pas.Robot.SweepCollisionSnaps"), 0,
++    TEXT("1: a large pose jump back to the last collision (fast physics' "
++         "collision response) keeps the collision sweep. 0 (default, as "
++         "before): treat it as a teleport and move without a sweep, which can "
++         "leave a fast robot inside thin geometry such as terrain, where it "
++         "then falls through. Off by default so benchmark robots fly as "
++         "before; a game turns it on."),
++    ECVF_Default);
 +
 +void AUnrealRobot::InterpolatePose(projectairsim::Pose& OutPose,
 +                                   TimeNano& OutSimNanos) const {
@@ -726,18 +919,47 @@ index 72e6049..a1c3c55 100644
  
    // Use local copy of target pose to do actual robot pose update
    const FVector TgtLocNEU =
-@@ -468,6 +560,29 @@ void AUnrealRobot::SetRobotKinematics(const projectairsim::Kinematics& InKin,
+@@ -468,6 +622,58 @@ void AUnrealRobot::SetRobotKinematics(const projectairsim::Kinematics& InKin,
    KinematicsUpdatedTimeStamp = InTimestamp;
    bHasKinematicsUpdated = true;
  
++  // Diagnostics: the first absurd state (thrown kilometres or moving faster than any aircraft), with the
++  // sample before it and the contact, before the scene's geo conversion throws on it.
++  if (!bLoggedAbsurd && (!InKin.pose.position.allFinite() || InKin.pose.position.norm() > 20000.0f ||
++                         InKin.twist.linear.norm() > 500.0f || InKin.twist.angular.norm() > 500.0f)) {
++    bLoggedAbsurd = true;
++    const auto& C = SimRobot.GetCollisionInfo();
++    const projectairsim::Pose& Prev = PoseHistoryCount > 0 ? PoseHistory[PoseHistoryHead].Pose : InKin.pose;
++    UnrealLogger::Log(
++        projectairsim::LogLevel::kError,
++        TEXT("[UnrealRobot] absurd kinematics: pos %g %g %g vel %g %g %g rate %g %g %g acc %g %g %g; "
++             "previous pos %g %g %g q %g %g %g %g; contact %d normal %g %g %g impact %g %g %g at %g %g %g "
++             "pen %g"),
++        InKin.pose.position.x(), InKin.pose.position.y(), InKin.pose.position.z(), InKin.twist.linear.x(),
++        InKin.twist.linear.y(), InKin.twist.linear.z(), InKin.twist.angular.x(), InKin.twist.angular.y(),
++        InKin.twist.angular.z(), InKin.accels.linear.x(), InKin.accels.linear.y(), InKin.accels.linear.z(),
++        Prev.position.x(), Prev.position.y(), Prev.position.z(), Prev.orientation.w(), Prev.orientation.x(),
++        Prev.orientation.y(), Prev.orientation.z(), C.has_collided ? 1 : 0, C.normal.x(), C.normal.y(),
++        C.normal.z(), C.impact_point.x(), C.impact_point.y(), C.impact_point.z(), C.position.x(), C.position.y(),
++        C.position.z(), C.penetration_depth);
++  }
++
 +  // Pose history for render interpolation
 +  if (PoseHistoryCount > 0) {
 +    const FPoseSample& Newest = PoseHistory[PoseHistoryHead];
-+    if (InTimestamp < Newest.SimNanos ||
-+        (InKin.pose.position - Newest.Pose.position).norm() >
-+            PoseTeleportDistanceM) {
-+      PoseHistoryCount = 0;  // time went back or the robot teleported
-+      bPoseTeleported = true;
++    const bool bTimeBack = InTimestamp < Newest.SimNanos;
++    if (bTimeBack || (InKin.pose.position - Newest.Pose.position).norm() >
++                         PoseTeleportDistanceM) {
++      PoseHistoryCount = 0;  // time went back or the robot jumped
++      const auto& Collision = SimRobot.GetCollisionInfo();
++      const bool bCollisionSnap =
++          !bTimeBack && CVarSweepCollisionSnaps.GetValueOnAnyThread() != 0 &&
++          Collision.has_collided &&
++          (InKin.pose.position - Collision.position).norm() <
++              CollisionSnapDistanceM;
++      // A snap back to the contact point still moves with the sweep;
++      // a teleport (reset, set pose) moves without it.
++      if (!bCollisionSnap) bPoseTeleported = true;
 +    }
 +  }
 +  if (PoseHistoryCount > 0 &&
@@ -757,10 +979,10 @@ index 72e6049..a1c3c55 100644
    //                   TEXT("UpdateRobotTargetKinematics xyz=%f, %f, %f"),
    //                   RobotTargetKinematics.pose.position.x(),
 diff --git a/unreal/Blocks/Plugins/ProjectAirSim/Source/ProjectAirSim/Private/Robot/UnrealRobot.h b/unreal/Blocks/Plugins/ProjectAirSim/Source/ProjectAirSim/Private/Robot/UnrealRobot.h
-index 61db5c0..1c5e580 100644
+index 61db5c0..88403d2 100644
 --- a/unreal/Blocks/Plugins/ProjectAirSim/Source/ProjectAirSim/Private/Robot/UnrealRobot.h
 +++ b/unreal/Blocks/Plugins/ProjectAirSim/Source/ProjectAirSim/Private/Robot/UnrealRobot.h
-@@ -129,5 +129,22 @@ class AUnrealRobot : public AActor {
+@@ -129,5 +129,25 @@ class AUnrealRobot : public AActor {
    bool bHasUnrealPoseUpdated = false;
    TimeNano UnrealPoseUpdatedTimeStamp = 0;
  
@@ -777,6 +999,9 @@ index 61db5c0..1c5e580 100644
 +  int32 PoseHistoryCount = 0;
 +  int32 PoseHistoryHead = 0;  // index of the newest sample
 +  bool bPoseTeleported = false;
++  bool bLoggedAbsurd = false;  // diagnostics
++  float ContactMassKg = -1.0f;  // first link's, for the contact arm (OnCollisionHit)
++  float ContactRestitution = 0.0f;
 +
 +  void InterpolatePose(microsoft::projectairsim::Pose& OutPose,
 +                       TimeNano& OutSimNanos) const;
@@ -784,7 +1009,7 @@ index 61db5c0..1c5e580 100644
    TMap<FString, ActuatedFTransform> RobotActuatedTransforms;
  };
 diff --git a/unreal/Blocks/Plugins/ProjectAirSim/Source/ProjectAirSim/Private/UnrealScene.cpp b/unreal/Blocks/Plugins/ProjectAirSim/Source/ProjectAirSim/Private/UnrealScene.cpp
-index 1b40b6c..fc22a38 100644
+index 1b40b6c..204f33d 100644
 --- a/unreal/Blocks/Plugins/ProjectAirSim/Source/ProjectAirSim/Private/UnrealScene.cpp
 +++ b/unreal/Blocks/Plugins/ProjectAirSim/Source/ProjectAirSim/Private/UnrealScene.cpp
 @@ -23,6 +23,31 @@
@@ -875,7 +1100,7 @@ index 1b40b6c..fc22a38 100644
    if (world_api) return world_api->FindActor(object_name);
    return nullptr;
 diff --git a/unreal/Blocks/Plugins/ProjectAirSim/Source/ProjectAirSim/Private/UnrealScene.h b/unreal/Blocks/Plugins/ProjectAirSim/Source/ProjectAirSim/Private/UnrealScene.h
-index 50ac6de..cafd67b 100644
+index 50ac6de..de9fc42 100644
 --- a/unreal/Blocks/Plugins/ProjectAirSim/Source/ProjectAirSim/Private/UnrealScene.h
 +++ b/unreal/Blocks/Plugins/ProjectAirSim/Source/ProjectAirSim/Private/UnrealScene.h
 @@ -51,6 +51,11 @@ class AUnrealScene : public AActor {
@@ -1084,10 +1309,10 @@ index c0d9e3e..c7aee03 100644
 +}
 diff --git a/unreal/Blocks/Plugins/ProjectAirSim/Source/ProjectAirSim/Public/ProjectAirSimExternalController.h b/unreal/Blocks/Plugins/ProjectAirSim/Source/ProjectAirSim/Public/ProjectAirSimExternalController.h
 new file mode 100644
-index 0000000..2ce2fcc
+index 0000000..5c301b5
 --- /dev/null
 +++ b/unreal/Blocks/Plugins/ProjectAirSim/Source/ProjectAirSim/Public/ProjectAirSimExternalController.h
-@@ -0,0 +1,116 @@
+@@ -0,0 +1,124 @@
 +// Copyright (C) 2026 K. T. Lai
 +//
 +// MIT License.
@@ -1120,6 +1345,14 @@ index 0000000..2ce2fcc
 +#include "CoreMinimal.h"
 +#include "Templates/Function.h"
 +#include "Templates/SharedPointer.h"
++
++// Version of these hooks. 2 added settling a robot at rest after a
++// non-landing touchdown and releasing one stuck on a wall
++// (pas.ExtCtrl.SettleRestingContact, pas.ExtCtrl.ReleaseWallContact), the
++// swept collision snap and the body-frame contact arm
++// (pas.Robot.SweepCollisionSnaps, pas.Robot.ContactArmInBodyFrame; both off
++// by default).
++#define PROJECTAIRSIM_EXTERNAL_CONTROLLER_HOOKS_VERSION 2
 +
 +// Sim state handed to the controller each step. Frames: world NED, body FRD,
 +// quaternions are Hamilton (w, x, y, z) rotating body -> NED.
@@ -1229,7 +1462,7 @@ index 405eade..18c418f 100644
    AUnrealSimLoader UnrealSimLoader;
  };
 diff --git a/unreal/Blocks/Plugins/ProjectAirSim/Source/ProjectAirSim/Public/UnrealSimLoader.h b/unreal/Blocks/Plugins/ProjectAirSim/Source/ProjectAirSim/Public/UnrealSimLoader.h
-index 0185806..0b8f6be 100644
+index 0185806..ba46df7 100644
 --- a/unreal/Blocks/Plugins/ProjectAirSim/Source/ProjectAirSim/Public/UnrealSimLoader.h
 +++ b/unreal/Blocks/Plugins/ProjectAirSim/Source/ProjectAirSim/Public/UnrealSimLoader.h
 @@ -11,9 +11,12 @@
