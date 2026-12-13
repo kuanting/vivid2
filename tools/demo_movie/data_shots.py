@@ -492,15 +492,65 @@ class SensorQuad:
         return out
 
 
+OPTICAL_ENLARGE_MAX = 1.25  # the film's own enlargement of a photo the camera already zoomed optically, at most
+
+
+def photo_zoom(run: FilmRun, rec: Dict[str, Any]) -> Tuple[float, float]:
+    """(optical magnification, field of view in degrees) of a recorded search photo: magnification 1 at
+    the camera's full field of view, more when the stack zoomed the gimbal in (a new photo, rendered
+    sharp), unlike the film's own enlargement of a photo (a digital zoom: no new detail)."""
+    base = float(((run.meta.get("mission_spec") or {}).get("camera") or {}).get("fov_deg") or 80.0)
+    fov = float(rec.get("fov_deg") or base)
+    return math.tan(math.radians(base) / 2) / math.tan(math.radians(min(fov, base)) / 2), fov
+
+
+def zoom_tag(img: np.ndarray, alpha: float, optical: float, fov: float, enlarged: float) -> None:
+    """Bottom right: which zoom the viewer sees, the camera's optical zoom or the photo enlarged."""
+    if alpha <= 0:
+        return
+    if optical > 1.05:
+        s, color = f"OPTICAL ZOOM {optical:.1f}× · {fov:.0f}° field of view", ty.ACCENT
+    elif enlarged >= 1.2:
+        s, color = f"DIGITAL ZOOM {enlarged:.1f}× · the photo enlarged", (215, 215, 215)
+    else:
+        return
+    tw, th = ty.text_size(s, 24, "semibold")[:2]
+    x1, y1 = W - 60, H - 60
+    ty.panel(img, x1 - tw - 36, y1 - th - 28, x1, y1, alpha=0.55 * alpha, radius=8)
+    ty.text(img, (x1 - tw - 18, y1 - th - 14), s, 24, "semibold", color=color, alpha=alpha)
+
+
+def zoom_center(iw: int, ih: int, target: Tuple[float, float], zt: float, z: float) -> Tuple[float, float]:
+    """The view centre (photo px) of a zoom onto ``target`` at progress ``zt`` (0 to 1) and enlargement ``z``.
+
+    The 16:9 window of the 4:3 photo starts slid towards the target as far as the photo allows, so a target
+    near the top or bottom edge is in the first frame. The target then moves on screen in a straight line to
+    the middle. Moving the centre in photo pixels instead, while the enlargement grows, swung a target near
+    an edge off the screen and back (the sleeping bag of the landslide film's belongings shot)."""
+    s0 = max(W / iw, H / ih)
+    slack_x, slack_y = (iw - W / s0) / 2, (ih - H / s0) / 2
+    cx0 = iw / 2 + max(-slack_x, min(slack_x, target[0] - iw / 2))
+    cy0 = ih / 2 + max(-slack_y, min(slack_y, target[1] - ih / 2))
+    k = (1.0 - zt) / z  # the target's screen offset from the middle, shrinking to 0, over the enlargement
+    return target[0] - (target[0] - cx0) * k, target[1] - (target[1] - cy0) * k
+
+
 class DetectionZoom:
     """A real search-camera frame: the detector's boxes pop up, the view zooms onto the target, and
-    the AI's assessment types out in a side panel."""
+    the AI's assessment types out in a side panel.
+
+    A photo the camera zoomed optically is shown nearly as taken (at most OPTICAL_ENLARGE_MAX); a tag
+    says which zoom the viewer sees (``tag``)."""
 
     def __init__(self, run: FilmRun, frame_id: int, target: Optional[str], n: int, words: Optional[Dict[str, Any]] = None,
-                 zoom_to: float = 5.0, show_detector: bool = False, center: Optional[Tuple[float, float]] = None):
+                 zoom_to: float = 5.0, show_detector: bool = False, center: Optional[Tuple[float, float]] = None,
+                 tag: bool = True):
         self.run, self.n, self.target, self.words, self.zoom_to = run, n, target, words, zoom_to
-        self.show_detector = show_detector
+        self.show_detector, self.tag = show_detector, tag
         self.rec = run.frame(frame_id)
+        self.optical, self.fov = photo_zoom(run, self.rec)
+        if self.optical > 1.05:
+            self.zoom_to = min(zoom_to, OPTICAL_ENLARGE_MAX)
         self.img = cv2.imread(str(run.run_dir / self.rec["rgb"]))
         g = next((g for g in self.rec.get("gt", []) if g["object_id"] == target), None)
         if g is not None:
@@ -522,13 +572,7 @@ class DetectionZoom:
         z = 1.0 + (self.zoom_to - 1.0) * zt
         ih, iw = self.img.shape[:2]
         s0 = max(W / iw, H / ih)
-        # view centre moves from the image centre to the target; the 16:9 window of the 4:3 photo starts
-        # slid towards the target as far as the photo allows (a target near the top or bottom edge shows)
-        slack_x, slack_y = (iw - W / s0) / 2, (ih - H / s0) / 2
-        cx0 = iw / 2 + max(-slack_x, min(slack_x, self.center[0] - iw / 2))
-        cy0 = ih / 2 + max(-slack_y, min(slack_y, self.center[1] - ih / 2))
-        cx = cx0 + (self.center[0] - cx0) * zt
-        cy = cy0 + (self.center[1] - cy0) * zt
+        cx, cy = zoom_center(iw, ih, self.center, zt, z)
         out = ty.cover(self.img, W, H, (cx, cy), z)
         s = s0 * z
         cw, ch = W / s, H / s
@@ -575,6 +619,9 @@ class DetectionZoom:
                                   all(x + lw < a0 or x > a2 or y + lh < a1 or y > a3 for a0, a1, a2, a3 in avoid))
             lx, ly = next((p for p in spots if clear(*p)), spots[0])
             ty.text(out, (lx, ly), label, 24, "semibold", color=ty.ACCENT, alpha=a_pt)
+        if self.tag:  # the optical zoom from the start; the enlargement once it shows
+            zoom_tag(out, ty.ease((i - 0.05 * n) / (0.08 * n)) if self.optical > 1.05 else ty.ease((z - 1.1) / 0.4),
+                     self.optical, self.fov, self.zoom_to)
         if self.words:
             tx, _ = to_px(*self.center)
             self._words(out, i, left=tx > W / 2)

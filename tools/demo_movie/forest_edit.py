@@ -198,7 +198,7 @@ def timeline(story: Story, plan: Dict[str, Any], render_root: Path, film_dir: Pa
     items.append(cp.Item("T06", cp.PIP(c.seq("T06", label=f"{h1:.0f} m over the forest" if h1 else "over the forest"),
                                        lambda i: feed.tile(i, 624, 468),
                                        (1236, 500, 1860, 968), 20, c.F["T06"] - 2, "SEARCH CAMERA · the run's real photos"),
-                         [cp.Caption("A photo every 2 seconds", f"{AI} judges every one", 24)], "dissolve:8"))
+                         [cp.Caption("Photographing the ground", f"{AI} judges every one", 24)], "dissolve:8"))
     t_plan2 = c.plans[1]["mission_s"] if len(c.plans) > 1 else st.end_rt
     items.append(cp.Item("GROW", fs.MapGrow(run, c.geo, 165, st.takeoff_rt, t_plan2),
                          [cp.Caption("Every photo goes onto its map", "it plans on what its own camera has seen", 14)],

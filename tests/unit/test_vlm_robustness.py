@@ -128,3 +128,18 @@ def test_anthropic_bad_json_is_vlm_error(monkeypatch):
 def test_replay_without_cache_is_a_clear_error():
     with pytest.raises(ValueError, match="--vlm-cache"):
         AgentFactory("vlm", {"vlm": "replay"})
+
+
+def test_a_point_off_the_image_is_not_a_point():
+    """A model once answered x 1245 on the 0-1000 grid for a person at 885: the agent located that 30 m away."""
+    a = parse_assessment({"target_found": True, "confidence": 0.75, "point": [1245, 920]}, 1920, 1440)
+    assert a.target_found and a.pixel is None and a.raw["point_outside"] == [1245.0, 920.0]
+    a = parse_assessment({"target_found": True, "confidence": 0.75, "point": [1000, 0]}, 1920, 1440)
+    assert a.pixel == (1920.0, 0.0) and "point_outside" not in a.raw  # the edge is on the image
+    a = parse_assessment({"target_found": True, "confidence": 0.75, "point": [-1, -1]}, 1920, 1440)
+    assert a.pixel is None and "point_outside" not in a.raw  # "no point", as the prompt allows
+    # the decisions record keeps what the model said
+    from vivid2.stack.reference.agents import decision_record
+    a = parse_assessment({"target_found": True, "confidence": 0.75, "point": [1245, 920]}, 1920, 1440)
+    rec = decision_record(Frame(0, 20, IMG, np.zeros(3), (1, 0, 0, 0), 80.0), a, UsageStats())
+    assert rec["output"]["pixel"] is None and rec["output"]["point_outside"] == [1245.0, 920.0]

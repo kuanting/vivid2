@@ -24,7 +24,9 @@ the [search rules](rules.md):
 - each report cites the stack's own search-camera photo.
 
 The drone's search camera is on a gimbal (tilt, pan, zoom). A forward camera helps it steer
-among trees.
+among trees. The reference closer look points the camera at the candidate. With `--zoom on`, the
+close-ups after the first also use the camera's optical zoom: new, sharper photos, not
+enlargements. See [Architecture](architecture.md#closer-look-before-reporting-reference-agents).
 
 ## Teams of drones
 

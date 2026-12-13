@@ -200,3 +200,14 @@ def test_benchmark_quad_turns_at_most_90_deg_s():
     robot = load_jsonc(Path(__file__).parents[2] / "sim_config" / "robot_vivid_quad.jsonc")
     params = robot["controller"]["simple-flight-api-settings"]["parameters"]
     assert params["MC_YAWRATE_MAX"] == pytest.approx(math.radians(90.0), abs=1e-3)
+
+
+@pytest.mark.parametrize("robot", ["robot_vivid_quad.jsonc", "robot_vivid_quad_px4_sitl.jsonc"])
+def test_search_camera_photos_have_no_depth_of_field(robot):
+    """Unreal's default focus (f/2 at 1 km) blurred every zoomed photo: a person 57 m away at 8 deg was a smear."""
+    from vivid2.scenario import load_jsonc
+    from vivid2.sim.scene_builder import camera_config
+
+    cam = camera_config(load_jsonc(Path(__file__).parents[2] / "sim_config" / robot), "Payload")
+    rgb = next(c for c in cam["capture-settings"] if c["image-type"] == 0)
+    assert rgb["depth-of-field-focal-region"] == 0

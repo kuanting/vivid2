@@ -470,6 +470,8 @@ class ReportedPosition:
         self.err = math.hypot(self.rep[0] - self.truth[0], self.rep[1] - self.truth[1])
         self.tol = float((run.meta.get("success") or {}).get("localization_tolerance_m", 10.0))
         self.cam = self.rec["cam_pos"]
+        # a photo the camera zoomed optically already shows the person large: crop less tightly
+        self.crop_zoom = 2.4 if ds.photo_zoom(run, self.rec)[0] <= 1.05 else 1.2
 
     def _map_crop(self, zw, zh):
         """The map plate around the person, zoomed so that ~60 m fill the crop."""
@@ -485,10 +487,10 @@ class ReportedPosition:
         zw, zh = 900, 506
         a1 = ty.ease(i / (0.12 * n))
         a2 = ty.ease((i - 0.3 * n) / (0.12 * n))
-        crop = ty.cover(self.img, zw, zh, center=(self.u, self.v), zoom=2.4)
+        crop = ty.cover(self.img, zw, zh, center=(self.u, self.v), zoom=self.crop_zoom)
         out[90:90 + zh, 60:60 + zw] = (crop.astype(np.float32) * a1).astype(np.uint8)
         ih, iw = self.img.shape[:2]
-        pu, pv = ty.cover_map(iw, ih, zw, zh, (self.u, self.v), 2.4)(self.u, self.v)
+        pu, pv = ty.cover_map(iw, ih, zw, zh, (self.u, self.v), self.crop_zoom)(self.u, self.v)
         if a1 > 0:
             c = (int(60 + pu), int(90 + pv))
             cv2.circle(out, c, 24, CLAUDE, 3, cv2.LINE_AA)
@@ -524,6 +526,9 @@ class ReportedPosition:
 OUTSIDE_TOL = (80, 110, 255)  # BGR: a report outside the tolerance
 
 
+TWO_POINT_CROP_ZOOM = 4.0  # the close-up crops' enlargement of an unzoomed photo
+
+
 class TwoPointPosition(ReportedPosition):
     """A report made from two close-ups: both of the AI's points next to the person's box, and the position
     the run reported (the two geolocated points averaged) against the truth and the tolerance ring."""
@@ -544,13 +549,16 @@ class TwoPointPosition(ReportedPosition):
                 dx = max(bb[0] - u, 0.0, u - bb[2])
                 dy = max(bb[1] - v, 0.0, v - bb[3])
                 off = math.hypot(dx, dy) / sc
-            self.looks.append({"fid": fid, "img": img, "pt": (u, v), "bb": bb, "off": off})
+            optical = ds.photo_zoom(run, rec)[0]
+            self.looks.append({"fid": fid, "img": img, "pt": (u, v), "bb": bb, "off": off,
+                               "zoom": max(1.0, TWO_POINT_CROP_ZOOM / optical)})
 
     def frame(self, i: int) -> np.ndarray:
         n = self.n
         out = np.full((H, W, 3), (16, 16, 18), np.uint8)
-        cw, ch, zoom = 430, 506, 4.0
+        cw, ch = 430, 506
         for k, lk in enumerate(self.looks[:2]):
+            zoom = lk["zoom"]
             a = ty.ease((i - 0.1 * k * n) / (0.1 * n))
             if a <= 0:
                 continue
@@ -620,14 +628,16 @@ class ClueZoom:
         self.center = (uv[0] * sx, uv[1] * sy) if uv is not None else (self.img.shape[1] / 2, self.img.shape[0] / 2)
         self.report, self.clue = report, clue
         self.err = math.hypot(report["ned"][0] - clue["ned"][0], report["ned"][1] - clue["ned"][1])
+        self.optical, self.fov = ds.photo_zoom(run, self.rec)
+        if self.optical > 1.05:
+            self.zoom_to = min(zoom_to, ds.OPTICAL_ENLARGE_MAX)
 
     def frame(self, i: int) -> np.ndarray:
         n = self.n
         zt = ty.ease((i - 0.1 * n) / (0.45 * n))
         z = 1.0 + (self.zoom_to - 1.0) * zt
         ih, iw = self.img.shape[:2]
-        cx = iw / 2 + (self.center[0] - iw / 2) * zt
-        cy = ih / 2 + (self.center[1] - ih / 2) * zt
+        cx, cy = ds.zoom_center(iw, ih, self.center, zt, z)  # the belonging stays on screen
         out = ty.cover(self.img, W, H, (cx, cy), z)
         mp = ty.cover_map(iw, ih, W, H, (cx, cy), z)
         u, v = mp(*self.center)
@@ -645,6 +655,8 @@ class ClueZoom:
             chars = int(len(note) * min(1.0, max(0.0, (i - 0.62 * n) / (0.2 * n))))
             ty.text(out, (x0 + 32, y0 + 76), _wrap(f"“{note[:chars]}”", 34), 32, "regular", alpha=a2, spacing=10)
             ty.text(out, (x0 + 32, y0 + 206), f"{self.err:.1f} m from the true spot", 30, "semibold", color=(120, 255, 140), alpha=a2)
+        ds.zoom_tag(out, ty.ease((i - 0.05 * n) / (0.08 * n)) if self.optical > 1.05 else ty.ease((z - 1.1) / 0.4),
+                    self.optical, self.fov, self.zoom_to)
         return out
 
 

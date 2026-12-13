@@ -244,8 +244,10 @@ def detect_depth_scale(raw: np.ndarray, cam_height_m: float) -> Optional[float]:
 # from a Fab pack, real lying poses) replace the mannequins under the same names (tools/build_hikers.py);
 # 9: the Waving hikers wave both arms overhead with VIVID 2's own clip (tools/wave_clips_blender.py) instead
 # of a dance pose from a Fab pack; new WavingOneArm hikers; 10: the benchmark quad turns at most 90 deg/s
-# (robot_vivid_quad.jsonc): at simple_flight's full yaw rate it lost up to 14 m of height in each turn.
-SIM_VERSION = 10
+# (robot_vivid_quad.jsonc): at simple_flight's full yaw rate it lost up to 14 m of height in each turn; 11: no
+# depth of field on the search camera's photos (robot_vivid_quad.jsonc): focused at 1 km by default, zoomed photos
+# were a blur.
+SIM_VERSION = 11
 
 
 RULES_VERSION = 1

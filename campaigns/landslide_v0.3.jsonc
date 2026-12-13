@@ -1,0 +1,7 @@
+// Landslide v0.3: landslide_v0.1 with the drivers in everyday clothes (scanned people) in place of hikers
+// with backpacks. Same map, people, search area and scoring.
+{
+  "name": "landslide_v0.3",
+  "sim_config_dir": "../sim_config",
+  "scenarios": ["../scenarios/landslide/landslide_sar_05.jsonc", "../scenarios/landslide/landslide_sar_06.jsonc"]
+}

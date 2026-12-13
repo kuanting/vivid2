@@ -71,4 +71,5 @@ def test_model_and_stack_names():
     assert lb.pretty("qwen2.5vl:7b") == "qwen2.5vl:7b"
     assert lb.stack_name("coverage_yolo-yolox-s-verify") == "Detector search + closer looks"
     assert lb.stack_name("ai_pilot-claude-opus-5-5") == "AI pilot"
+    assert lb.stack_name("coverage_yolo-yolox-s-verify-zoom") == "Detector search + closer looks + zoom"
     assert lb.model_name("coverage_yolo-yolox-s", {}) == "YOLOX-s"

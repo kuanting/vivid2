@@ -9,8 +9,9 @@ from vivid2.geo import world_to_pixel
 from vivid2.recorder import Recorder
 from vivid2.runner import score_run_dir
 from vivid2.stack.base import Assessment, Reasoner, UsageStats
-from vivid2.stack.reference.agents import (LOOK_MIN_AGL_M, VERIFY_CLEARANCE_M, SearchAgent, progress_along,
-                                           waypoints_after)
+from vivid2.cameras import GIMBAL_FOV_MIN
+from vivid2.stack.reference.agents import (LOOK_MIN_AGL_M, VERIFY_CLEARANCE_M, ZOOM_VIEW_M, SearchAgent,
+                                           progress_along, waypoints_after)
 from vivid2.stack.reference.planners import LawnmowerPlanner
 
 
@@ -254,3 +255,300 @@ def test_confirmation_needs_a_majority_of_close_ups(tmp_path, blocks_run, patter
     end = _events(rec, "verify_end")[0]
     assert end["confirmed"] is confirmed and end["looks"] == looks
     assert bool(world.reports) is confirmed
+
+
+# -- optical zoom on close-ups (--zoom on) --------------------------------------------------------
+
+class FovRecorder(DistanceReasoner):
+    """DistanceReasoner that notes each close-up's field of view and focus."""
+
+    name = "fovrec"
+
+    def __init__(self):
+        super().__init__(sure_below_m=20.0)
+        self.closeups = []  # (fov_deg, focus, gimbal record)
+
+    def assess(self, frame, detections, mission):
+        if frame.focus is not None:
+            self.closeups.append((frame.fov_deg, frame.focus, frame.gimbal))
+        return super().assess(frame, detections, mission)
+
+
+def test_close_ups_after_the_first_are_zoomed_in_optically(tmp_path, blocks_run):
+    r = FovRecorder()
+    result, world, rec = _fly(tmp_path, blocks_run, r, zoom_view_m=ZOOM_VIEW_M)
+    assert result["metrics"]["mission"]["success"]
+    end, = _events(rec, "verify_end")
+    assert end["confirmed"] and end["looks"] == 2
+    (wide, _, _), (zoomed, focus, gimbal) = r.closeups
+    assert wide == pytest.approx(world.fov)                      # the first close-up finds the person, wide
+    assert zoomed == pytest.approx(end["zoom_fov_deg"], abs=0.01) and zoomed < 0.75 * world.fov
+    assert gimbal["fov_deg"] == pytest.approx(zoomed, abs=0.01)  # recorded with the photo
+    # about ZOOM_VIEW_M of ground across the photo, aimed at what the first close-up saw: in the middle
+    import json
+    frames = [json.loads(l) for l in (rec.run_dir / "frames.jsonl").read_text().splitlines()]
+    cam = np.asarray([f for f in frames if f.get("gimbal", {}).get("fov_deg", world.fov) < world.fov][0]["cam_pos"])
+    rng = float(np.linalg.norm(world.reports[0].ned - cam))
+    assert 2 * rng * np.tan(np.radians(zoomed) / 2) == pytest.approx(ZOOM_VIEW_M, rel=0.2)
+    assert abs(focus[0] - world.W / 2) < 10 and abs(focus[1] - world.H / 2) < 10
+    assert world.gimbal.is_default()                              # straight down and zoomed out for the survey
+
+
+def test_zoom_is_clamped_to_the_gimbal_and_aims_at_the_candidate_when_nothing_was_seen(tmp_path, blocks_run, monkeypatch):
+    targets = []
+    orig = SearchAgent._zoom_at
+
+    async def spy(self, ctx, ned):
+        targets.append(np.asarray(ned, float))
+        return await orig(self, ctx, ned)
+
+    monkeypatch.setattr(SearchAgent, "_zoom_at", spy)
+    # MirageReasoner sees nothing close up: the zoom goes to the candidate, and a 0.5 m view is past the limit
+    _, world, rec = _fly(tmp_path, blocks_run, MirageReasoner(), max_verifications=1, zoom_view_m=0.5)
+    start, = _events(rec, "verify_start")
+    end, = _events(rec, "verify_end")
+    assert not end["confirmed"] and end["looks"] == 2
+    assert end["zoom_fov_deg"] == pytest.approx(GIMBAL_FOV_MIN)
+    assert np.allclose(targets[0], start["candidate"])
+    assert world.gimbal.is_default()
+    # DistanceReasoner sees the person close up: the zoom goes to where it saw them, not the survey's estimate
+    targets.clear()
+    _, world, rec = _fly(tmp_path / "seen", blocks_run, DistanceReasoner(sure_below_m=20.0), zoom_view_m=ZOOM_VIEW_M)
+    start, = _events(rec, "verify_start")
+    assert len(targets) == 1 and not np.allclose(targets[0], start["candidate"])
+    # (the fake's box centre is 0.85 m above the ground: its ray meets the ground a little beyond)
+    assert np.linalg.norm(targets[0][:2] - np.asarray(world.targets[0]["ned"])[:2]) < 2.5
+
+
+def test_the_camera_is_reset_when_a_zoomed_look_fails(tmp_path, blocks_run):
+    class Exploding(DistanceReasoner):
+        name = "boom"
+
+        def assess(self, frame, detections, mission):
+            if frame.focus is not None and frame.fov_deg < 79.0:
+                raise RuntimeError("model down")
+            return super().assess(frame, detections, mission)
+
+    rec = Recorder(tmp_path / "boom" / blocks_run.run_id)
+    world = FakeWorld(blocks_run, rec)
+    agent = SearchAgent("boom", LawnmowerPlanner(), Exploding(sure_below_m=20.0), None, frame_period_s=0.0,
+                        verify=True, zoom_view_m=ZOOM_VIEW_M)
+    with pytest.raises(RuntimeError):
+        asyncio.run(agent.run(world))
+    rec.close()
+    moves = _events(rec, "gimbal")
+    assert any(g["fov_deg"] < world.fov for g in moves)  # it had zoomed in when the model failed
+    assert world.gimbal.is_default()
+
+
+def test_no_zoom_without_a_gimbal(tmp_path, blocks_run):
+    class NoGimbal(FakeWorld):
+        async def point_camera(self, tilt_deg=None, pan_deg=None, fov_deg=None):
+            raise NotImplementedError
+
+    rec = Recorder(tmp_path / "nogimbal" / blocks_run.run_id)
+    world = NoGimbal(blocks_run, rec)
+    r = FovRecorder()
+    agent = SearchAgent(r.name, LawnmowerPlanner(), r, None, frame_period_s=0.0, verify=True, zoom_view_m=ZOOM_VIEW_M)
+    asyncio.run(agent.run(world))
+    rec.close()
+    end, = _events(rec, "verify_end")
+    assert end["confirmed"] and "zoom_fov_deg" not in end
+    assert all(fov == pytest.approx(world.fov) for fov, _, _ in r.closeups)
+
+
+def test_zoom_is_a_setting_of_the_closer_look_only():
+    plain = SearchAgent("a", LawnmowerPlanner(), MirageReasoner(), None, verify=True).describe()
+    zoom = SearchAgent("a", LawnmowerPlanner(), MirageReasoner(), None, verify=True, zoom_view_m=ZOOM_VIEW_M).describe()
+    assert "zoom" not in plain["verify"]  # runs recorded before zoom existed keep their hash
+    assert zoom["verify"]["zoom"] == {"view_m": ZOOM_VIEW_M, "after_closeups": 1}
+    with pytest.raises(ValueError):
+        SearchAgent("a", LawnmowerPlanner(), MirageReasoner(), None, verify=False, zoom_view_m=ZOOM_VIEW_M)
+
+
+def test_registry_names_zoomed_stacks_apart(blocks_run):
+    from vivid2.registry import AgentFactory
+
+    f = AgentFactory("coverage_gt", {"verify": "on", "zoom": "on"})
+    assert f.name == "coverage_gt-verify-zoom"
+    assert f(blocks_run).zoom_view_m == ZOOM_VIEW_M
+    assert AgentFactory("coverage_gt", {"verify": "on"})(blocks_run).zoom_view_m is None
+    for kind, opts in (("coverage_gt", {"zoom": "on"}), ("survey", {"zoom": "on"}),
+                       ("coverage_gt", {"verify": "off", "zoom": "on"})):
+        with pytest.raises(ValueError):
+            AgentFactory(kind, opts)
+
+
+def test_a_wide_close_up_of_someone_else_does_not_steer_the_zoom(tmp_path, blocks_run, monkeypatch):
+    """The wide close-up sees a person 12 m from the candidate (someone else): the zoom goes to the candidate,
+    and that person's vote is dropped, so the report is not an average of two people."""
+    from vivid2.stack.reference import agents
+
+    orig = agents.geolocate
+
+    def elsewhere(frame, u, v, *a, **k):
+        p = orig(frame, u, v, *a, **k)
+        if p is not None and frame.focus is not None and frame.fov_deg > 79.0:
+            p = p + np.array([12.0, 0.0, 0.0])  # the wide close-up's find: 12 m north
+        return p
+
+    monkeypatch.setattr(agents, "geolocate", elsewhere)
+    targets = []
+    zoom = SearchAgent._zoom_at
+
+    async def spy(self, ctx, ned):
+        targets.append(np.asarray(ned, float))
+        return await zoom(self, ctx, ned)
+
+    monkeypatch.setattr(SearchAgent, "_zoom_at", spy)
+    _, world, rec = _fly(tmp_path, blocks_run, DistanceReasoner(sure_below_m=20.0), zoom_view_m=ZOOM_VIEW_M,
+                         max_verifications=1)
+    start, = _events(rec, "verify_start")
+    end, = _events(rec, "verify_end")
+    assert np.allclose(targets[0], start["candidate"])
+    assert end["confirmed"] and end["looks"] == 3 and end["votes"] == 2   # two zoomed votes, not the wide one
+    truth = np.asarray(world.targets[0]["ned"], float)
+    assert np.linalg.norm(world.reports[0].ned[:2] - truth[:2]) < 3.0
+
+
+def test_ground_beyond_the_depth_range_is_unseen_not_clear():
+    from vivid2.stack.base import Frame
+    from vivid2.stack.reference.agents import DEPTH_SATURATION_M, highest_obstacle_down
+
+    w, h = 96, 72
+    nadir = (0.7071068, 0.0, -0.7071068, 0.0)  # the camera looking straight down
+    far = Frame(0, 1, np.zeros((h, w, 3), np.uint8), [0.0, 0.0, -300.0], nadir, 80.0,
+                depth=np.full((h, w), 65.535, np.float32))
+    assert highest_obstacle_down(far, w / 2, h / 2) == pytest.approx(-300.0 + DEPTH_SATURATION_M)
+    near = Frame(0, 2, np.zeros((h, w, 3), np.uint8), [0.0, 0.0, -300.0], nadir, 80.0,
+                 depth=np.full((h, w), 40.0, np.float32))
+    assert highest_obstacle_down(near, w / 2, h / 2) == pytest.approx(-260.0)
+    blank = Frame(0, 3, np.zeros((h, w, 3), np.uint8), [0.0, 0.0, -300.0], nadir, 80.0,
+                  depth=np.zeros((h, w), np.float32))
+    assert highest_obstacle_down(blank, w / 2, h / 2) is None  # no depth at all: nothing known
+
+
+# -- where a person is: off the photo, on a roof, under a crown ---------------------------------------------------
+
+def _photo_from(tmp_path, run, surface, cam, at, fov=30.0, w=480, h=360):
+    """A photo (with depth from the height field ``surface``) taken from ``cam`` by a camera aimed at ``at``."""
+    import math
+    from vivid2.geo import rpy_to_quat
+    from vivid2.stack.base import Frame
+
+    world = FakeWorld(run, Recorder(tmp_path / "photo"), width=w, height=h, fov=fov, surface=surface, surface_max_m=25.0)
+    world.pos = np.asarray(cam, float)
+    v = np.asarray(at, float) - world.pos
+    q = rpy_to_quat(0.0, -math.atan2(v[2], math.hypot(v[0], v[1])), math.atan2(v[1], v[0]))
+    return Frame(0, 1, np.zeros((h, w, 3), np.uint8), world.pos.copy(), q, fov, depth=world.render_depth(q, fov))
+
+
+def _box(n0, n1, e0, e1, height):
+    return lambda n, e: np.where((n >= n0) & (n <= n1) & (e >= e0) & (e <= e1), height, 0.0)
+
+
+def test_a_pixel_off_the_photo_locates_nothing(tmp_path, blocks_run):
+    from vivid2.stack.reference.agents import geolocate
+    from vivid2.terrain import TerrainModel
+
+    f = _photo_from(tmp_path, blocks_run, None, [-30.0, 0.0, -40.0], [0.0, 0.0, 0.0])
+    flat = TerrainModel.flat(0.0)
+    assert geolocate(f, f.width * 1.245, f.height * 0.92, 0.0, flat) is None
+    assert geolocate(f, -3.0, 10.0, 0.0, flat) is None
+    assert geolocate(f, f.width, f.height, 0.0, flat) is not None  # the corner is on the photo
+
+
+@pytest.mark.parametrize("person_n", [0.0, 4.0])  # on the middle of the roof, and 1 m from its edge
+def test_a_person_on_a_roof_in_a_tilted_photo_is_located_on_the_roof(tmp_path, blocks_run, monkeypatch, person_n):
+    """The roof is 7 m up; seen 45 degrees off straight down, the ray to the ground lands 7 m beyond her."""
+    from vivid2.stack.reference import agents
+    from vivid2.terrain import TerrainModel
+
+    roof, body = _box(-5.0, 5.0, -5.0, 5.0, 7.0), _box(person_n - 0.3, person_n + 0.3, -0.3, 0.3, 8.7)
+    surface = lambda n, e: np.maximum(roof(n, e), body(n, e))
+    person = np.array([person_n, 0.0, -8.0])
+    f = _photo_from(tmp_path, blocks_run, surface, person + [-33.0, 0.0, -33.0], person)
+    u, v = world_to_pixel(person, f.cam_pos, f.cam_q, f.width, f.height, f.fov_deg)[:2]
+    flat = TerrainModel.flat(0.0)
+    p = agents.geolocate(f, u, v, 0.0, flat)
+    assert np.hypot(p[0] - person_n, p[1]) < 1.5
+    monkeypatch.setattr(agents, "on_raised_surface", lambda *a, **k: False)  # as before: followed to the ground
+    q = agents.geolocate(f, u, v, 0.0, flat)
+    assert np.hypot(q[0] - person_n, q[1]) > 5.0
+
+
+@pytest.mark.parametrize("person_n", [0.0, 4.2])  # mid-roof, and 0.8 m from its far edge (Roof1)
+@pytest.mark.parametrize("fov, back_m, up_m", [(11.1, 24.0, 33.6), (80.0, 24.0, 33.6), (30.0, 0.5, 40.0)])
+def test_a_person_on_a_roof_is_located_on_it_in_whole_metre_depth(tmp_path, blocks_run, fov, back_m, up_m, person_n):
+    """Project AirSim's planar depth comes in whole metres: seen 55 degrees below the horizon, a flat roof's
+    points spread 0.8 m in height. Near the roof's far edge, where half the ring sees the ground, a fit to
+    0.15 m found no roof in the zoomed close-ups of the landslide check run (2026-12-13), and Roof1 was
+    placed 7.2 m past her."""
+    from vivid2.stack.reference import agents
+    from vivid2.terrain import TerrainModel
+
+    roof, body = _box(-5.0, 5.0, -5.0, 5.0, 7.0), _box(person_n - 0.3, person_n + 0.3, -0.3, 0.3, 8.7)
+    surface = lambda n, e: np.maximum(roof(n, e), body(n, e))
+    person = np.array([person_n, 0.0, -8.0])
+    f = _photo_from(tmp_path, blocks_run, surface, person + [-back_m, 0.0, -up_m], person, fov=fov, w=960, h=720)
+    f.depth = np.round(f.depth)
+    u, v = world_to_pixel(person, f.cam_pos, f.cam_q, f.width, f.height, f.fov_deg)[:2]
+    p = agents.geolocate(f, u, v, 0.0, TerrainModel.flat(0.0))
+    assert np.hypot(p[0] - person_n, p[1]) < 1.5
+
+
+def test_a_ragged_crown_above_a_person_is_not_taken_for_a_roof(tmp_path, blocks_run, monkeypatch):
+    """Leaves at many heights with the ground showing through: the ray is followed down to the terrain."""
+    from vivid2.stack.reference import agents
+    from vivid2.terrain import TerrainModel
+
+    rng = np.random.default_rng(3)
+    heights = 15.0 + 6.0 * rng.random((40, 40))
+    leaves = rng.random((40, 40)) > 0.35
+
+    def crown(n, e):
+        i, j = np.clip(((n + 10.0) / 0.5).astype(int), 0, 39), np.clip(((e + 10.0) / 0.5).astype(int), 0, 39)
+        inside = np.hypot(n - 0.5, e) < 5.0
+        dense = np.hypot(n + 0.6, e) < 1.0  # where the ray to the person crosses the crown: leaves only
+        return np.where(inside & (leaves[i, j] | dense), np.where(dense, 18.0, heights[i, j]), 0.0)
+
+    person = np.array([0.0, 0.0, -1.0])
+    f = _photo_from(tmp_path, blocks_run, crown, [-4.0, 0.0, -50.0], person)
+    u, v = world_to_pixel(person, f.cam_pos, f.cam_q, f.width, f.height, f.fov_deg)[:2]
+    calls = []
+    real = agents.on_raised_surface
+    monkeypatch.setattr(agents, "on_raised_surface", lambda *a, **k: calls.append(real(*a, **k)) or calls[-1])
+    p = agents.geolocate(f, u, v, 0.0, TerrainModel.flat(0.0))
+    assert calls == [False]                       # the depth point was up in the crown, and not a roof
+    assert p[2] == pytest.approx(0.0, abs=0.2) and np.hypot(p[0], p[1]) < 2.0
+
+
+class _FarDepthWorld(FakeWorld):
+    """Depth saturates at 65.5 m, as the simulator's 16-bit millimetres do."""
+
+    def render_depth(self, cam_q=None, fov=None):
+        from conftest import NADIR_Q
+        d = super().render_depth(NADIR_Q if cam_q is None else cam_q, fov)
+        d[d >= 65.535] = 65.535
+        return d
+
+
+def test_a_look_planned_on_ground_beyond_the_depth_range_is_measured_again(tmp_path, blocks_run):
+    """From 90 m nothing around the candidate is in range: the look point is planned as if something stood
+    65 m below the camera; from there the ground is in range, and the look comes down to 10 m above it."""
+    import copy
+    run = copy.deepcopy(blocks_run)
+    run.spec["search_area"]["altitude_m"] = 90
+    reasoner = DistanceReasoner(sure_below_m=30.0)
+    rec = Recorder(tmp_path / "far" / run.run_id)
+    world = _FarDepthWorld(run, rec)
+    agent = SearchAgent("far", LawnmowerPlanner(), reasoner, None, frame_period_s=0.0, verify=True,
+                        max_verifications=1)
+    asyncio.run(agent.run(world))
+    rec.close()
+    start = _events(rec, "verify_start")[0]
+    again, = _events(rec, "look_measured_again")
+    assert start["height_m"] == pytest.approx(90.0 - 65.0 + VERIFY_CLEARANCE_M, abs=0.5)
+    assert again["was_m"] == pytest.approx(start["height_m"], abs=0.5)
+    assert again["height_m"] == pytest.approx(VERIFY_CLEARANCE_M, abs=0.5)  # flat ground: 10 m above it
+    assert _events(rec, "verify_end")[0]["confirmed"]

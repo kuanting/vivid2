@@ -219,7 +219,7 @@ def test_registry_builds_the_pilot_and_refuses_what_it_does_not_support(root, mo
     assert isinstance(agent, PilotAgent)
     d = agent.describe()
     assert d["pilot"] == "ai" and d["limits"]["min_height_m"] == 40.0 and len(d["prompts"]) == 12
-    for opts in ({"dip": "on"}, {"verify": "on"}, {"team": "central"}, {"vlm_tiles": "2x2"}):
+    for opts in ({"dip": "on"}, {"verify": "on"}, {"team": "central"}, {"vlm_tiles": "2x2"}, {"zoom": "on"}):
         with pytest.raises(ValueError):
             AgentFactory("ai_pilot", opts)
 

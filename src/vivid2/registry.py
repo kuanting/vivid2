@@ -19,7 +19,7 @@ from typing import Any, Dict
 
 from vivid2.scenario import Run
 from vivid2.stack.base import Agent, DistributedTeam
-from vivid2.stack.reference.agents import SearchAgent, SurveyAgent
+from vivid2.stack.reference.agents import ZOOM_VIEW_M, SearchAgent, SurveyAgent
 from vivid2.stack.reference.lowflight import DipSettings, LookAround
 from vivid2.stack.reference.planners import LawnmowerPlanner, StripPlanner
 from vivid2.stack.reference.reasoners import DetectionThresholdReasoner, VLMReasoner
@@ -96,9 +96,12 @@ class AgentFactory:
             raise ValueError("--look-around on looks round from the bottom of each dip: add --dip on")
         if self.look_around and self.kind == "survey":
             raise ValueError("the survey agent records frames; look-around is for the search agents")
+        if self.zoom and self.kind != "ai_pilot" and (self.kind == "survey" or not self.verify):
+            raise ValueError("--zoom on zooms the close-ups of a closer look: it needs --verify on "
+                             "(the default for vlm and hybrid)")
         if self.kind == "ai_pilot":
             unsupported = [flag for flag, on in (("--team", self.team is not None), ("--dip", self.dip),
-                                                 ("--look-around", self.look_around),
+                                                 ("--look-around", self.look_around), ("--zoom", self.zoom),
                                                  ("--verify", self.opts.get("verify") is not None),
                                                  ("--vlm-tiles", self.tiles != "1x1")) if on]
             if unsupported:
@@ -119,6 +122,8 @@ class AgentFactory:
             name += "-dip"
         if self.look_around:
             name += "-look"
+        if self.zoom:
+            name += "-zoom"
         if self.team is not None:  # central and distributed runs of a team never share a folder
             name += f"-{self.team}"
         return name
@@ -137,6 +142,11 @@ class AgentFactory:
     def look_around(self) -> bool:
         """At the bottom of each dip, tilt the search camera and pan it all round (off by default)."""
         return self.opts.get("look_around") == "on"
+
+    @property
+    def zoom(self) -> bool:
+        """Closer looks zoom the search camera in optically after the first close-up (off by default)."""
+        return self.opts.get("zoom") == "on"
 
     @property
     def default_verify(self) -> bool:
@@ -214,7 +224,8 @@ class AgentFactory:
         if self.kind == "survey":
             return SurveyAgent(self.name, planner, frame_period_s=period, dip=dip)
         kw = {"frame_period_s": period, "verify": self.verify, "dip": dip, **team,
-              **({"look_around": LookAround()} if self.look_around else {})}
+              **({"look_around": LookAround()} if self.look_around else {}),
+              **({"zoom_view_m": ZOOM_VIEW_M} if self.zoom else {})}
         mapper = self._damage_mapper(run)
         if mapper is not None:  # only on runs with a damage task, so other runs' agents (and hashes) stay as they were
             kw["damage_mapper"] = mapper

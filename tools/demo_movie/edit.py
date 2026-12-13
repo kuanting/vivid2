@@ -171,7 +171,7 @@ def timeline(story: Story, plan: Dict[str, Any], render_root: Path, quad_dir: Op
     feeds = ds.FeedsGrid(run, 180, t8, t8 + 6.0)
     items.append(cp.Item("S08", cp.PIP(seq("S08", 180, label="chase over the canopy"), lambda i: feeds.tile(i),
                                        (1236, 520, 1860, 988), 20, 178, "SEARCH CAMERAS · real photos of all 4 drones"),
-                         [cp.Caption("Every drone photographs the ground", "1920 × 1440 search camera · a photo every second", 24)]))
+                         [cp.Caption("Every drone photographs the ground", "1920 × 1440 search camera, straight down", 24)]))
     if gimbal_dir and (Path(gimbal_dir) / "photos.json").exists():
         g = ds.GimbalFeed(gimbal_dir, 270, label="Lin")
         pxs = [max([x["visible_px"] for x in p["gt"] if x["object_id"] == g.target] or [0]) for p in g.photos]

@@ -52,7 +52,7 @@ def cmd_run(args) -> int:
     if args.seeds is not None:
         campaign.seeds = args.seeds
     opts = {k: v for k, v in vars(args).items()
-            if k.startswith(("vlm", "yolo", "sidelap", "frame_period", "verify", "dip", "team", "look_around"))
+            if k.startswith(("vlm", "yolo", "sidelap", "frame_period", "verify", "dip", "team", "look_around", "zoom"))
             and v is not None}
     try:
         factory = AgentFactory(args.agent, opts)
@@ -547,6 +547,9 @@ def main(argv=None) -> int:
     s.add_argument("--look-around", dest="look_around", choices=["on", "off"],
                    help="with --dip on: at the bottom of each dip, tilt the search camera 20 degrees below the "
                         "horizon and pan it all round in 8 steps (default: off)")
+    s.add_argument("--zoom", choices=["on", "off"],
+                   help="with closer looks: after the first close-up, aim the search camera at what it saw and "
+                        "zoom in optically so about 8 m of ground fills the photo (default: off)")
     s.add_argument("--team", choices=["central", "dist"],
                    help="fly scenarios with fleet.size > 1 as a team: central (one agent commands every drone) or "
                         "dist (one agent per drone; they share only what they send over the scenario's radio)")

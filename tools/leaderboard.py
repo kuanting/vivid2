@@ -78,9 +78,11 @@ def pretty(model: str) -> str:
 def stack_name(agent: str) -> str:
     kind = agent.split("-", 1)[0]
     name = STACKS.get(kind, (kind, ""))[0]
-    extras = [x for x in ("verify", "dip", "look") if re.search(rf"-{x}(-|$)", agent)]
+    extras = [x for x in ("verify", "dip", "look", "zoom") if re.search(rf"-{x}(-|$)", agent)]
     if "verify" in extras:
         name += " + closer looks"
+    if "zoom" in extras:
+        name += " + zoom"
     if "dip" in extras:
         name += " + dips"
     return name
