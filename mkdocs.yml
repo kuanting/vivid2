@@ -62,6 +62,14 @@ nav:
       - The AI pilot: ai_pilot.md
       - Adding your stack: adding_a_dut.md
       - VIVID 2 Lite: lite.md
+  - UAV course:
+      - Start here: course/index.md
+      - The simulator framework: course/framework.md
+      - Coordinates, heights and cameras: course/coordinates.md
+      - "Tutorial: plan a search": course/planning.md
+      - "Tutorial: the flight controller": course/control.md
+      - "Tutorial: find and locate": course/perception.md
+      - "Tutorial: a closed-loop agent": course/agent.md
   - Internals:
       - Architecture: architecture.md
       - Building environments: environments.md

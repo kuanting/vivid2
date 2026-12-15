@@ -1,0 +1,80 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 980 600" width="980" height="600" font-family="Helvetica, Arial, sans-serif">
+  <defs>
+    <marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#444"/>
+    </marker>
+  </defs>
+  <rect x="0" y="0" width="980" height="600" fill="#ffffff"/>
+
+  <!-- left column: VIVID 2 -->
+  <text x="20" y="28" font-size="16" font-weight="bold" fill="#222">VIVID 2: photo-realistic, on a GPU, minutes per mission</text>
+
+  <rect x="20" y="44" width="540" height="74" rx="8" fill="#fff3cd" stroke="#c9a227"/>
+  <text x="36" y="70" font-size="15" font-weight="bold" fill="#222">Your stack (the "device under test")</text>
+  <text x="36" y="94" font-size="13" fill="#333">an Agent: perception, decisions, where to fly, reports of people</text>
+  <text x="36" y="111" font-size="13" fill="#333">fly-off: your plan, your ONNX detector, your agent</text>
+
+  <line x1="290" y1="120" x2="290" y2="160" stroke="#444" stroke-width="1.6" marker-start="url(#arr)" marker-end="url(#arr)"/>
+  <text x="302" y="137" font-size="12" fill="#444">MissionContext: the brief, photos, controller,</text>
+  <text x="302" y="152" font-size="12" fill="#444">gimbal, clock, report_target()</text>
+
+  <rect x="20" y="162" width="540" height="96" rx="8" fill="#dbe9f6" stroke="#3a75b0"/>
+  <text x="36" y="188" font-size="15" font-weight="bold" fill="#222">VIVID 2 (the Python package vivid2)</text>
+  <text x="36" y="210" font-size="13" fill="#333">scenarios and campaigns (JSONC) · runner: builds the scene, places</text>
+  <text x="36" y="227" font-size="13" fill="#333">people, enforces the rules, takes photos in lockstep · recorder: logs</text>
+  <text x="36" y="244" font-size="13" fill="#333">and photos · metrics and scoring, offline · scorecards, leaderboards</text>
+
+  <line x1="290" y1="260" x2="290" y2="300" stroke="#444" stroke-width="1.6" marker-start="url(#arr)" marker-end="url(#arr)"/>
+  <text x="302" y="285" font-size="12" fill="#444">Project AirSim client API (over the network)</text>
+
+  <rect x="20" y="302" width="540" height="96" rx="8" fill="#e2f0d9" stroke="#4f8a3c"/>
+  <text x="36" y="328" font-size="15" font-weight="bold" fill="#222">Project AirSim (a plugin inside Unreal)</text>
+  <text x="36" y="350" font-size="13" fill="#333">drone physics: rigid body, motors · flight controller (simple_flight</text>
+  <text x="36" y="367" font-size="13" fill="#333">or PX4) · cameras: colour, depth, segmentation, gimbal, zoom</text>
+  <text x="36" y="384" font-size="13" fill="#333">· the simulation clock: it can pause, so photos cost fixed time</text>
+
+  <rect x="20" y="404" width="540" height="96" rx="8" fill="#eeeeee" stroke="#777"/>
+  <text x="36" y="430" font-size="15" font-weight="bold" fill="#222">Unreal Engine 5.8</text>
+  <text x="36" y="452" font-size="13" fill="#333">the world: terrain from real elevation data, forests, houses, roads,</text>
+  <text x="36" y="469" font-size="13" fill="#333">people in many poses, light, fog, fire and smoke</text>
+  <text x="36" y="486" font-size="13" fill="#333">renders every photo the drone takes</text>
+
+  <line x1="290" y1="502" x2="290" y2="540" stroke="#444" stroke-width="1.6" marker-end="url(#arr)"/>
+  <text x="302" y="526" font-size="12" fill="#444">rendered photos with poses and ground truth</text>
+  <rect x="20" y="542" width="540" height="40" rx="8" fill="#fff3cd" stroke="#c9a227"/>
+  <text x="36" y="567" font-size="14" fill="#222"><tspan font-weight="bold">Competition B</tspan>: find and locate people in these photos</text>
+
+  <!-- right column: Lite -->
+  <text x="620" y="28" font-size="16" font-weight="bold" fill="#222">VIVID 2 Lite: one file, about a second</text>
+
+  <rect x="620" y="44" width="340" height="74" rx="8" fill="#fff3cd" stroke="#c9a227"/>
+  <text x="636" y="70" font-size="15" font-weight="bold" fill="#222">Competition A: your plan</text>
+  <text x="636" y="94" font-size="13" fill="#333">waypoints or setpoints, camera angles,</text>
+  <text x="636" y="111" font-size="13" fill="#333">controller gains (or an agent, to practise)</text>
+
+  <line x1="790" y1="120" x2="790" y2="160" stroke="#444" stroke-width="1.6" marker-end="url(#arr)"/>
+
+  <rect x="620" y="162" width="340" height="236" rx="8" fill="#dbe9f6" stroke="#3a75b0"/>
+  <text x="636" y="188" font-size="15" font-weight="bold" fill="#222">VIVID 2 Lite (numpy only)</text>
+  <text x="636" y="214" font-size="13" fill="#333">• point-mass quadrotor at 50 Hz: tilt and</text>
+  <text x="650" y="231" font-size="13" fill="#333">thrust limits, lag, drag, gusts</text>
+  <text x="636" y="253" font-size="13" fill="#333">• cascaded controller with your gains</text>
+  <text x="636" y="275" font-size="13" fill="#333">• each map as two 1 m rasters:</text>
+  <text x="650" y="292" font-size="13" fill="#333">the ground, and the tree tops and roofs</text>
+  <text x="636" y="314" font-size="13" fill="#333">• a sensor model: who a photo shows</text>
+  <text x="650" y="331" font-size="13" fill="#333">(no pixels are rendered)</text>
+  <text x="636" y="353" font-size="13" fill="#333">• VIVID 2's rules: a crash ends the flight,</text>
+  <text x="650" y="370" font-size="13" fill="#333">no-fly areas, time limit, the score</text>
+
+  <line x1="562" y1="350" x2="616" y2="292" stroke="#3a75b0" stroke-width="1.6" stroke-dasharray="6,4" marker-end="url(#arr)"/>
+  <line x1="562" y1="452" x2="616" y2="380" stroke="#3a75b0" stroke-width="1.6" stroke-dasharray="6,4" marker-end="url(#arr)"/>
+  <text x="620" y="428" font-size="12" fill="#3a75b0">Lite's maps are measured from VIVID 2's depth</text>
+  <text x="620" y="444" font-size="12" fill="#3a75b0">photos; its sensor model is fitted on VIVID 2's</text>
+  <text x="620" y="460" font-size="12" fill="#3a75b0">photos and their ground truth</text>
+
+  <rect x="620" y="490" width="340" height="92" rx="8" fill="#ffffff" stroke="#c9a227" stroke-dasharray="5,3"/>
+  <text x="636" y="514" font-size="14" font-weight="bold" fill="#222">Fly-off</text>
+  <text x="636" y="536" font-size="13" fill="#333">the plan you made with Lite, your detector</text>
+  <text x="636" y="553" font-size="13" fill="#333">from Competition B and your agent fly in</text>
+  <text x="636" y="570" font-size="13" fill="#333">VIVID 2 (left), scored by VIVID 2's rules</text>
+</svg>

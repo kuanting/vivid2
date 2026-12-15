@@ -45,6 +45,8 @@ built in [Building environments](environments.md).
   whole search.
 - **Test your own stack:** [Adding your stack](adding_a_dut.md) and the [search rules](rules.md).
 - **Understand the design:** [Architecture](architecture.md).
+- **Learn:** the [UAV course](course/index.md) introduces the simulator framework and has tutorials
+  and notebooks on planning, control, perception and agents, with VIVID 2 Lite.
 
 ## Roadmap
 

@@ -5,6 +5,7 @@ VIVID 2. It flies a search plan over a VIVID 2 map in about a second of CPU time
 camera found. It runs where Unreal Engine cannot: a laptop, a Kaggle notebook, a Kaggle scoring server. It was
 made for a university course on UAV systems: students plan and fly searches on Lite, and the best of them fly
 their work in VIVID 2 itself.
+The [UAV course](course/index.md) pages are its tutorials.
 
 Lite is not VIVID 2. It has no pixels: a sensor model, fitted on VIVID 2's photos, decides who a photo shows.
 Its drone is a point-mass model under a simple cascaded controller, not Project AirSim's. Use VIVID 2 for the
