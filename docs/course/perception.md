@@ -60,11 +60,12 @@ A box is a set of pixels; the report needs metres. Choose a pixel in the box and
   bottom centre of the box (the feet) is on the ground; the centre is above it.
 - **Ray to ground model.** Intersect the ray with the map's ground model. Errors: the model's own
   height error, and anyone not on the bare ground (on a roof, on debris).
-- **Depth.** Back-project the depth at that pixel (`C + z · d`). Errors: at the edge of a tree crown the
-  depth may hit the crown, metres above the person; depth stops at 65.5 m; it is half size, so read a
-  small patch, not one pixel.
-- `vivid2_photo_utils.locate(u, v, pose, ground, depth)` does both: depth first, the ground model when
-  the depth is missing or lands on a crown.
+- **Depth.** Back-project the depth at that pixel (`C + z · d`). Errors: around a person seen through
+  branches the depth may hit the leaves, metres above the person, so read a patch (the box) and take its
+  far end, not its median; depth stops at 65.5 m; it is half size.
+- `vivid2_photo_utils.locate(u, v, pose, ground, depth, box)` does both: the depth of the box (its 90th
+  percentile) where there is depth, so a person on a roof stays on the roof; the ground model where there
+  is none, which puts a person on a roof seen from far behind the house.
 
 On the training flights you can measure each choice: locate the centre of every `visible` box and compare
 with `people.csv`. Notebook 05 plots the errors by range and by camera angle.

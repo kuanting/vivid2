@@ -30,7 +30,8 @@ them, so you can score your ideas locally.
 
 ## The plan format
 
-A plan is text. Entries are separated by `;` or new lines, and `#` starts a comment.
+A plan is text. Entries are separated by `;` or new lines, and `#` starts a comment that runs to the end
+of its line (on a one-line plan, everything after a `#` is ignored).
 
 ```
 gains KP_POS KP_VEL KI_VEL KD_VEL          optional; default 1.0 2.0 0.2 0.0
@@ -114,10 +115,10 @@ competition's baseline, with detours round the no-fly area), at a height above t
 | Above the trees | Swath | Speed | Plan done at | Found | Score |
 |---|---|---|---|---|---|
 | 70 m | 94 m | 8 m/s | 177 s | 0 of 4 | 0 |
-| 50 m | 67 m | 8 m/s | 219 s | 2 of 4 | 44.8 |
-| 40 m | 54 m | 8 m/s | 221 s | 4 of 4 | 84.9 |
-| 40 m | 54 m | 6 m/s | 285 s | 4 of 4 | 81.0 |
-| 30 m | 40 m | 8 m/s | 329 s | 4 of 4 | 80.8 |
+| 50 m | 67 m | 8 m/s | 219 s | 2 of 4 | 40.5 |
+| 40 m | 54 m | 8 m/s | 221 s | 3 of 4 | 63.4 |
+| 40 m | 54 m | 6 m/s | 285 s | 4 of 4 | 80.7 |
+| 30 m | 40 m | 8 m/s | 329 s | 4 of 4 | 80.7 |
 | 20 m | 27 m | 8 m/s | time limit | 4 of 4 | 78.8 |
 
 High and fast finishes early and sees nobody. Low and slow sees everyone, too late. The competition's
@@ -187,8 +188,9 @@ Each second inside costs 2 points, and touching the helicopter's keep-out cylind
 - Keep the detour inside the geofence (+20 m): a second outside costs 1 point.
 - Don't search inside the area: nobody missing is there.
 
-On the demo mission a plain lawnmower that flew straight through the corridor found the same 2 people as
-the routed one at 50 m, but spent 20 s inside it: 40 points of penalty, score 4.2 instead of 44.8.
+On the demo mission a plain lawnmower that flew straight through the corridor found 3 people, one more than
+the routed one at 50 m (someone lies just outside the corridor), but spent 20 s inside it: 40 points of
+penalty, score 19.1 instead of 40.5.
 
 ## Step 5: use the prior
 
@@ -208,7 +210,7 @@ more of them under trees.
 ## Step 6: test before you submit
 
 - **Score on the practice missions.** They are drawn like the test missions (same maps, new places and
-  conditions; some hard: dusk, fog, people under trees, less time). `lite.evaluate(m, plan, rasters)`
+  conditions; the last two of each map are hard: dusk or fog, less time). `lite.evaluate(m, plan, rasters)`
   gives the score and its parts; `lite.fly` gives the whole flight, photo by photo.
 - **Look at the flights.** Plot the track over the map and the height profile against the ground and
   tree tops (notebook 01). Most bugs are visible at a glance.

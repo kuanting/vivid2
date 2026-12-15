@@ -84,29 +84,42 @@ def ray_to_ground(origin: np.ndarray, direction: np.ndarray, ground: Ground, max
     return None
 
 
-def depth_at(depth_png: np.ndarray, u: float, v: float, width: int, height: int, half: int = 3) -> Optional[float]:
-    """Planar depth (m) around pixel (u, v) of the full-size photo, from the half-size depth PNG: the median of
-    the valid values in a small window (None when there are none)."""
+def depth_at(depth_png: np.ndarray, u: float, v: float, width: int, height: int, half: int = 3,
+             box: Optional[Sequence[float]] = None, q: float = 90.0) -> Optional[float]:
+    """Planar depth (m) of what pixel (u, v) of the full-size photo shows, from the half-size depth PNG: the
+    ``q`` percentile of the valid values in a small window around it, or inside ``box`` (x0, y0, x1, y1 in
+    full-size pixels) when given; None when there are none (no data, or farther than 65.5 m). The far end of the
+    window (q = 90), not its median: around a person seen through branches the nearer values are leaves, and a
+    person's own pixels are never much nearer than the ground or roof around them."""
     h, w = depth_png.shape
-    i, j = int(v * h / height), int(u * w / width)
-    win = depth_png[max(0, i - half):i + half + 1, max(0, j - half):j + half + 1].astype(float)
+    if box is not None:
+        x0, y0, x1, y1 = box
+        i0, j0 = int(y0 * h / height), int(x0 * w / width)
+        i1 = max(i0 + 1, int(math.ceil(y1 * h / height)))
+        j1 = max(j0 + 1, int(math.ceil(x1 * w / width)))
+        win = depth_png[max(0, i0):i1, max(0, j0):j1]
+    else:
+        i, j = int(v * h / height), int(u * w / width)
+        win = depth_png[max(0, i - half):i + half + 1, max(0, j - half):j + half + 1]
+    win = win.astype(float)
     win = win[(win > 0) & (win < 65000)]
-    return float(np.median(win)) / 1000.0 if win.size else None
+    return float(np.percentile(win, q)) / 1000.0 if win.size else None
 
 
 def locate(u: float, v: float, pose, ground: Optional[Ground] = None,
-           depth_png: Optional[np.ndarray] = None) -> Optional[np.ndarray]:
-    """Ground position (n, e, d) of what pixel (u, v) shows. With depth: back-project; if that lands well above
-    the ground (a tree crown, a roof) or there is no depth, follow the ray down to the ground model."""
+           depth_png: Optional[np.ndarray] = None, box: Optional[Sequence[float]] = None) -> Optional[np.ndarray]:
+    """Position (n, e, d) of what pixel (u, v) shows, usually a box's centre (pass the box too: its depth is
+    read from the whole box). With depth: back-project, so a person on a roof or a rock is placed where they
+    are. Without depth (none in the photo, or farther than 65.5 m): follow the ray down to the ground model,
+    which places a person standing on something high behind it (a person on a roof seen from 100 m at 45
+    degrees, about 7 m behind the house's wall)."""
     origin, direction, _ = pixel_ray(u, v, pose)
     if depth_png is not None:
-        z = depth_at(depth_png, u, v, int(pose["width"]), int(pose["height"]))
+        z = depth_at(depth_png, u, v, int(pose["width"]), int(pose["height"]), box=box)
         if z is not None:
             f = focal_px(int(pose["width"]), float(pose["fov_deg"]))
             r = quat_to_rot(pose["qw"], pose["qx"], pose["qy"], pose["qz"])
-            p = origin + r @ (z * np.array([1.0, (u - pose["width"] / 2.0) / f, (v - pose["height"] / 2.0) / f]))
-            if ground is None or ground.down_at(p[0], p[1]) - p[2] < 3.0:
-                return p
+            return origin + r @ (z * np.array([1.0, (u - pose["width"] / 2.0) / f, (v - pose["height"] / 2.0) / f]))
     if ground is not None:
         return ray_to_ground(origin, direction, ground)
     return None

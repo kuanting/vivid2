@@ -99,7 +99,7 @@ agent = SimpleAgent(waypoints, 6.0, world.sensor_perception())
 print(run_agent(agent, world))                            # score, found, false_alarms, end_reason, ...
 ```
 
-On four practice missions this agent scored 88, 41, 60 and 77: it found 10 of the 12 people and made one
+On the first four practice missions this agent scored 88, 73, 87 and 77: it found all 12 people and made no
 false alarm. `run_agent` works in a notebook too.
 
 What is the same in Lite as in VIVID 2: the `MissionContext`, the clock rules, the photo's cost, the

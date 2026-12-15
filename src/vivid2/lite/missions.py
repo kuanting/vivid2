@@ -203,17 +203,19 @@ MAPS: Dict[str, MapSetup] = {
 @dataclass
 class Prior:
     grid: np.ndarray  # (nN, nE) probability per PRIOR_CELL_M cell, sums to 1 inside the area
-    n0: float
+    n0: float  # south-west corner of cell [0, 0] (not its centre)
     e0: float
     cell_m: float
     about: Dict[str, Any] = field(default_factory=dict)
 
     def sample(self, rng: np.random.RandomState) -> Tuple[float, float]:
+        """A point drawn from the grid: a cell by its probability, then uniformly inside it. Cell [i, j] spans
+        north n0 + i cell_m to n0 + (i + 1) cell_m (and east likewise)."""
         flat = self.grid.ravel()
         k = int(rng.choice(len(flat), p=flat / flat.sum()))
         i, j = divmod(k, self.grid.shape[1])
-        return (self.n0 + (i + rng.uniform(-0.5, 0.5)) * self.cell_m,
-                self.e0 + (j + rng.uniform(-0.5, 0.5)) * self.cell_m)
+        return (self.n0 + (i + rng.uniform(0.0, 1.0)) * self.cell_m,
+                self.e0 + (j + rng.uniform(0.0, 1.0)) * self.cell_m)
 
     def meta(self) -> Dict[str, Any]:
         return {"n0": self.n0, "e0": self.e0, "cell_m": self.cell_m, "shape": list(self.grid.shape), **self.about}
@@ -331,7 +333,7 @@ def place_people(rng, setup: MapSetup, rasters: Rasters, prior: Prior, area, k: 
         if len(people) == k:
             break
         n, e = prior.sample(rng)
-        if not point_in_polygon(n, e, area):  # the prior's edge cells overhang the area by half a cell
+        if not point_in_polygon(n, e, area):  # an edge cell can reach past the area's edge
             continue
         if any(point_in_polygon(n, e, z) for z in avoid):  # and the edges of a no-fly area
             continue

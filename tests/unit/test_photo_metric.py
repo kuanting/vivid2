@@ -86,6 +86,27 @@ def test_locate_straight_down_on_flat_ground(tmp_path):
     assert np.allclose(locate(960.0, 720.0, pose, None, depth), [10.0, 20.0, 0.0], atol=0.05)
 
 
+def test_locate_trusts_depth_on_a_roof_and_sees_past_leaves(tmp_path):
+    np.savez(tmp_path / "g.npz", down=np.zeros((50, 50)), n0=-100.0, e0=-100.0, cell_m=5.0)
+    from vivid2.lite.photo_utils import Ground
+
+    ground = Ground(tmp_path / "g.npz")
+    # camera 40 m up, 20 m south of n 0, looking north and 45 degrees down (a turn of -45 degrees about east)
+    c, s = 0.9238795325, 0.3826834324  # cos, sin of 22.5 degrees
+    pose = {"cam_n": -20.0, "cam_e": 0.0, "cam_d": -40.0, "qw": c, "qx": 0.0, "qy": -s, "qz": 0.0,
+            "width": 1920, "height": 1440, "fov_deg": 80.0}
+    mm = lambda m: int(round(m * 2 ** 0.5 * 1000))  # noqa: E731  planar depth (mm) of a point m metres down the axis
+    # a person on a 7 m roof at the image centre: placed on the roof, not 7 m behind it on the ground
+    roof = np.full((720, 960), mm(33), np.uint16)
+    assert np.allclose(locate(960.0, 720.0, pose, ground, roof), [13.0, 0.0, -7.0], atol=0.1)
+    # a person on the ground seen through branches 10 m above them over most of the window or box
+    leaves = np.full((720, 960), mm(40), np.uint16)
+    leaves[350:362, 470:490] = mm(30)
+    assert np.allclose(locate(960.0, 720.0, pose, ground, leaves), [20.0, 0.0, 0.0], atol=0.1)
+    box = (940.0, 700.0, 980.0, 740.0)
+    assert np.allclose(locate(960.0, 720.0, pose, ground, leaves, box=box), [20.0, 0.0, 0.0], atol=0.1)
+
+
 def test_validation_solution(tmp_path):
     (tmp_path / "boxes.csv").write_text("image_id,person_id,x0,y0,x1,y1,visible_px,contrast,state\n"
                                         "F1_0001,P1,0,0,1,1,200,20,visible\nF1_0002,P2,0,0,1,1,30,20,partial\n")

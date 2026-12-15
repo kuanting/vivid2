@@ -32,7 +32,7 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 import numpy as np
 
-LITE_VERSION = "0.2.0"  # 0.2: hovering helicopters (Mission.aircraft)
+LITE_VERSION = "0.2.1"  # 0.2: hovering helicopters (Mission.aircraft); 0.2.1: no waypoint lock-up, comments to line end
 G = 9.81
 DT = 0.02  # s, simulation step (50 Hz)
 
@@ -458,7 +458,8 @@ class Plan:
 
 
 def parse_plan(text: str) -> Plan:
-    """Read a plan. Entries are separated by ';' or new lines; '#' starts a comment.
+    """Read a plan. Entries are separated by ';' or new lines; '#' starts a comment that runs to the end of the
+    line (so on a one-line plan, everything after a '#' is ignored).
 
     ``gains KP_POS KP_VEL KI_VEL KD_VEL``      optional, once
     ``wp N E ALT SPEED [TILT [PAN]]``          fly to (N, E) at ALT m above home at SPEED m/s
@@ -474,7 +475,8 @@ def parse_plan(text: str) -> Plan:
     kind = None
     rows: List[List[float]] = []
     has_vel = None
-    entries = [e.split("#", 1)[0].strip() for chunk in text.split("\n") for e in chunk.split(";")]
+    # a comment runs to the end of its line, ';' inside it included
+    entries = [e.strip() for line in text.split("\n") for e in line.split("#", 1)[0].split(";")]
     for k, entry in enumerate(x for x in entries if x):
         tok = entry.split()
         key = tok[0].lower()
@@ -664,7 +666,16 @@ class WaypointFollower:
             return self.nodes[-1], zero, zero
         speed = self.speed[self.leg]
         lead_max = 2.0 + 0.6 * speed
-        if math.dist(p, self.ref) < lead_max:
+        # The carrot waits while the drone lags more than lead_max behind it (a climb, a slow turn), but not when
+        # the drone is ahead of it along the leg (within 60 degrees of straight ahead), as after overshooting a
+        # corner: there the feed-forward and the position loop balance at speed / kp_pos ahead of a waiting
+        # carrot, and the drone would hover until the time limit (before Lite 0.2.1, at kp_pos 1 above ~8 m/s).
+        d = np.subtract(p, self.ref)
+        dist = float(np.linalg.norm(d))
+        leg = self.nodes[self.leg + 1] - self.nodes[self.leg]
+        length = float(np.linalg.norm(leg))
+        ahead = length > 0 and float(np.dot(d, leg)) / length > 0.5 * dist
+        if dist < lead_max or ahead:
             self.s += speed * dt
         while self.leg < len(self.speed):
             a, b = self.nodes[self.leg], self.nodes[self.leg + 1]

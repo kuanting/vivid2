@@ -50,7 +50,8 @@ masked out, the bare-ground model comes from the map's terrain file, and the sma
 
 ## Plans
 
-A plan is text; entries are separated by `;` or new lines, and `#` starts a comment.
+A plan is text; entries are separated by `;` or new lines, and `#` starts a comment that runs to the end of its
+line.
 
 ```
 gains KP_POS KP_VEL KI_VEL KD_VEL          # optional; default 1.0 2.0 0.2 0.0

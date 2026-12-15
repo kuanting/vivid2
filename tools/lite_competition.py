@@ -84,7 +84,7 @@ def score(solution: pd.DataFrame, submission: pd.DataFrame, row_id_column_name: 
 
 
 def build(rasters_dir: Path, out: Path, seed: int, maps, practice: int, public: int, private: int,
-          public_hard: int, private_hard: int) -> dict:
+          public_hard: int, private_hard: int, practice_hard: int = 2) -> dict:
     rasters = {}
     for m in maps:
         p = rasters_dir / f"{m}.npz"
@@ -109,7 +109,9 @@ def build(rasters_dir: Path, out: Path, seed: int, maps, practice: int, public: 
     train, test = [], []  # (mission, prior, usage)
     for m, r in rasters.items():
         plan = (["train"] * practice + ["Public"] * public + ["Private"] * private)
-        hard = ([False] * practice + [k < public_hard for k in range(public)]
+        # the last practice_hard practice missions of each map are hard ones (dusk or fog, less time), so students
+        # can try their plans on what the private board holds most of
+        hard = ([k >= practice - practice_hard for k in range(practice)] + [k < public_hard for k in range(public)]
                 + [k < private_hard for k in range(private)])
         for split, h in zip(plan, hard):
             for attempt in range(20):
@@ -183,9 +185,10 @@ def main(argv=None) -> int:
     ap.add_argument("--private", type=int, default=7, help="private-board missions per map")
     ap.add_argument("--public-hard", type=int, default=1)
     ap.add_argument("--private-hard", type=int, default=4)
+    ap.add_argument("--practice-hard", type=int, default=2, help="hard missions among each map's practice missions")
     a = ap.parse_args(argv)
     summary = build(Path(a.rasters), Path(a.out), a.seed, a.maps, a.practice, a.public, a.private,
-                    a.public_hard, a.private_hard)
+                    a.public_hard, a.private_hard, a.practice_hard)
     print(json.dumps(summary, indent=1))
     return 0
 

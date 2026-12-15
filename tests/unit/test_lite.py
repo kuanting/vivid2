@@ -56,6 +56,11 @@ def test_parse_errors(text, msg):
         parse_plan(text)
 
 
+def test_comment_runs_to_the_end_of_its_line():
+    p = parse_plan("# lane 1; north then east\nwp 0 0 40 3  # climb; then go\nwp 10 0 40 5; wp 10 10 40 5 # end; wp 0 0 1 1")
+    assert p.points[:, :2].tolist() == [[0, 0], [10, 0], [10, 10]]
+
+
 def test_format_round_trip():
     text = format_plan(Gains(1, 2, 0.2, 0), "wp", [[0, 0, 40, 3, -90, 0], [12.5, -3.25, 41, 8, -45, 30]])
     p = parse_plan(text)
@@ -83,6 +88,28 @@ def test_faster_corners_overshoot_more(forest):
         res = fly(mission(), f"wp 0 0 40 3; wp 80 0 40 {speed}; wp 80 -80 40 {speed}", forest, with_people=False)
         return float((res.track[:, 1] - 80).max())
     assert overshoot(15) > overshoot(4) + 1.0
+
+
+@pytest.mark.parametrize("speed", [10, 12])
+def test_overshooting_a_corner_does_not_lock_the_follower(forest, speed):
+    # Lite 0.2.0: after a row end at kp_pos 1 the drone settled speed / kp_pos ahead of a waiting carrot (more
+    # than its lead_max) and hovered there until the time limit.
+    rows = ["wp 0 -90 40 3"]
+    for k in range(4):
+        n0, n1 = (-80, 80) if k % 2 == 0 else (80, -80)
+        rows += [f"wp {n0} {-90 + 30 * k} 40 {speed}", f"wp {n1} {-90 + 30 * k} 40 {speed}"]
+    res = fly(mission(time_limit_s=600), "; ".join(rows), forest, with_people=False)
+    assert res.end_reason == "plan_done" and res.t_end < 150
+
+
+def test_follower_waits_for_a_lagging_climb(forest):
+    # a climb faster than the drone can follow: the carrot must wait, not run ahead along the leg
+    res = fly(mission(), "wp 0 -80 10 3; wp 0 -60 100 10; wp 0 -40 100 5", forest, with_people=False)
+    assert res.end_reason == "plan_done" and res.crash is None
+    tr = res.track
+    k0 = int(np.argmax(tr[:, 2] < -79))  # at the foot of the climb
+    k = k0 + int(np.argmax(tr[k0:, 2] > -60))  # passing the top of the climb, horizontally
+    assert -tr[k, 3] > 75  # well up (87 m with the wait; 51 m if the carrot ran on at 10 m/s)
 
 
 def test_flying_into_trees_crashes(forest):
@@ -250,6 +277,18 @@ def test_no_one_missing_inside_a_no_fly_area(forest):
     assert prior.grid[:, e_centres < 0].sum() == 0 and prior.grid.sum() == pytest.approx(1.0, abs=1e-5)
     people = place_people(rng, setup, forest, prior, AREA, 4, "12:00", 0.0, SensorParams(), Camera(), avoid=[zone])
     assert len(people) == 4 and all(p.e >= 0 for p in people)
+
+
+def test_prior_samples_fall_inside_their_cells():
+    from vivid2.lite.missions import Prior
+
+    grid = np.zeros((4, 6), np.float32)
+    grid[2, 3] = 1.0  # all the mass in one cell: north 10-15 m, east 15-20 m past the corner (0, 0)
+    prior = Prior(grid, 0.0, 0.0, 5.0)
+    rng = np.random.RandomState(0)
+    pts = np.array([prior.sample(rng) for _ in range(500)])
+    assert pts[:, 0].min() >= 10 and pts[:, 0].max() <= 15 and pts[:, 1].min() >= 15 and pts[:, 1].max() <= 20
+    assert pts.mean(axis=0) == pytest.approx([12.5, 17.5], abs=0.3)  # the cell's centre, not 2.5 m south-west
 
 
 def test_vivid2_quad_turns_at_lites_yaw_rate(root):
