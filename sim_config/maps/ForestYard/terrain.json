@@ -1,0 +1,5 @@
+{
+  "map": "ForestYard",
+  "terrain_of": "ForestSAR",
+  "note": "Same landscape as ForestSAR; its PCG forest stops 150 m from the start (tools/build_forest_yard.py)."
+}

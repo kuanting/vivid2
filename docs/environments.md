@@ -311,6 +311,26 @@ press Play, or start any packaged build without a map.
   runs `forest_hiker_01` on all three. Preflight only runs the runs for the
   map that is open; open the next map and run the campaign again, since
   finished runs are skipped.
+- **Forest yard (built):** `ForestYard` is another copy (marker
+  `BP_VIVID2Map_ForestYard`, `"terrain_of": "ForestSAR"`) whose forest stops
+  150 m from the start: `tools/build_forest_yard.py` gives it
+  `PCG_VIVID2_ForestYard`, a copy of `PCG_VIVID2_Forest` that drops every
+  point beyond that circle (trees, understory, grass and clutter; the clear
+  mask `SourceData/ForestYard/clear_mask.png`), so the rest of the landscape
+  is bare forest floor. It is the student build's home map (the title screen
+  and free flight). From the ground and low heights it looks like the full
+  forest at about ForestSAR_Open's cost; from 50 m up the bare ground past
+  the yard shows. It keeps 8,011 of ForestSAR's 163,972 forest instances
+  (524 of 6,678 trees). Measured on 2026-12-16 (`-FpvPilotPerfRun` in the
+  packaged student build, 1280x720), in fps landed / at 50 m:
+
+  | GPU | `ForestYard` | `ForestSAR_Open` | `ForestSAR` | `TestYard` |
+  |---|---|---|---|---|
+  | RTX 5090 Laptop | 162 / 152 | 126 / 147 | 67 / 77 | 277 / 277 |
+  | Intel integrated graphics, 4 Xe cores | 12.2 / 12.3 | 11 / 11 | 5.6 (slow motion) | 21 / 19 |
+
+  Below about 10 fps the sim falls behind real time and the drone flies in
+  slow motion. No scenario uses ForestYard.
 - **Clutter:** the PCG rocks, stumps and fallen logs are natural look-alikes
   but not scored objects.
 - **Decoys (built):** `VIVID2_Decoy_*` blueprints in `/Game/VIVID2/Targets`, made
@@ -672,7 +692,7 @@ contains, and "VIVID2" contains "D2".
 
 | Site | Mesh in `/Game/VIVID2/Backdrop` | Levels |
 |---|---|---|
-| Lishan (24.2436 N, 121.2467 E) | `SM_VIVID2_Backdrop_Lishan` | ForestSAR, ForestSAR_Open, ForestSAR_Dense, ForestTaiwan, ForestFire, LandslideBefore, Landslide |
+| Lishan (24.2436 N, 121.2467 E) | `SM_VIVID2_Backdrop_Lishan` | ForestSAR, ForestSAR_Open, ForestSAR_Dense, ForestYard, ForestTaiwan, ForestFire, LandslideBefore, Landslide |
 | Tateyama (36.5860 N, 137.6102 E) | `SM_VIVID2_Backdrop_Tateyama` | Avalanche |
 
 TestYard has none.

@@ -237,11 +237,13 @@ def step_masks(m: Mcp, maps=MAPS) -> None:
         print(f"{name}: clear mask {png.name} ({ha:.1f} ha cleared) -> {tex}")
 
 
-def step_forest(m: Mcp, maps=MAPS) -> None:
+def step_forest(m: Mcp, maps=MAPS, extent_m: float = 0.0) -> None:
+    """``extent_m``: how far the clear masks reach (m, centred on the origin); default the layout's."""
     import time
 
-    lay = json.loads(LAYOUT.read_text(encoding="utf-8"))
-    half_cm = float(lay["mask"]["extent_m"]) * 50.0
+    if not extent_m:
+        extent_m = float(json.loads(LAYOUT.read_text(encoding="utf-8"))["mask"]["extent_m"])
+    half_cm = extent_m * 50.0
     for name in maps:
         graph = forest_graph(name)
         if m.tool(A, "exists", {"path": graph}):

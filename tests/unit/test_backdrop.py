@@ -180,7 +180,7 @@ def test_canopy_texture_tiles_round_mid_grey():
     assert np.array_equal(bd.canopy_texture(px=128), bd.canopy_texture(px=128))
 
 
-@pytest.mark.parametrize("name, site", [("ForestSAR", "Lishan"), ("ForestTaiwan", "Lishan"), ("ForestFire", "Lishan"),
+@pytest.mark.parametrize("name, site", [("ForestSAR", "Lishan"), ("ForestYard", "Lishan"), ("ForestTaiwan", "Lishan"), ("ForestFire", "Lishan"),
                                         ("Landslide", "Lishan"), ("LandslideBefore", "Lishan"),
                                         ("Avalanche", "Tateyama"), ("TestYard", None)])
 def test_site_of_map(name, site):

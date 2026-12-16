@@ -28,6 +28,7 @@ the [Leaderboard](leaderboard.md).
 |---|---|---|---|
 | **ForestSAR**: forest search and rescue near Lishan, Taiwan, from real elevation data | `ForestTaiwan`: a mountain forest with a hiking trail | A lost party, and a fall below the trail | `forest_sar_v0.2`, `_v0.3` |
 | | `ForestSAR`, `ForestSAR_Open`, `ForestSAR_Dense`: the first birch forest, in medium, open and dense variants | Missing hikers under canopy; flying low in the woods; teams | `forest_sar_v0.1`, `forest_team_v0.1` |
+| | `ForestYard`: the birch forest only round the start, light enough for laptops with integrated graphics | The student build's home map: free flight | |
 | **WildFire**: search and rescue in a forest fire | `ForestFire`: the same site after a forest fire, with a burning front | Hikers trapped near the fire, its no-fly area off limits; from v0.3, map the fire too | `wildfire_v0.2`, `_v0.3` |
 | **Landslide**: a slide across a mountain road at the same site | `Landslide`, with a before-the-slide twin `LandslideBefore` | Find the people and map the damage | `landslide_v0.2` |
 | **Avalanche**: a slab avalanche in the Raichosawa valley, Tateyama, Japan | `Avalanche` | Find buried ski tourers, map the debris, report gear | `avalanche_v0.2` |

@@ -55,8 +55,8 @@ ACTOR = "Backdrop"
 # As a plain mesh all 656k triangles draw, and its complex collision is the full mesh too.
 FBX_IMPORT_DEFAULTS = ("/Script/UnrealEd.Default__FbxImportUI:StaticMeshImportData",
                        "/Script/UnrealEd.Default__FbxStaticMeshImportData")
-LEVELS = {"Lishan": ["ForestSAR", "ForestSAR_Open", "ForestSAR_Dense", "ForestTaiwan", "ForestFire", "LandslideBefore",
-                     "Landslide"],
+LEVELS = {"Lishan": ["ForestSAR", "ForestSAR_Open", "ForestSAR_Dense", "ForestYard", "ForestTaiwan", "ForestFire",
+                     "LandslideBefore", "Landslide"],
           "Tateyama": ["Avalanche"]}
 SITE_OF_LEVEL = {lv: s for s, lvs in LEVELS.items() for lv in lvs}
 CANOPY_TILE_M = 48.0  # vivid2.backdrop.CANOPY_TILE_M
