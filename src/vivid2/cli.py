@@ -221,6 +221,18 @@ def cmd_fly(args) -> int:
 
     repo = Path(__file__).resolve().parents[2]
     sim_config_dir = str(Path(args.sim_config_dir) if args.sim_config_dir else repo / "sim_config")
+    if args.export_packs:
+        from vivid2 import flypacks
+
+        try:
+            flypacks.export_packs(repo, Path(args.export_packs), sim_config_dir,
+                                  seeds=list(range(args.pack_seeds)),
+                                  maps=args.pack_maps.split(",") if args.pack_maps else None,
+                                  view_size=pilot.parse_view_size(args.view_size))
+        except (ValueError, FileNotFoundError) as e:
+            print(f"error: {e}", file=sys.stderr)
+            return 2
+        return 0
     if args.list:
         for map_name, missions in pilot.catalog(repo, sim_config_dir).items():
             where = pilot.map_start(map_name, sim_config_dir)
@@ -633,6 +645,11 @@ def main(argv=None) -> int:
     s.add_argument("--address", default="127.0.0.1")
     s.add_argument("--sim-config-dir", help="default: sim_config")
     s.add_argument("--print-scene", action="store_true", help="print the scene JSON and exit (no sim)")
+    s.add_argument("--export-packs", metavar="DIR",
+                   help="write every map's free flight and every scenario as fly packs (scene files a packaged "
+                        "game loads without Python, vivid2.flypacks) to DIR, and exit")
+    s.add_argument("--pack-seeds", type=int, default=3, help="with --export-packs: seeds 0..N-1 per scenario")
+    s.add_argument("--pack-maps", help="with --export-packs: only these maps (comma-separated)")
     s.set_defaults(fn=cmd_fly)
 
     s = sub.add_parser("terrain", help="build a map's terrain from a real elevation model")

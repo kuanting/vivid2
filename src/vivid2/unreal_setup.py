@@ -146,7 +146,10 @@ PILOT_HOOKS_HEADER = "ProjectAirSim/Source/ProjectAirSim/Public/ProjectAirSimExt
 # Version 2: a drone at rest after a non-landing touchdown is settled, one stuck on a wall is let
 # go, and the swept collision snap and body-frame contact arm (both off unless the pilot turns
 # them on, so benchmark robots fly as before).
-PILOT_HOOKS_VERSION = 2
+# Version 3: a host plugin can load a scene in the game (the student build's title screen); a scene's
+# "preload" block spawns its objects and sets its environment, as a client does after LoadScene;
+# pas.SimBindAddress (default "*", as before) sets the interfaces the sim's ports listen on.
+PILOT_HOOKS_VERSION = 3
 _HOOKS_VERSION_RE = re.compile(r"#define\s+PROJECTAIRSIM_EXTERNAL_CONTROLLER_HOOKS_VERSION\s+(\d+)")
 
 

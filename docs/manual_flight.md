@@ -23,13 +23,29 @@ It plugs into two hooks in the Project AirSim plugin, both in
   by a controller the host registers;
 - an **RC input mailbox**, plus real-time pacing of the sim clock.
 
-The patch is at hooks version 2 (`PROJECTAIRSIM_EXTERNAL_CONTROLLER_HOOKS_VERSION`). Version 2 adds
+The patch is at hooks version 3 (`PROJECTAIRSIM_EXTERNAL_CONTROLLER_HOOKS_VERSION`). Version 2 adds
 fixes for steep and rough ground: a landed drone settles on the slope instead of creeping, a
 crashed drone comes off walls, fast physics' collision snap sweeps so a drone can't drop through
 the ground, and contacts push at the right lever arm. The last two are switched by
 `pas.Robot.SweepCollisionSnaps` and `pas.Robot.ContactArmInBodyFrame`; they default to 0, and the
-plugin turns them on only while it flies a drone. `vivid2 unreal status` reports the hooks version;
-`setup --apply-patch` refuses a checkout with version 1 and says how to upgrade it.
+plugin turns them on only while it flies a drone. The patch also draws propellers turning at a
+speed the frame rate can show: Project AirSim draws each rotor at the sim's own angle, and the
+5-inch at 30,000 rpm turns 1.5 times per 3 ms step, so its propellers looked still at full throttle.
+`pas.Robot.PropMaxDegPerFrame` (default 0, the sim's angle) caps the drawn turn per frame; the plugin
+sets 30 while it flies (display only).
+
+Version 3 lets a game start without Python (the student build's title screen):
+
+- the plugin can load a scene itself;
+- a scene's `"preload"` block spawns the scene's objects and sets its sun, wind and weather after it
+  loads, as a Python client does after `LoadScene`;
+- `pas.SimBindAddress` (or `-pasbindip=`) picks the network interfaces the sim listens on. The
+  default `*` is as before; the student build listens on `127.0.0.1` only.
+
+A scene without `"preload"` loads as before, and Python clients never send one.
+
+`vivid2 unreal status` reports the hooks version. `setup --apply-patch` refuses a checkout with an
+older version and says how to upgrade it.
 
 The hooks do nothing unless a robot uses `external-controller-api`. Benchmark robots use
 `simple-flight-api`, so benchmark runs behave the same with or without them.
@@ -41,7 +57,7 @@ git -C ..\ProjectAirSim worktree add ..\ProjectAirSim-vivid2 -b vivid2-hooks ue5
 vivid2 unreal setup --engine 5.8 --airsim-root ..\ProjectAirSim-vivid2 --apply-patch `
     --copy-simlibs-from ..\PASBlocks\Plugins\ProjectAirSim\SimLibs `
     --pilot-plugin <folder with FpvPilot.uplugin>
-vivid2 unreal status            # "pilot_hooks_version": 2, "pilot_plugin": "<folder>"
+vivid2 unreal status            # "pilot_hooks_version": 3, "pilot_plugin": "<folder>"
 ```
 
 What each option does:
@@ -96,7 +112,7 @@ vivid2 fly --map ForestFire --drone quad --launch
 | `--list` | Every map with its start height and air density, and the scenarios on it (team scenarios are marked: manual flight flies one drone). |
 | `--drone fpv5` | A 5-inch freestyle FPV quad (0.65 kg). It flies in acro, horizon and angle modes, with an FPV camera (120°, 30° uptilt) and a chase camera. Its robot config is `sim_config/pilot/robot_fpv5.jsonc`. |
 | `--drone quad` | VIVID 2's benchmark quad (`robot_vivid_quad.jsonc`) with the pilot's flight controller instead of simple_flight. It flies in angle mode only. Tab cycles the chase, search (Payload) and forward cameras, and the search camera tilts. |
-| `--no-targets` | Leave the scenario's hikers, decoys, clues and buried people out (no search game). |
+| `--no-targets` | Leave the scenario's hikers, decoys and clues out (no search game). |
 | `--launch`, `--wait`, `--unreal-args` | Start a game window first. `--wait` waits for the game to exit; `--unreal-args` passes extra Unreal arguments. |
 | `--print-scene` | Print the scene JSON and stop (no sim needed). |
 
@@ -109,13 +125,14 @@ a map's start or 25 m of a scenario's, and the console says how far it moved.
 
 | Map | Start (NED) | Height above sea level | Air density |
 |---|---|---|---|
-| `ForestSAR`, `ForestSAR_Open`, `ForestSAR_Dense`, `ForestTaiwan`, `ForestFire` | the launch clearing (0, 0) | about 2,240 m | 80 % of sea level |
+| `ForestSAR`, `ForestSAR_Open`, `ForestSAR_Dense`, `ForestYard`, `ForestTaiwan`, `ForestFire` | the launch clearing (0, 0) | about 2,240 m | 80 % of sea level |
 | `LandslideBefore`, `Landslide` | the same launch clearing (0, 0) | about 2,240 m | 80 % |
 | `Avalanche` | the valley floor near (175, −425), moved to flat ground at (168, −441) | about 2,300 m | 80 % |
 | `TestYard` | (0, −10) | about 2,000 m | 82 % |
 
-On Landslide and Avalanche, a scenario's clues (debris, a backpack) and buried people are placed on
-the damaged surface, as in a benchmark run.
+On Landslide and Avalanche, a scenario's clues (debris, a backpack) are placed on the damaged
+surface, as in a benchmark run. Buried people are hidden points in a benchmark run, never spawned,
+so the search game leaves them out: it counts only the people you can see.
 
 The scene runs the sim at a 2 ms step, and the plugin keeps the sim clock on wall-clock time. The
 flight controller is told the air density: a spring-centred throttle stick rests near the hover.
@@ -174,6 +191,12 @@ on in both rule modes:
 - **The compass** at the top, from the view's heading, with **H** pointing home (the launch point)
   and, from outside it, **AREA** pointing to the search area. Under it: the distance home and the
   grid square you are in.
+- **Practice: people shown** (P). Can't find anyone? P draws an amber ring around each person not
+  found yet, through the trees, with their name and distance, marks them on the compass and the maps,
+  and puts a grey ring and "decoy" on each look-alike. It is a way to learn what people and decoys
+  look like from the air (people are small: a person lying under trees is a few pixels across from
+  30 m up). A flight that shows them is practice: its result file is kept, but it never goes in your
+  records. P hides them again; Retry starts a normal try.
 
 The results add the share of the area seen, the distance flown and the landings.
 F2 > Mission switches the rules (from the next try), sets the pilot name your records are kept
@@ -214,6 +237,7 @@ from where it landed in the forest. Tipped further, R / Y puts it back at the st
 | Space / RB | arm toggle (throttle fully down first) |
 | E / A | mark the person under the crosshair (search game) |
 | G / View | big map: grid squares, the ground seen, your trail (search game) |
+| P | practice: show the people and decoys (search game; that flight is no record) |
 | M / LB | flight mode: acro, horizon, angle (the 5-inch, FPV style) |
 | R / Y | back to the start point, disarmed (in a search: see the rules; after it: fly again) |
 | Tab | next camera |
@@ -266,6 +290,10 @@ Other scripted checks, each on its own:
   plays the search game: a false alarm, then a mark on each person, the results, the big map and
   Retry (`FpvPilotMissionTest: RESULT PASS`). It also checks the seen ground, the trail and the
   game's sound cues. It keeps its records apart from yours.
+- `-FpvPilotPeopleShots` with a scenario: checks that every person and decoy was spawned where the
+  mission says, the right size and drawn, then photographs each close up and from 30 m, an overview
+  from above and the drone's view with the people shown (`Saved/Screenshots/FpvPilotPeople_*.png`,
+  `FpvPilotPeopleShots: RESULT PASS`); `-FpvPilotPeopleShots=check` only checks.
 - `-FpvPilotMenuShots`: a screenshot of each setup page, the Quit dialog and the first-start help.
 - `-FpvPilotRecordSound` with the flight test (without `-NoSound`): records three seconds of the
   game's sound while the drone hovers to `Saved/FpvPilot/FlightTestSound.wav`.

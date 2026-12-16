@@ -655,21 +655,57 @@ index 0000000..ce44200
 +
 +}  // namespace ProjectAirSimExt
 diff --git a/unreal/Blocks/Plugins/ProjectAirSim/Source/ProjectAirSim/Private/ProjectAirSimGameMode.cpp b/unreal/Blocks/Plugins/ProjectAirSim/Source/ProjectAirSim/Private/ProjectAirSimGameMode.cpp
-index 75d4967..fcc489e 100644
+index 75d4967..483dc58 100644
 --- a/unreal/Blocks/Plugins/ProjectAirSim/Source/ProjectAirSim/Private/ProjectAirSimGameMode.cpp
 +++ b/unreal/Blocks/Plugins/ProjectAirSim/Source/ProjectAirSim/Private/ProjectAirSimGameMode.cpp
-@@ -6,7 +6,10 @@
+@@ -6,9 +6,46 @@
  #include "ProjectAirSimGameMode.h"
  
  #include <exception>
 +#include <string>
  
++#include "Engine/World.h"
++#include "HAL/IConsoleManager.h"
 +#include "Misc/CommandLine.h"
 +#include "Misc/Parse.h"
++#include "ProjectAirSimExternalController.h"
  #include "Runtime/Core/Public/Misc/Paths.h"
  
++// Pilot hooks v3: the bind address when -pasbindip= isn't given. Read at
++// StartPlay, so set it in an ini ([ConsoleVariables] or [SystemSettings]).
++static TAutoConsoleVariable<FString> CVarSimBindAddress(
++    TEXT("pas.SimBindAddress"), TEXT("*"),
++    TEXT("IP address the sim's topic and service ports bind to when "
++         "-pasbindip= isn't given: * (default, all interfaces) or e.g. "
++         "127.0.0.1 (local clients only, no firewall prompt)."),
++    ECVF_Default);
++
++bool ProjectAirSimExt::LoadSceneFile(UWorld* World, const FString& ScenePath,
++                                     FString& OutError) {
++  check(IsInGameThread());
++  AProjectAirSimGameMode* GameMode =
++      World ? Cast<AProjectAirSimGameMode>(World->GetAuthGameMode()) : nullptr;
++  if (GameMode == nullptr) {
++    OutError = TEXT("the world's game mode is not a Project AirSim game mode");
++    return false;
++  }
++  std::string SceneJson;
++  if (!AUnrealSimLoader::ResolveSceneConfig(ScenePath, SceneJson, OutError)) {
++    return false;
++  }
++  if (!GameMode->HostLoadScene(SceneJson)) {
++    OutError = FString::Printf(
++        TEXT("the scene in '%s' failed to load (see projectairsim_server.log)"),
++        *ScenePath);
++    return false;
++  }
++  return true;
++}
++
  AProjectAirSimGameMode::AProjectAirSimGameMode(
-@@ -20,7 +23,40 @@ AProjectAirSimGameMode::AProjectAirSimGameMode(
+     const FObjectInitializer& ObjectInitializer)
+     : Super(ObjectInitializer),
+@@ -20,7 +57,41 @@ AProjectAirSimGameMode::AProjectAirSimGameMode(
  void AProjectAirSimGameMode::StartPlay() {
    Super::StartPlay();
  
@@ -707,12 +743,13 @@ index 75d4967..fcc489e 100644
 +      !Address.IsEmpty()) {
 +    return Address;
 +  }
-+  return TEXT("*");
++  Address = CVarSimBindAddress.GetValueOnGameThread().TrimStartAndEnd();
++  return Address.IsEmpty() ? FString(TEXT("*")) : Address;
  }
  
  void AProjectAirSimGameMode::EndPlay(const EEndPlayReason::Type EndPlayReason) {
 diff --git a/unreal/Blocks/Plugins/ProjectAirSim/Source/ProjectAirSim/Private/Robot/UnrealRobot.cpp b/unreal/Blocks/Plugins/ProjectAirSim/Source/ProjectAirSim/Private/Robot/UnrealRobot.cpp
-index 72e6049..41a784e 100644
+index 72e6049..5c1e2b0 100644
 --- a/unreal/Blocks/Plugins/ProjectAirSim/Source/ProjectAirSim/Private/Robot/UnrealRobot.cpp
 +++ b/unreal/Blocks/Plugins/ProjectAirSim/Source/ProjectAirSim/Private/Robot/UnrealRobot.cpp
 @@ -16,6 +16,8 @@
@@ -791,7 +828,7 @@ index 72e6049..41a784e 100644
      NewCollisionInfo.time_stamp = projectairsim::SimClock::Get()->NowSimNanos();
      NewCollisionInfo.object_name =
          std::string(TCHAR_TO_UTF8(*(OtherActor->GetName())));
-@@ -404,16 +453,121 @@ void AUnrealRobot::InitializeSensors(
+@@ -404,16 +453,141 @@ void AUnrealRobot::InitializeSensors(
        });
  }
  
@@ -818,6 +855,26 @@ index 72e6049..41a784e 100644
 +// physics answering that collision (it restarts from the contact point, so a
 +// fast robot jumps back by its speed times a frame), not a teleport.
 +static constexpr float CollisionSnapDistanceM = 1.0f;
++
++// Propeller display (pilot hook). The sim turns a rotor by its speed times
++// the step, and the mesh is drawn at whatever angle the last step left: at
++// high speed that aliases. A 30,000 rpm rotor turns exactly once per 2 ms
++// step and looked still at full throttle; near a multiple of the blade angle
++// it crawls or turns backwards. Above 0, a rotor is drawn turning by its own
++// speed times the frame time, but by at most this many degrees per rendered
++// frame at full speed (scaled by speed / max speed, so the throttle still
++// shows). 30 stays under the aliasing limit (half the blade angle) for props
++// with up to 5 blades. Display only: thrust and torque are unchanged.
++static TAutoConsoleVariable<float> CVarPropMaxDegPerFrame(
++    TEXT("pas.Robot.PropMaxDegPerFrame"), 0.0f,
++    TEXT("0 (default): draw each rotor at the sim's angle (aliases at high "
++         "speed: a fast rotor can look still). Above 0: draw it turning at its "
++         "speed, but at most this many degrees per frame at full speed "
++         "(scaled by speed / max speed); 30 suits props with up to 5 blades."),
++    ECVF_Default);
++
++// A rotor whose sim stopped stepping (paused) for this long stops turning.
++static constexpr double PropStaleSeconds = 0.25;
 +
 +static TAutoConsoleVariable<int32> CVarSweepCollisionSnaps(
 +    TEXT("pas.Robot.SweepCollisionSnaps"), 0,
@@ -919,7 +976,66 @@ index 72e6049..41a784e 100644
  
    // Use local copy of target pose to do actual robot pose update
    const FVector TgtLocNEU =
-@@ -468,6 +622,58 @@ void AUnrealRobot::SetRobotKinematics(const projectairsim::Kinematics& InKin,
+@@ -436,15 +610,21 @@ void AUnrealRobot::MoveRobotToUnrealPose(bool bUseCollisionSweep) {
+   //                   TgtLocNEU.X, TgtLocNEU.Y, TgtLocNEU.Z);
+ }
+ 
+-void AUnrealRobot::ApplyActuatedTransforms() {
++void AUnrealRobot::ApplyActuatedTransforms(float DeltaTime) {
+   FScopeLock ScopeLock(&UpdateMutex);
+ 
+   // TODO Add handling of rotating lift-drag control surfaces.
+ 
++  const float PropMaxDegPerFrame = CVarPropMaxDegPerFrame.GetValueOnGameThread();
++  const bool bPropDisplay = PropMaxDegPerFrame > 0.0f;
++
+   // Spin actuator output link meshes (e.g. propellers) by manually adding
+   // local rotation
+   for (const auto& [ActuatorOutputLink, ActuatedTransform] :
+        RobotActuatedTransforms) {
++    if (bPropDisplay && PropDisplays.Contains(ActuatorOutputLink)) {
++      continue;  // a rotor: drawn below
++    }
+     std::string ActuatorOutputLinkStr(TCHAR_TO_UTF8(*ActuatorOutputLink));
+     auto OutputRobotLinkItr = RobotLinks.find(ActuatorOutputLinkStr);
+     if (OutputRobotLinkItr != RobotLinks.end()) {
+@@ -457,6 +637,35 @@ void AUnrealRobot::ApplyActuatedTransforms() {
+     }
+   }
+ 
++  // Rotors (pas.Robot.PropMaxDegPerFrame): turn the drawn angle by the
++  // rotor's speed times the frame time, at most the per-frame limit scaled by
++  // speed / max speed, and draw the sim's transform turned from the sim's
++  // angle to it about the rotor's axis: tilt * R(sim) * R(drawn - sim) =
++  // tilt * R(drawn).
++  if (bPropDisplay) {
++    const double Now = FPlatformTime::Seconds();
++    const float MaxRadPerFrame = FMath::DegreesToRadians(PropMaxDegPerFrame);
++    for (auto& [Link, Prop] : PropDisplays) {
++      const bool bStepping = Now - Prop.UpdatedAt < PropStaleSeconds;
++      float Turn = bStepping ? Prop.Speed * FMath::Max(DeltaTime, 0.0f) : 0.0f;
++      if (Prop.MaxSpeed > 0.0f) {
++        Turn = FMath::Min(Turn, MaxRadPerFrame * Prop.Speed / Prop.MaxSpeed);
++      }
++      Prop.DisplayAngle =
++          FMath::Fmod(Prop.DisplayAngle + Prop.Direction * Turn, UE_TWO_PI);
++
++      std::string LinkStr(TCHAR_TO_UTF8(*Link));
++      auto OutputRobotLinkItr = RobotLinks.find(LinkStr);
++      if (OutputRobotLinkItr == RobotLinks.end()) continue;  // logged above
++      projectairsim::ActuatedTransform Shown(Prop.SimTransform);
++      Shown.affine3 = Shown.affine3 *
++                      projectairsim::Affine3(projectairsim::AngleAxis(
++                          Prop.DisplayAngle - Prop.SimAngle, Prop.Normal));
++      OutputRobotLinkItr->second->SetActuatedFTransform(
++          ActuatedFTransform(Shown));
++    }
++  }
++
+   // Clear the angles to start accumulating them again
+   RobotActuatedTransforms.Empty();
+ }
+@@ -468,6 +677,58 @@ void AUnrealRobot::SetRobotKinematics(const projectairsim::Kinematics& InKin,
    KinematicsUpdatedTimeStamp = InTimestamp;
    bHasKinematicsUpdated = true;
  
@@ -978,11 +1094,79 @@ index 72e6049..41a784e 100644
    // UnrealLogger::Log(projectairsim::LogLevel::kTrace,
    //                   TEXT("UpdateRobotTargetKinematics xyz=%f, %f, %f"),
    //                   RobotTargetKinematics.pose.position.x(),
+@@ -484,6 +745,25 @@ void AUnrealRobot::SetActuatedTransforms(
+   for (const auto& [ActuatedLinkIDStr, ASVActuatedTransform] :
+        InActuatedTransforms) {
+     FString ActuatedLinkID(ActuatedLinkIDStr.c_str());
++
++    // A rotor: keep its speed and angle with this transform (propeller
++    // display, pas.Robot.PropMaxDegPerFrame). The callback runs right after
++    // the rotor's step, so they belong to the same step.
++    const auto RotorItr = RotorsByLink.find(ActuatedLinkIDStr);
++    if (RotorItr != RotorsByLink.end() && RotorItr->second != nullptr) {
++      const projectairsim::Rotor& SimRotor = *RotorItr->second;
++      const projectairsim::RotorSetting& Setting = SimRotor.GetRotorSettings();
++      FPropDisplay& Prop = PropDisplays.FindOrAdd(ActuatedLinkID);
++      Prop.SimTransform = ASVActuatedTransform;
++      Prop.SimAngle = SimRotor.GetAngle();
++      Prop.Speed = SimRotor.GetRotatingSpeed();
++      Prop.MaxSpeed = FMath::Sqrt(Setting.max_speed_square);
++      Prop.Direction =
++          static_cast<int>(Setting.turning_direction) < 0 ? -1.0f : 1.0f;
++      Prop.Normal = Setting.normal_vector;
++      Prop.UpdatedAt = FPlatformTime::Seconds();
++    }
++
+     ActuatedFTransform* ActuatedTransformRef =
+         RobotActuatedTransforms.Find(ActuatedLinkID);
+ 
+@@ -563,6 +843,15 @@ void AUnrealRobot::BeginPlay() {
+         this->SetRobotKinematics(Kin, Timestamp);
+       });
+ 
++  // Rotors by the link they turn (propeller display)
++  RotorsByLink.clear();
++  for (const auto& SimActuator : SimRobot.GetActuators()) {
++    if (SimActuator.get().GetType() == projectairsim::ActuatorType::kRotor) {
++      RotorsByLink[SimActuator.get().GetChildLink()] =
++          &static_cast<const projectairsim::Rotor&>(SimActuator.get());
++    }
++  }
++
+   // Register callback for sim robot to set actuated rotations on UnrealRobot
+   SimRobot.SetCallbackActuatorOutputUpdated(
+       [this](const projectairsim::ActuatedTransforms& InActuatedTransforms,
+@@ -659,7 +948,7 @@ void AUnrealRobot::Tick(float DeltaTime) {
+     MoveRobotToUnrealPose(bUseCollisionSweep);
+   }  // end conditions by physics type
+ 
+-  ApplyActuatedTransforms();
++  ApplyActuatedTransforms(DeltaTime);
+ 
+   // For all physics types, set a flag and pose timestamp on the sensors to
+   // synchronize their updates with the robot's pose
 diff --git a/unreal/Blocks/Plugins/ProjectAirSim/Source/ProjectAirSim/Private/Robot/UnrealRobot.h b/unreal/Blocks/Plugins/ProjectAirSim/Source/ProjectAirSim/Private/Robot/UnrealRobot.h
-index 61db5c0..88403d2 100644
+index 61db5c0..b004eec 100644
 --- a/unreal/Blocks/Plugins/ProjectAirSim/Source/ProjectAirSim/Private/Robot/UnrealRobot.h
 +++ b/unreal/Blocks/Plugins/ProjectAirSim/Source/ProjectAirSim/Private/Robot/UnrealRobot.h
-@@ -129,5 +129,25 @@ class AUnrealRobot : public AActor {
+@@ -19,6 +19,7 @@
+ #include "UnrealRobotJoint.h"
+ #include "UnrealRobotLink.h"
+ #include "core_sim/actor/robot.hpp"
++#include "core_sim/actuators/rotor.hpp"
+ #include "core_sim/clock.hpp"
+ #include "core_sim/physics_common_types.hpp"
+ #include "core_sim/sensors/camera.hpp"
+@@ -99,7 +100,7 @@ class AUnrealRobot : public AActor {
+ 
+   void MoveRobotToUnrealPose(bool bUseCollisionSweep);
+ 
+-  void ApplyActuatedTransforms();
++  void ApplyActuatedTransforms(float DeltaTime);
+ 
+   void SetExternalWrench(microsoft::projectairsim::Wrench InWrench);
+ 
+@@ -129,5 +130,44 @@ class AUnrealRobot : public AActor {
    bool bHasUnrealPoseUpdated = false;
    TimeNano UnrealPoseUpdatedTimeStamp = 0;
  
@@ -1007,9 +1191,28 @@ index 61db5c0..88403d2 100644
 +                       TimeNano& OutSimNanos) const;
 +
    TMap<FString, ActuatedFTransform> RobotActuatedTransforms;
++
++  // Propeller display (pas.Robot.PropMaxDegPerFrame, pilot hook). Written by
++  // SetActuatedTransforms on the sim thread right after each rotor's step,
++  // read by ApplyActuatedTransforms on the game thread, both under
++  // UpdateMutex. The rotor's speed and angle are read together with its
++  // transform, so the drawn angle can replace the sim's angle exactly.
++  struct FPropDisplay {
++    microsoft::projectairsim::ActuatedTransform SimTransform;  // at SimAngle
++    float SimAngle = 0.0f;      // rad
++    float Speed = 0.0f;         // rad/s
++    float MaxSpeed = 0.0f;      // rad/s
++    float Direction = 1.0f;     // +1 or -1
++    microsoft::projectairsim::Vector3 Normal =
++        microsoft::projectairsim::Vector3(0.0f, 0.0f, -1.0f);
++    float DisplayAngle = 0.0f;  // rad, the angle drawn
++    double UpdatedAt = 0.0;     // FPlatformTime::Seconds of its last step
++  };
++  std::map<std::string, const microsoft::projectairsim::Rotor*> RotorsByLink;
++  TMap<FString, FPropDisplay> PropDisplays;
  };
 diff --git a/unreal/Blocks/Plugins/ProjectAirSim/Source/ProjectAirSim/Private/UnrealScene.cpp b/unreal/Blocks/Plugins/ProjectAirSim/Source/ProjectAirSim/Private/UnrealScene.cpp
-index 1b40b6c..204f33d 100644
+index 1b40b6c..12608df 100644
 --- a/unreal/Blocks/Plugins/ProjectAirSim/Source/ProjectAirSim/Private/UnrealScene.cpp
 +++ b/unreal/Blocks/Plugins/ProjectAirSim/Source/ProjectAirSim/Private/UnrealScene.cpp
 @@ -23,6 +23,31 @@
@@ -1044,7 +1247,155 @@ index 1b40b6c..204f33d 100644
  
  namespace projectairsim = microsoft::projectairsim;
  
-@@ -463,10 +488,19 @@ void AUnrealScene::Tick(float DeltaTime) {
+@@ -186,6 +211,147 @@ void AUnrealScene::StartUnrealScene() {
+   // BeginUpdate() method to be called here.
+ }
+ 
++namespace {
++
++// "1 2 3" -> {1, 2, 3}; missing numbers stay 0.
++std::vector<float> PreloadFloats(const nlohmann::json& Value, size_t Count) {
++  std::vector<float> Out(Count, 0.0f);
++  if (!Value.is_string()) return Out;
++  TArray<FString> Parts;
++  FString(UTF8_TO_TCHAR(Value.get<std::string>().c_str()))
++      .ParseIntoArrayWS(Parts);
++  for (int32 i = 0; i < Parts.Num() && i < static_cast<int32>(Count); ++i) {
++    Out[i] = FCString::Atof(*Parts[i]);
++  }
++  return Out;
++}
++
++}  // namespace
++
++void AUnrealScene::ApplyPreload(const nlohmann::json& Preload) {
++  if (!world_api) {
++    UnrealLogger::Log(projectairsim::LogLevel::kError,
++                      TEXT("[UnrealScene] preload: the scene hasn't started."));
++    return;
++  }
++
++  // Objects: entries as in "spawn-objects": "sim-packaged", placed as the
++  // Python client's World.load_packaged_objects_from_config places them.
++  int32 Spawned = 0, Total = 0;
++  auto Objects = Preload.find("objects");
++  if (Objects != Preload.end() && Objects->is_array() && !Objects->empty()) {
++    // spawnObject finds assets in maps the WorldSimApi made when the scene
++    // started. At StartPlay (-sceneconfig=) an editor build running a game
++    // may not have searched its content yet (a cooked game has its premade
++    // registry): search it, or wait for a search under way, and make the maps
++    // again.
++    IAssetRegistry& Registry =
++        FModuleManager::LoadModuleChecked<FAssetRegistryModule>("AssetRegistry")
++            .Get();
++    if (!FPlatformProperties::RequiresCookedData() &&
++        !Registry.IsSearchAllAssets()) {
++      UnrealLogger::Log(projectairsim::LogLevel::kTrace,
++                        TEXT("[UnrealScene] preload: searching the asset "
++                             "registry."));
++      Registry.SearchAllAssets(/*bSynchronousSearch=*/true);
++    } else if (Registry.IsLoadingAssets()) {
++      UnrealLogger::Log(projectairsim::LogLevel::kTrace,
++                        TEXT("[UnrealScene] preload: waiting for the asset "
++                             "registry."));
++      Registry.WaitForCompletion();
++    }
++    world_api->RefreshAssetMaps();
++    for (const auto& Object : *Objects) {
++      if (!Object.is_object()) continue;
++      ++Total;
++      const std::string Name = Object.value("name", std::string());
++      const std::string Asset = Object.value("asset-path", std::string());
++      const auto Origin = Object.value("origin", nlohmann::json::object());
++      const auto Xyz = PreloadFloats(Origin.value("xyz", nlohmann::json()), 3);
++      const auto Rpy =
++          PreloadFloats(Origin.value("rpy-deg", nlohmann::json()), 3);
++      auto Scale = PreloadFloats(Object.value("scale", nlohmann::json()), 3);
++      if (!Object.contains("scale")) Scale = {1.0f, 1.0f, 1.0f};
++      const bool bPhysics = Object.value("physics-enabled", false);
++      const float Deg2Rad = PI / 180.0f;
++      const projectairsim::Transform Pose(
++          projectairsim::Vector3(Xyz[0], Xyz[1], Xyz[2]),
++          projectairsim::TransformUtils::ToQuaternion(
++              Rpy[0] * Deg2Rad, Rpy[1] * Deg2Rad, Rpy[2] * Deg2Rad));
++      // One missing asset mustn't drop the others or the environment.
++      std::string Got, Why;
++      try {
++        Got = world_api->spawnObject(Name, Asset, Pose, Scale, bPhysics);
++      } catch (const std::exception& Ex) {
++        Why = Ex.what();
++      }
++      if (!Got.empty()) {
++        ++Spawned;
++      } else {
++        UnrealLogger::Log(projectairsim::LogLevel::kError,
++                          TEXT("[UnrealScene] preload: could not spawn '%hs' "
++                               "(%hs) %hs"),
++                          Name.c_str(), Asset.c_str(), Why.c_str());
++      }
++    }
++  }
++
++  // Environment: as VIVID 2's runner.apply_environment sets it.
++  auto Env = Preload.find("environment");
++  if (Env != Preload.end() && Env->is_object()) try {
++    const std::string TimeOfDay = Env->value("time_of_day", std::string());
++    if (!TimeOfDay.empty()) {
++      world_api->setSunPositionFromDateTime(TimeOfDay, "%Y-%m-%d %H:%M:%S",
++                                            false);
++    }
++    if (Env->contains("cloud_shadow_strength") &&
++        (*Env)["cloud_shadow_strength"].is_number()) {
++      world_api->setCloudShadowStrength(
++          (*Env)["cloud_shadow_strength"].get<float>());
++    }
++    if (Env->contains("sunlight_intensity") &&
++        (*Env)["sunlight_intensity"].is_number()) {
++      world_api->setSunLightIntensity((*Env)["sunlight_intensity"].get<float>());
++    }
++    auto Weather = Env->find("weather");
++    if (Weather != Env->end() && Weather->is_object()) {
++      // Python's WeatherParameter names (lower case) -> WorldSimApi's enum.
++      static const std::unordered_map<std::string, int> Params = {
++          {"rain", 1},      {"road_wetness", 2}, {"snow", 3},
++          {"road_snow", 4}, {"maple_leaf", 5},   {"road_leaf", 6},
++          {"dust", 7},      {"fog", 8}};
++      bool bEnabled = false;
++      for (auto It = Weather->begin(); It != Weather->end(); ++It) {
++        if (!It.value().is_number()) continue;
++        const float Value = It.value().get<float>();
++        auto Param = Params.find(It.key());
++        if (Param == Params.end()) {
++          UnrealLogger::Log(projectairsim::LogLevel::kError,
++                            TEXT("[UnrealScene] preload: unknown weather "
++                                 "'%hs'."),
++                            It.key().c_str());
++          continue;
++        }
++        if (Value == 0.0f) continue;
++        if (!bEnabled) {
++          world_api->enableWeather(true);
++          bEnabled = true;
++        }
++        world_api->setWeatherParameter(
++            static_cast<WeatherParameter>(Param->second), Value);
++      }
++    }
++  } catch (const std::exception& Ex) {
++    UnrealLogger::Log(projectairsim::LogLevel::kError,
++                      TEXT("[UnrealScene] preload: environment: %hs"),
++                      Ex.what());
++  }
++
++  UnrealLogger::Log(projectairsim::LogLevel::kTrace,
++                    TEXT("[UnrealScene] preload: %d of %d objects spawned."),
++                    Spawned, Total);
++}
++
+ void AUnrealScene::StopUnrealScene() {
+   // TODO Do we need to manually stop anything on the UnrealRobot components?
+ }
+@@ -463,10 +629,19 @@ void AUnrealScene::Tick(float DeltaTime) {
      // Unreal time follows after SimClock so just check if sim time has
      // advanced to decide if Unreal needs to pause/resume to stay in sync.
      cur_sim_time = projectairsim::SimClock::Get()->NowSimNanos();
@@ -1068,7 +1419,7 @@ index 1b40b6c..204f33d 100644
      }
    }
  
-@@ -493,6 +527,30 @@ void AUnrealScene::Tick(float DeltaTime) {
+@@ -493,6 +668,30 @@ void AUnrealScene::Tick(float DeltaTime) {
    if (unreal_viewport_camera_) unreal_viewport_camera_->Tick(DeltaTime);
  }
  
@@ -1100,11 +1451,18 @@ index 1b40b6c..204f33d 100644
    if (world_api) return world_api->FindActor(object_name);
    return nullptr;
 diff --git a/unreal/Blocks/Plugins/ProjectAirSim/Source/ProjectAirSim/Private/UnrealScene.h b/unreal/Blocks/Plugins/ProjectAirSim/Source/ProjectAirSim/Private/UnrealScene.h
-index 50ac6de..de9fc42 100644
+index 50ac6de..93eb249 100644
 --- a/unreal/Blocks/Plugins/ProjectAirSim/Source/ProjectAirSim/Private/UnrealScene.h
 +++ b/unreal/Blocks/Plugins/ProjectAirSim/Source/ProjectAirSim/Private/UnrealScene.h
-@@ -51,6 +51,11 @@ class AUnrealScene : public AActor {
+@@ -49,8 +49,18 @@ class AUnrealScene : public AActor {
  
+   void StopUnrealScene();
+ 
++  // A host-loaded scene's "preload" block (pilot hooks v3): spawn its objects
++  // and set the time of day and weather, as a client would after LoadScene.
++  // Game thread, after the scene has started (BeginPlay made the world API).
++  void ApplyPreload(const nlohmann::json& Preload);
++
    void Tick(float DeltaTime) override;
  
 +  // pas.SimRealTimePacing (game hook)
@@ -1116,10 +1474,10 @@ index 50ac6de..de9fc42 100644
        const std::string& ObjectName,
        microsoft::projectairsim::BoxAlignment BoxAlignment,
 diff --git a/unreal/Blocks/Plugins/ProjectAirSim/Source/ProjectAirSim/Private/UnrealSimLoader.cpp b/unreal/Blocks/Plugins/ProjectAirSim/Source/ProjectAirSim/Private/UnrealSimLoader.cpp
-index c0d9e3e..c7aee03 100644
+index c0d9e3e..1f51bb0 100644
 --- a/unreal/Blocks/Plugins/ProjectAirSim/Source/ProjectAirSim/Private/UnrealSimLoader.cpp
 +++ b/unreal/Blocks/Plugins/ProjectAirSim/Source/ProjectAirSim/Private/UnrealSimLoader.cpp
-@@ -10,12 +10,18 @@
+@@ -10,12 +10,20 @@
  #include <string>
  #include <unordered_map>
  
@@ -1129,7 +1487,9 @@ index c0d9e3e..c7aee03 100644
  #include "Kismet/KismetSystemLibrary.h"
 +#include "Misc/FileHelper.h"
 +#include "Misc/Paths.h"
++#include "Misc/ScopeLock.h"
  #include "ProjectAirSim.h"
++#include "ProjectAirSimExternalController.h"
 +#include "Renderers/GISRenderer.h"
  #include "UnrealLogger.h"
  #include "UnrealScene.h"
@@ -1138,7 +1498,25 @@ index c0d9e3e..c7aee03 100644
  #include "simserver.hpp"
  #include "Constant.h"
  
-@@ -57,6 +63,12 @@ AUnrealSimLoader::~AUnrealSimLoader() {
+@@ -28,6 +36,17 @@ namespace projectairsim = microsoft::projectairsim;
+ 
+ DEFINE_LOG_CATEGORY(SimPlugin);
+ 
++// The latest scene load (pilot hooks v3, ProjectAirSimExt::GetSceneLoadInfo).
++namespace {
++FCriticalSection GSceneLoadLock;
++ProjectAirSimExt::FPasSceneLoadInfo GSceneLoadInfo;
++}  // namespace
++
++ProjectAirSimExt::FPasSceneLoadInfo ProjectAirSimExt::GetSceneLoadInfo() {
++  FScopeLock Lock(&GSceneLoadLock);
++  return GSceneLoadInfo;
++}
++
+ AUnrealSimLoader::AUnrealSimLoader(const FString& SimLogDir)
+     : SimServer(std::make_shared<projectairsim::SimServer>(
+           UnrealLogger::LogSim, projectairsim::LogLevel::kVerbose)) {
+@@ -57,6 +76,12 @@ AUnrealSimLoader::~AUnrealSimLoader() {
  }
  
  void AUnrealSimLoader::LaunchSimulation(UWorld* World) {
@@ -1151,7 +1529,7 @@ index c0d9e3e..c7aee03 100644
    UnrealLogger::Log(
        projectairsim::LogLevel::kTrace,
        TEXT("[AUnrealSimLoader::LaunchSimulation()] Launching simulation "
-@@ -82,11 +94,39 @@ void AUnrealSimLoader::LaunchSimulation(UWorld* World) {
+@@ -82,22 +107,56 @@ void AUnrealSimLoader::LaunchSimulation(UWorld* World) {
      std::string TopicsPort = LoadTopicsPort();
      std::string ServicesPort = LoadServicesPort();
  
@@ -1180,11 +1558,13 @@ index c0d9e3e..c7aee03 100644
 +    }
 +
 +    // Load the initial scene (or the default empty scene)
++    bool bInitialSceneLoaded = false;
 +    if (InitialSceneJson.empty()) {
 +      SimServer->LoadScene();
 +    } else {
 +      try {
 +        SimServer->LoadScene(InitialSceneJson);
++        bInitialSceneLoaded = true;
 +      } catch (const std::exception& SceneException) {
 +        UnrealLogger::Log(projectairsim::LogLevel::kError,
 +                          TEXT("[AUnrealSimLoader] Initial scene failed to "
@@ -1196,8 +1576,37 @@ index c0d9e3e..c7aee03 100644
  
      // Load UE UnrealRobots for each sim robot in scene with
      // SpawnActorDeferred() so that it will not trigger BeginPlay() until
-@@ -345,6 +385,10 @@ void AUnrealSimLoader::LoadUnrealScene() {
+     // UnrealScene->StartUnrealScene() is called
++    PendingSceneSource =
++        static_cast<uint8>(ProjectAirSimExt::EPasSceneSource::Initial);
+     LoadUnrealScene();
++    PendingSceneSource = 0;
  
+     // Start simulator and scene
+     SimServer->StartSimulator();  // open client connection
+ 
+     StartUnrealScene();
+     SimServer->StartScene();
++    if (bInitialSceneLoaded) ApplyPreload(InitialSceneJson);
+   } catch (const std::exception& Exception) {
+     UnrealLogger::Log(projectairsim::LogLevel::kError,
+                       TEXT("[AUnrealSimLoader::LaunchSimulation()] Exception "
+@@ -343,8 +402,24 @@ void AUnrealSimLoader::LoadUnrealScene() {
+                     TEXT("[AUnrealSimLoader] Loading Unreal scene '%hs'."),
+                     Scene.GetID().c_str());
+ 
++  {
++    // Every load comes through here: the host's, or a client's LoadScene
++    // service call (the server's load callback), which has none pending.
++    FScopeLock Lock(&GSceneLoadLock);
++    GSceneLoadInfo.Count += 1;
++    GSceneLoadInfo.Source =
++        PendingSceneSource != 0
++            ? static_cast<ProjectAirSimExt::EPasSceneSource>(PendingSceneSource)
++            : ProjectAirSimExt::EPasSceneSource::Client;
++    GSceneLoadInfo.SceneId = UTF8_TO_TCHAR(Scene.GetID().c_str());
++  }
++
    UnrealHelpers::RunCommandOnGameThread(
        [this, &Scene]() {
 +        // Give robots using external-controller-api their host controller
@@ -1207,7 +1616,7 @@ index c0d9e3e..c7aee03 100644
          {
            // Create an UnrealScene actor and have it load all of the Unreal
            // Actors
-@@ -486,3 +530,99 @@ void AUnrealSimLoader::UnloadUnrealScene() {
+@@ -486,3 +561,130 @@ void AUnrealSimLoader::UnloadUnrealScene() {
    // Force GC to clear out old actors so new actors can use their original names
    UnrealHelpers::ForceUnrealGarbageCollection();
  }
@@ -1223,27 +1632,58 @@ index c0d9e3e..c7aee03 100644
 +
 +    SimServer->LoadScene(SceneJson);
 +    SimServer->RegisterServiceMethods();
++    PendingSceneSource =
++        static_cast<uint8>(ProjectAirSimExt::EPasSceneSource::Host);
 +    LoadUnrealScene();
++    PendingSceneSource = 0;
 +    StartUnrealScene();
 +    SimServer->StartScene();
++    ApplyPreload(SceneJson);
 +    return true;
 +  } catch (const std::exception& Exception) {
++    PendingSceneSource = 0;
 +    UnrealLogger::Log(projectairsim::LogLevel::kError,
 +                      TEXT("[AUnrealSimLoader::ReloadScene()] Exception '%hs'. "
 +                           "Loading the default scene."),
 +                      Exception.what());
 +  } catch (...) {
++    PendingSceneSource = 0;
 +    UnrealLogger::Log(projectairsim::LogLevel::kError,
 +                      TEXT("[AUnrealSimLoader::ReloadScene()] Unknown "
 +                           "exception. Loading the default scene."));
 +  }
 +
 +  try {
++    // The default empty scene, with its Unreal side, so the host can go on
++    // (e.g. back to a menu) after a scene that failed to load.
 +    SimServer->LoadScene();
 +    SimServer->RegisterServiceMethods();
++    PendingSceneSource =
++        static_cast<uint8>(ProjectAirSimExt::EPasSceneSource::Host);
++    LoadUnrealScene();
++    PendingSceneSource = 0;
++    StartUnrealScene();
++    SimServer->StartScene();
 +  } catch (...) {
++    PendingSceneSource = 0;
 +  }
 +  return false;
++}
++
++void AUnrealSimLoader::ApplyPreload(const std::string& SceneJson) {
++  nlohmann::json Scene = nlohmann::json::parse(SceneJson, nullptr, false);
++  if (Scene.is_discarded() || !Scene.is_object()) return;
++  auto It = Scene.find("preload");
++  if (It == Scene.end() || !It->is_object()) return;
++  if (!UnrealScene) {
++    UnrealLogger::Log(projectairsim::LogLevel::kError,
++                      TEXT("[AUnrealSimLoader] Scene has a preload block but "
++                           "no Unreal scene is running."));
++    return;
++  }
++  const nlohmann::json Preload = *It;
++  UnrealHelpers::RunCommandOnGameThread(
++      [this, &Preload]() { UnrealScene->ApplyPreload(Preload); }, true);
 +}
 +
 +namespace {
@@ -1307,12 +1747,34 @@ index c0d9e3e..c7aee03 100644
 +  OutJson = Scene.dump();
 +  return true;
 +}
+diff --git a/unreal/Blocks/Plugins/ProjectAirSim/Source/ProjectAirSim/Private/World/WorldSimApi.h b/unreal/Blocks/Plugins/ProjectAirSim/Source/ProjectAirSim/Private/World/WorldSimApi.h
+index 7da4e1a..1d116fa 100644
+--- a/unreal/Blocks/Plugins/ProjectAirSim/Source/ProjectAirSim/Private/World/WorldSimApi.h
++++ b/unreal/Blocks/Plugins/ProjectAirSim/Source/ProjectAirSim/Private/World/WorldSimApi.h
+@@ -52,6 +52,17 @@ class WorldSimApi {
+     RegisterServiceMethods();
+   }
+ 
++  // Pilot hooks v3: makes the asset maps spawnObject looks in again (the
++  // asset registry may still have been gathering when this was made).
++  void RefreshAssetMaps() {
++    asset_map_.Empty();
++    blueprint_map_.Empty();
++    skeletal_map_.Empty();
++    UnrealHelpers::GenerateAssetRegistryMap(asset_map_);
++    UnrealHelpers::GenerateBlueprintRegistryMap(blueprint_map_);
++    UnrealHelpers::GenerateSkeletalMeshRegistryMap(skeletal_map_);
++  }
++
+   typedef microsoft::projectairsim::Transform Pose;
+   typedef microsoft::projectairsim::Vector3 Vector3;
+ 
 diff --git a/unreal/Blocks/Plugins/ProjectAirSim/Source/ProjectAirSim/Public/ProjectAirSimExternalController.h b/unreal/Blocks/Plugins/ProjectAirSim/Source/ProjectAirSim/Public/ProjectAirSimExternalController.h
 new file mode 100644
-index 0000000..5c301b5
+index 0000000..50949e0
 --- /dev/null
 +++ b/unreal/Blocks/Plugins/ProjectAirSim/Source/ProjectAirSim/Public/ProjectAirSimExternalController.h
-@@ -0,0 +1,124 @@
+@@ -0,0 +1,167 @@
 +// Copyright (C) 2026 K. T. Lai
 +//
 +// MIT License.
@@ -1351,8 +1813,11 @@ index 0000000..5c301b5
 +// (pas.ExtCtrl.SettleRestingContact, pas.ExtCtrl.ReleaseWallContact), the
 +// swept collision snap and the body-frame contact arm
 +// (pas.Robot.SweepCollisionSnaps, pas.Robot.ContactArmInBodyFrame; both off
-+// by default).
-+#define PROJECTAIRSIM_EXTERNAL_CONTROLLER_HOOKS_VERSION 2
++// by default). 3 added scene loading by the host (LoadSceneFile), the scene's
++// "preload" block (objects to spawn, time of day and weather, applied by the
++// server when the host loads a scene), scene-load notices (GetSceneLoadInfo)
++// and the pas.SimBindAddress setting.
++#define PROJECTAIRSIM_EXTERNAL_CONTROLLER_HOOKS_VERSION 3
 +
 +// Sim state handed to the controller each step. Frames: world NED, body FRD,
 +// quaternions are Hamilton (w, x, y, z) rotating body -> NED.
@@ -1436,15 +1901,61 @@ index 0000000..5c301b5
 +                                    const float PositionNed[3],
 +                                    const float OrientationWxyz[4]);
 +
++// ---------------------------------------------------------------------------
++// Scenes loaded by the host (hooks version 3)
++
++// Who loaded the scene that is running now.
++enum class EPasSceneSource : uint8 {
++  None,     // no scene yet
++  Initial,  // at start: -sceneconfig=<file>, or the default empty scene
++  Host,     // LoadSceneFile() below
++  Client,   // a client's LoadScene service call (e.g. the Python client)
++};
++
++struct FPasSceneLoadInfo {
++  int32 Count = 0;  // scene loads since the process started
++  EPasSceneSource Source = EPasSceneSource::None;
++  FString SceneId;
++};
++
++// Replace the running scene with a scene config file (JSONC; "robot-config"
++// and "env-actor-config" file names are resolved relative to it), as a
++// client's LoadScene does. The scene's optional "preload" block is applied
++// once it has started:
++//
++//   "preload": {
++//     "objects": [ <entries as in "spawn-objects": "sim-packaged"> ],
++//     "environment": {"time_of_day": "2026-06-21 10:00:00",
++//                     "weather": {"fog": 0.05, ...},
++//                     "sunlight_intensity": ..., "cloud_shadow_strength": ...}
++//   }
++//
++// (wind goes in the scene's own "wind": {"velocity": "n e d"}). Clients don't
++// send "preload", so client loads behave as before. Call on the game thread of
++// a world whose game mode is AProjectAirSimGameMode (or a subclass). Returns
++// false with OutError if the file can't be read or the scene fails to load
++// (the sim then runs the default empty scene).
++PROJECTAIRSIM_API bool LoadSceneFile(UWorld* World, const FString& ScenePath,
++                                     FString& OutError);
++
++// The latest scene load. Thread-safe; poll it to notice a client taking over.
++PROJECTAIRSIM_API FPasSceneLoadInfo GetSceneLoadInfo();
++
 +}  // namespace ProjectAirSimExt
 diff --git a/unreal/Blocks/Plugins/ProjectAirSim/Source/ProjectAirSim/Public/ProjectAirSimGameMode.h b/unreal/Blocks/Plugins/ProjectAirSim/Source/ProjectAirSim/Public/ProjectAirSimGameMode.h
-index 405eade..18c418f 100644
+index 405eade..b62698c 100644
 --- a/unreal/Blocks/Plugins/ProjectAirSim/Source/ProjectAirSim/Public/ProjectAirSimGameMode.h
 +++ b/unreal/Blocks/Plugins/ProjectAirSim/Source/ProjectAirSim/Public/ProjectAirSimGameMode.h
-@@ -23,6 +23,19 @@ class PROJECTAIRSIM_API AProjectAirSimGameMode : public AGameModeBase {
+@@ -23,6 +23,27 @@ class PROJECTAIRSIM_API AProjectAirSimGameMode : public AGameModeBase {
  
    void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
  
++  // Replace the running scene with a resolved scene JSON and apply its
++  // "preload" block (pilot hooks v3: ProjectAirSimExt::LoadSceneFile).
++  bool HostLoadScene(const std::string& SceneJson) {
++    return UnrealSimLoader.ReloadScene(SceneJson);
++  }
++
 + protected:
 +  // Scene config file (JSONC) to load at start without a client. Default:
 +  // the -sceneconfig=<path> command-line argument, else empty (the default
@@ -1453,7 +1964,9 @@ index 405eade..18c418f 100644
 +  virtual FString GetInitialSceneConfigPath() const;
 +
 +  // IP address the sim's topic/service ports bind to. Default: the
-+  // -pasbindip=<ip> command-line argument, else "*" (all interfaces).
++  // -pasbindip=<ip> command-line argument, else pas.SimBindAddress (an ini
++  // can set it, e.g. 127.0.0.1 for a build that only takes local clients),
++  // else "*" (all interfaces).
 +  virtual FString GetSimBindAddress() const;
 +
 +  AUnrealSimLoader& GetSimLoader() { return UnrealSimLoader; }
@@ -1462,7 +1975,7 @@ index 405eade..18c418f 100644
    AUnrealSimLoader UnrealSimLoader;
  };
 diff --git a/unreal/Blocks/Plugins/ProjectAirSim/Source/ProjectAirSim/Public/UnrealSimLoader.h b/unreal/Blocks/Plugins/ProjectAirSim/Source/ProjectAirSim/Public/UnrealSimLoader.h
-index 0185806..ba46df7 100644
+index 0185806..b12c539 100644
 --- a/unreal/Blocks/Plugins/ProjectAirSim/Source/ProjectAirSim/Public/UnrealSimLoader.h
 +++ b/unreal/Blocks/Plugins/ProjectAirSim/Source/ProjectAirSim/Public/UnrealSimLoader.h
 @@ -11,9 +11,12 @@
@@ -1481,7 +1994,7 @@ index 0185806..ba46df7 100644
  
  namespace microsoft {
  namespace projectairsim {
-@@ -37,6 +40,23 @@ class PROJECTAIRSIM_API AUnrealSimLoader {
+@@ -37,6 +40,24 @@ class PROJECTAIRSIM_API AUnrealSimLoader {
  
    void LaunchSimulation(UWorld* World);
  
@@ -1492,7 +2005,8 @@ index 0185806..ba46df7 100644
 +  void LaunchSimulation(UWorld* World, const std::string& InitialSceneJson,
 +                        const std::string& BindAddress);
 +
-+  // Replace the running scene, same as the LoadScene service a client calls.
++  // Replace the running scene, same as the LoadScene service a client calls,
++  // then apply the scene's "preload" block (see ProjectAirSimExternalController.h).
 +  // Returns false (and logs) on failure; the default scene is loaded then.
 +  bool ReloadScene(const std::string& SceneJson);
 +
@@ -1505,3 +2019,18 @@ index 0185806..ba46df7 100644
    void TeardownSimulation();
  
   private:
+@@ -72,6 +93,14 @@ class PROJECTAIRSIM_API AUnrealSimLoader {
+ 
+   void UnloadUnrealScene();
+ 
++  // Spawn the objects and set the environment of a scene's "preload" block,
++  // once the scene has started (host loads only: clients spawn their own).
++  void ApplyPreload(const std::string& SceneJson);
++
++  // Who is loading the next scene (pilot hooks v3): set around the host's
++  // loads; a load with none pending came from a client.
++  uint8 PendingSceneSource = 0;
++
+   // --------------------------------------------------------------------
+   // Member variables
+ 
