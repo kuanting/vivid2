@@ -1713,7 +1713,7 @@
      "name": "Decoy2",
      "origin": {
       "rpy-deg": "0 0 0",
-      "xyz": "40.000 55.000 0.000"
+      "xyz": "31.000 55.000 0.000"
      },
      "physics-enabled": false,
      "scale": "1.000 1.000 1.000"
@@ -2303,7 +2303,7 @@
      "name": "Decoy2",
      "origin": {
       "rpy-deg": "0 0 0",
-      "xyz": "40.000 55.000 0.000"
+      "xyz": "31.000 55.000 0.000"
      },
      "physics-enabled": false,
      "scale": "1.000 1.000 1.000"
@@ -5511,7 +5511,7 @@
      "name": "Fire10",
      "origin": {
       "rpy-deg": "0 0 0.0",
-      "xyz": "40.000 55.000 0.000"
+      "xyz": "35.100 58.500 0.000"
      },
      "physics-enabled": false,
      "scale": "1.000 1.000 1.000"

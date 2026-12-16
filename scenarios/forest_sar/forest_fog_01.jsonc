@@ -16,7 +16,8 @@
   "target_jitter_m": 20,
   "distractors": [
     {"id": "Decoy1", "asset": "VIVID2_Decoy_Backpack_Red", "ned": [-50, 30, 0], "yaw_deg": 10, "description": "red backpack"},
-    {"id": "Decoy2", "asset": "VIVID2_Decoy_Tent_Orange", "ned": [40, 55, 0], "yaw_deg": 0, "description": "orange dome tent"},
+    // Not at 40,55: a boulder of the map's forest covers that spot and hid the whole tent (2026-12-16).
+    {"id": "Decoy2", "asset": "VIVID2_Decoy_Tent_Orange", "ned": [31, 55, 0], "yaw_deg": 0, "description": "orange dome tent"},
     {"id": "Decoy3", "asset": "VIVID2_Decoy_Tarp_Red", "ned": [-70, -60, 0], "yaw_deg": -20, "description": "red tarp"}
   ],
   "brief": "A hiker in a red jacket and dark trousers is overdue on a forest trail. Dense fog covers the area and visibility from the air is very poor. He may be lying down.",

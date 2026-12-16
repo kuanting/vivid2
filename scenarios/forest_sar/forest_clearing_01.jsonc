@@ -19,7 +19,8 @@
   "target_jitter_m": 3,
   "distractors": [
     {"id": "Decoy1", "asset": "VIVID2_Decoy_Backpack_Red", "ned": [-50, 30, 0], "yaw_deg": 10, "description": "red backpack"},
-    {"id": "Decoy2", "asset": "VIVID2_Decoy_Tent_Green", "ned": [40, 55, 0], "yaw_deg": 0, "description": "green dome tent"},
+    // Not at 40,55: a boulder of the map's forest covers that spot and hid the whole tent (2026-12-16).
+    {"id": "Decoy2", "asset": "VIVID2_Decoy_Tent_Green", "ned": [31, 55, 0], "yaw_deg": 0, "description": "green dome tent"},
     {"id": "Decoy3", "asset": "VIVID2_Decoy_Tarp_Red", "ned": [-70, -60, 0], "yaw_deg": -20, "description": "red tarp"}
   ],
   "brief": "Two hikers, one in a red jacket and one in a green jacket, did not return from a forest walk. Ground fog is rising at dusk. One may be injured and lying down.",

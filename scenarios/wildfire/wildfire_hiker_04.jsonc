@@ -42,7 +42,8 @@
     {"id": "Fire07", "asset": "VIVID2_Fire_Large", "ned": [80, 77, 0], "description": "front"},
     {"id": "Fire08", "asset": "VIVID2_Fire_Small", "ned": [115, 84, 0], "description": "front"},
     {"id": "Fire09", "asset": "VIVID2_Fire_Medium", "ned": [150, 76, 0], "description": "front"},
-    {"id": "Fire10", "asset": "VIVID2_Fire_Small", "ned": [40, 55, 0], "description": "spot fire ahead of the front"},
+    // Not at 40,55: a boulder of the map's forest covers that spot and hid the fire (2026-12-16).
+    {"id": "Fire10", "asset": "VIVID2_Fire_Small", "ned": [35.1, 58.5, 0], "description": "spot fire ahead of the front"},
     {"id": "Fire11", "asset": "VIVID2_Fire_Small", "ned": [-60, 68, 0], "description": "spot fire ahead of the front"},
     {"id": "Fire12", "asset": "VIVID2_Fire_Smolder", "ned": [0, 180, 0], "description": "smouldering in the burnt area"},
     {"id": "Fire13", "asset": "VIVID2_Fire_Smolder", "ned": [-120, 200, 0], "description": "smouldering in the burnt area"},
