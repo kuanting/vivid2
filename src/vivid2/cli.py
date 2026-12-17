@@ -79,7 +79,10 @@ def cmd_run(args) -> int:
 
 def _add_yolo_args(s) -> None:
     s.add_argument("--yolo-model", help="person detector for coverage_yolo / hybrid: a name (default yolox-s, "
-                                        "downloaded on first use) or a path to an ONNX file (YOLOX or YOLOv8 format)")
+                                        "downloaded on first use; aerial research-use ones in docs/architecture.md) or a "
+                                        "path to an ONNX file (YOLOX or YOLOv8 format)")
+    s.add_argument("--yolo-classes", help="the detector's output classes that count as a person, e.g. 0,1 "
+                                          "(default: the named detector's, else 0 = COCO person)")
     s.add_argument("--yolo-threshold", type=float,
                    help="detection score that counts as a find (default: the named detector's calibrated value)")
 

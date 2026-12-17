@@ -15,7 +15,7 @@ from __future__ import annotations
 import re
 from pathlib import Path
 from dataclasses import dataclass, field
-from typing import Any, Dict
+from typing import Any, Dict, List, Optional, Sequence
 
 from vivid2.scenario import Run
 from vivid2.stack.base import Agent, DistributedTeam
@@ -60,13 +60,20 @@ def make_vlm(opts: Dict[str, Any], closed_loop: bool = False):
     return inner
 
 
-def make_detector(model: str):
-    """The tiled ONNX person detector for a KNOWN_DETECTORS name or a file path (downloaded if needed)."""
+def make_detector(model: str, classes: Optional[Sequence[int]] = None):
+    """The tiled ONNX person detector for a KNOWN_DETECTORS name or a file path (downloaded if needed).
+
+    ``classes``: the output classes that count as a person; default the entry's ``classes``, else [0]
+    (COCO's person).
+    """
     from vivid2.stack.reference.detectors import resolve_detector
     from vivid2.stack.reference.perception import OnnxYoloDetector
 
     path, entry = resolve_detector(model)
-    return OnnxYoloDetector(path, fmt=entry.get("format"), model_name=entry["name"], model_sha8=entry["sha256"][:8])
+    size = int(entry.get("input_size", 640))
+    return OnnxYoloDetector(path, input_size=size, tile=size, fmt=entry.get("format"),
+                            class_ids=list(classes or entry.get("classes", (0,))), model_name=entry["name"],
+                            model_sha8=entry["sha256"][:8], weights_use=entry.get("use"))
 
 
 def vlm_agent_name(kind: str, vlm, tiles: str = "1x1") -> str:
@@ -170,6 +177,17 @@ class AgentFactory:
         return self.opts.get("yolo_model") or DEFAULT_DETECTOR
 
     @property
+    def yolo_classes(self) -> Optional[List[int]]:
+        """--yolo-classes ("0,1"): the detector's person classes, for a plain ONNX file; None: the entry's."""
+        c = self.opts.get("yolo_classes")
+        if c is None or isinstance(c, (list, tuple)):
+            return list(c) if c is not None else None
+        try:
+            return [int(v) for v in str(c).split(",") if v.strip()]
+        except ValueError:
+            raise ValueError(f"--yolo-classes wants class numbers such as 0,1, not {c!r}") from None
+
+    @property
     def yolo_threshold(self) -> float:
         """Detection score that counts as a find: --yolo-threshold, else the named detector's calibrated one."""
         from vivid2.stack.reference.detectors import KNOWN_DETECTORS
@@ -179,7 +197,7 @@ class AgentFactory:
 
     def _yolo(self):
         if self._detector is None:
-            self._detector = make_detector(self.yolo_model)
+            self._detector = make_detector(self.yolo_model, self.yolo_classes)
         return self._detector
 
     def __call__(self, run: Run):

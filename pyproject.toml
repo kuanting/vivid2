@@ -28,7 +28,8 @@ local-vlm = ["openai>=1.40"]
 # Google Drive downloads of the prebuilt UE plugin zip
 setup = ["gdown>=5"]
 # The YOLO baseline (coverage_yolo, hybrid). For a GPU, install instead: onnxruntime-directml (Windows)
-# or onnxruntime-gpu (Linux, CUDA); only one onnxruntime package may be installed.
+# or onnxruntime-gpu (Linux, CUDA); only one onnxruntime package may be installed. The research-use aerial
+# detectors are exported with ultralytics in a separate environment (tools/export_visdrone_detector.py).
 yolo = ["onnxruntime>=1.18"]
 # The demo movie (tools/demo_movie): a bundled ffmpeg for H.264 + AAC encoding
 demo = ["imageio-ffmpeg>=0.5"]

@@ -62,7 +62,7 @@ class _StubSession:
         return [SimpleNamespace(shape=[1, 8400, 85])]
 
 
-def _stub_detector(model: str):
+def _stub_detector(model: str, classes=None):
     from vivid2.stack.reference.detectors import KNOWN_DETECTORS
     from vivid2.stack.reference.perception import OnnxYoloDetector
 

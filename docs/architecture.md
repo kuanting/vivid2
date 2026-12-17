@@ -265,6 +265,52 @@ downloaded to the VIVID 2 cache on first use and checked by SHA-256.
   Claude found about 90% on comparable low frames. A COCO detector rarely
   recognises people seen from straight above.
 
+### Aerial detectors (research use only)
+
+Detectors trained on drone imagery are an opt-in alternative, never the
+default: `--yolo-model visdrone-yolo11s` (or `visdrone-yolo11m`,
+`visdrone-yolo26m`, `aeroedge-yolo11n`).
+
+- **Licence.** They are trained on VisDrone, which is CC BY-NC-SA 3.0, and
+  the weights are AGPL-3.0: non-commercial research use only. No permissively
+  licensed aerial person detector was found (2026-12). VIVID 2 does not
+  redistribute them, and prints the licence each time one is loaded.
+- **Getting them.** `aeroedge-yolo11n` is downloaded from its authors' page
+  like YOLOX-s. The `visdrone-*` models are made on your machine from the
+  authors' `model.safetensors` (pinned revision, SHA-256 checked; the pickled
+  `best.pt` is never loaded):
+
+  ```
+  python -m venv .venv-export
+  .venv-export\Scripts\pip install torch --index-url https://download.pytorch.org/whl/cpu
+  .venv-export\Scripts\pip install ultralytics onnx onnxslim safetensors onnxruntime
+  .venv-export\Scripts\python tools/export_visdrone_detector.py all
+  ```
+
+  The ONNX files and an export record (source, hashes, versions) go into the
+  VIVID 2 cache; a changed file is refused.
+- **Two person classes.** VisDrone's `pedestrian` (standing or walking) and
+  `people` (other poses, such as sitting or lying) both count. For another
+  ONNX file, `--yolo-classes` says which of its classes are people.
+- **What they see** (offline, 4,223 saved frames of the forest, wildfire,
+  golden-hour, landslide and avalanche benchmarks; a detection counts only
+  if it lies on the person):
+
+  | Detector | Hikers seen from ≥ 40 m, at 0.3 | False alarms per frame | Close looks (< 40 m) | ms / frame |
+  |---|---|---|---|---|
+  | YOLOX-s (COCO, default) | 3% (19 / 723) | 0.07 | 32% (20 / 63) | 134 |
+  | visdrone-yolo11s | 11% (78 / 723) | 0.44 | 25% | 112 |
+  | aeroedge-yolo11n | 9% (66 / 723) | 0.17 | 22% | 96 |
+  | visdrone-yolo11m | 6% (46 / 723) | 4.1 | 25% | 152 |
+  | visdrone-yolo26m | 15% (107 / 723) | 8.0 | 33% | 153 |
+
+  They find more people from survey height than YOLOX-s, most of them on the
+  landslide and avalanche maps; in the forest and wildfire maps the gain is
+  small, and none of them sees the golden-hour hikers. Their `people` class
+  also fires on stumps, rocks and debris of a person's size, and up close
+  (people far larger than in VisDrone) YOLOX-s is as good with far fewer false
+  alarms. From 55 m a person is about 15×20 px: few pixels for any detector.
+
 ## Closer look before reporting (reference agents)
 
 Search crews survey from a safe height, then go and look closer at anything

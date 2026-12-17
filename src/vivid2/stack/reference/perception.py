@@ -7,9 +7,10 @@ to a depth-based occlusion test (sim boxes ignore occluders such as canopy).
 It sees what the scoring counts as visible, so with contrast (ground truth v3)
 it does not see through fog: it is perfect perception of the rendered image.
 
-OnnxYoloDetector: a COCO-trained ONNX person detector (YOLOX, or YOLOv8/YOLO11),
+OnnxYoloDetector: an ONNX person detector (YOLOX, or YOLOv8/YOLO11/YOLO26 heads),
 run tiled at full resolution with onnxruntime. Stand-in for a vendor's onboard
-detector; the default weights are YOLOX-s (see detectors.py).
+detector; the default weights are YOLOX-s, COCO-trained (see detectors.py for the
+aerial, research-use ones).
 """
 from __future__ import annotations
 
@@ -121,7 +122,7 @@ def nms(boxes: np.ndarray, scores: np.ndarray, thr: float) -> List[int]:
 
 
 class OnnxYoloDetector(Perception):
-    """A COCO-format ONNX detector (YOLOX or YOLOv8/YOLO11), run tiled at full resolution.
+    """An ONNX detector with a YOLOX or YOLOv8-layout head, run tiled at full resolution.
 
     From 55 m a person is about 15 x 20 px of a 1920 x 1440 frame; shrunk to the detector's
     640 px input that would be 5 x 7 px. So the frame is cut into overlapping 640 px tiles
@@ -136,7 +137,7 @@ class OnnxYoloDetector(Perception):
                  class_ids: Sequence[int] = (0,), label: str = "person", fmt: Optional[str] = None,
                  tile: Optional[int] = 640, overlap: float = 0.2, whole_frame: bool = True,
                  providers: Optional[List[str]] = None, model_name: Optional[str] = None,
-                 model_sha8: Optional[str] = None, session=None):
+                 model_sha8: Optional[str] = None, weights_use: Optional[str] = None, session=None):
         if session is None:
             import onnxruntime as ort  # optional dependency: pip install vivid2[yolo]
 
@@ -159,6 +160,10 @@ class OnnxYoloDetector(Perception):
         self.conf_thr = conf_thr
         self.iou_thr = iou_thr
         self.class_ids = list(class_ids)
+        # A scalar copy for the run's settings (describe() keeps scalars only); None for COCO's person, so
+        # configurations made before detectors had a class list keep their hash.
+        self.classes = None if self.class_ids == [0] else ",".join(str(c) for c in self.class_ids)
+        self.weights_use = weights_use  # "research" for research-only weights (detectors.py), else None
         self.label = label
         self.tile = tile
         self.overlap = overlap

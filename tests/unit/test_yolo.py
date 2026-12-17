@@ -132,3 +132,94 @@ def test_detector_reasoner_runs_the_detector_on_saved_frames(blocks_run):
     found, _ = DetectorReasoner(_FakeDetector(0.4), 0.3).assess(frame, [], m)
     missed, _ = DetectorReasoner(_FakeDetector(0.4), 0.5).assess(frame, [], m)
     assert found.target_found and found.pixel == (20.0, 20.0) and not missed.target_found
+
+
+def _raw_yolov8(cells, nc=11):
+    """A YOLOv8-layout head output (1, 4 + nc, 8400) at 640: cells is [(gx, gy, class, score)] in the stride-8 grid,
+    each a 16 x 16 px box centred on its cell."""
+    out = np.zeros((1, 4 + nc, 8400), np.float32)
+    for gx, gy, cls, score in cells:
+        i = gy * 80 + gx
+        out[0, :4, i] = [gx * 8 + 4, gy * 8 + 4, 16, 16]
+        out[0, 4 + cls, i] = score
+    return out
+
+
+class _V8Session:
+    """A fake VisDrone YOLO11 session (11 classes): a pedestrian, a sitting person and a car."""
+
+    def get_inputs(self):
+        return [SimpleNamespace(name="images")]
+
+    def get_outputs(self):
+        return [SimpleNamespace(shape=[1, 15, 8400])]
+
+    def run(self, names, feed):
+        assert feed["images"].shape == (1, 3, 640, 640) and feed["images"].max() <= 1.0  # RGB 0-1
+        return [_raw_yolov8([(10, 10, 0, 0.8), (40, 40, 1, 0.6), (70, 70, 3, 0.9)])]
+
+
+def test_visdrone_classes_count_pedestrians_and_people_not_cars():
+    frame = Frame(0, 1, np.zeros((640, 640, 3), np.uint8), np.zeros(3), (1, 0, 0, 0), 80.0)
+    both = OnnxYoloDetector("v.onnx", class_ids=[0, 1], session=_V8Session())
+    assert both.fmt == "yolov8" and both.classes == "0,1"
+    dets = sorted(both.detect(frame), key=lambda d: -d.score)
+    assert [tuple(round(c) for c in d.center) for d in dets] == [(84, 84), (324, 324)]
+    assert [d.score for d in dets] == pytest.approx([0.8, 0.6])
+    coco = OnnxYoloDetector("v.onnx", session=_V8Session())  # default: class 0 only
+    assert [d.score for d in coco.detect(frame)] == pytest.approx([0.8]) and coco.classes is None
+
+
+def test_registry_classes_and_licence_reach_the_detector(monkeypatch):
+    from vivid2 import registry
+    from vivid2.stack.reference import perception
+
+    made = {}
+    monkeypatch.setattr(perception, "OnnxYoloDetector", lambda path, **kw: made.update(kw, path=path) or kw)
+    monkeypatch.setattr(detectors, "resolve_detector", lambda m: ("x.onnx", {"name": m, "sha256": "ab" * 32,
+                                                                              **detectors.KNOWN_DETECTORS[m]}))
+    registry.make_detector("visdrone-yolo11m")
+    assert made["class_ids"] == [0, 1] and made["weights_use"] == "research" and made["fmt"] == "yolov8"
+    assert (made["input_size"], made["tile"]) == (640, 640)
+    registry.make_detector("yolox-s")
+    assert made["class_ids"] == [0] and made["weights_use"] is None
+    registry.make_detector("visdrone-yolo11m", classes=[0])
+    assert made["class_ids"] == [0]
+    assert AgentFactory("coverage_yolo", {"yolo_classes": "0, 1"}).yolo_classes == [0, 1]
+    assert AgentFactory("coverage_yolo", {}).yolo_classes is None
+    with pytest.raises(ValueError):
+        AgentFactory("coverage_yolo", {"yolo_classes": "people"}).yolo_classes
+
+
+def test_exported_weights_are_checked_against_their_export_record(tmp_path, monkeypatch):
+    import json
+
+    monkeypatch.setattr(detectors, "detector_cache", lambda: tmp_path)
+    entry = detectors.KNOWN_DETECTORS["visdrone-yolo11s"]
+    said = []
+    with pytest.raises(ValueError, match="export_visdrone_detector.py visdrone-yolo11s"):
+        detectors.resolve_detector("visdrone-yolo11s", progress=said.append)
+    assert said and "research use only" in said[0] and "CC BY-NC-SA" in said[0]
+
+    onnx = tmp_path / entry["file"]
+    onnx.write_bytes(b"exported")
+    sha = hashlib.sha256(b"exported").hexdigest()
+    record = detectors.export_record_path(onnx)
+    record.write_text(json.dumps({"source_sha256": entry["export"]["sha256"], "onnx_sha256": sha}))
+    path, got = detectors.resolve_detector("visdrone-yolo11s", progress=lambda s: None)
+    assert path == str(onnx) and got["sha256"] == sha and got["classes"] == [0, 1] and got["use"] == "research"
+
+    onnx.write_bytes(b"changed")
+    with pytest.raises(ValueError, match="export record"):
+        detectors.resolve_detector("visdrone-yolo11s", progress=lambda s: None)
+    record.write_text(json.dumps({"source_sha256": "0" * 64, "onnx_sha256": hashlib.sha256(b"changed").hexdigest()}))
+    with pytest.raises(ValueError, match="other weights"):
+        detectors.resolve_detector("visdrone-yolo11s", progress=lambda s: None)
+
+
+def test_only_research_entries_are_not_permissive():
+    for name, e in detectors.KNOWN_DETECTORS.items():
+        assert ("url" in e) != ("export" in e), name
+        if e.get("use") == "research":
+            assert "research use only" in e["license"] and name != detectors.DEFAULT_DETECTOR
+    assert "use" not in detectors.KNOWN_DETECTORS[detectors.DEFAULT_DETECTOR]
