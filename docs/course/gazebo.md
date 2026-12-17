@@ -129,6 +129,23 @@ Notebook [07 Your agent in Gazebo](notebooks/07_agent_in_gazebo.ipynb) does all 
 with the stand-in detector on Gz and Lite, its photos and what was in them, the same agent with YOLOX-s, and
 Gz photos as training data.
 
+### A video of a flight
+
+`tools/gz/demo_video.py` (in the repository you cloned) flies one mission like `vivid2 gz fly`, with the same
+`--agent`, `--plans`, `--onnx`, `--size` and `--renderer` options, and films it: a chase camera behind the
+drone, the drone's latest photo with who is really in it, a map of the search, and each person found, zoomed in
+from the agent's best photo of them. The video plays at 5 times mission speed and ends with the score, next to
+the same agent's score on Lite.
+
+```
+python tools/gz/demo_video.py --data data --mission P019 --agent my_agent.py --plans my_plans.csv --out P019.mp4
+```
+
+Filming doesn't change the flight (P019 scores the same with and without it), but the chase camera renders
+five frames for each second of the mission, so it takes several times as long: P019 took 4.3 minutes instead
+of 34 seconds (960x720 photos, 24 CPU threads). Add `--max-t 60` to stop the mission after a minute, for a
+quick look.
+
 ## How it works
 
 `GzWorld` is a `LiteWorld` (`vivid2.lite.context`) with three parts replaced:
