@@ -17,7 +17,7 @@ hiker lying in a clearing, dressed for the contrast Lite gives them (22: a dull 
 
 Gz is a practice tool. It changes nothing about the grading: Competition A is scored on Lite,
 Competition B on VIVID 2's photos, and the fly-off in VIVID 2. This first release has the **ForestTaiwan**
-map; Landslide, Avalanche and ForestFire follow. (Their missions fly already, but drawn as a forest.)
+map; Landslide and ForestFire follow. (Their missions fly already, but drawn as a forest.)
 
 ## Lite, Gz and VIVID 2
 

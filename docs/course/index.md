@@ -8,7 +8,7 @@ too.
 
 ## The project in one paragraph
 
-After a landslide, an avalanche or a wildfire, a small drone searches for missing people. You plan its
+In a forest, after a landslide or near a wildfire, a small drone searches for missing people. You plan its
 flight and tune its controller, and a light flight simulator, **VIVID 2 Lite**, flies and scores your
 plans. Next, you teach a detector to find people in the drone's photos and put them on the map; those
 photos come from **VIVID 2**, the photo-realistic simulator built on Unreal Engine. In the end the best

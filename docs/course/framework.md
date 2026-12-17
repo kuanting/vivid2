@@ -28,9 +28,9 @@ VIVID 2 is four layers, from the world up to your code.
 **Unreal Engine 5.8: the world.** Unreal is a game engine. In VIVID 2 it holds the maps and renders
 every photo. The terrain comes from real elevation data: a forest near Lishan in Taiwan (ForestTaiwan,
 and the same site after a fire, ForestFire, and a landslide, Landslide), and a valley on Tateyama in
-Japan (Avalanche). On top of it are forests of individual trees, roads, houses, rocks, and people in
-many poses: standing, sitting, crouching, lying, waving. The light changes with the time of day, and
-there can be fog, fire and smoke. Each map is an Unreal *level*.
+Japan (Avalanche, still being finished: not in this project). On top of it are forests of individual
+trees, roads, houses, rocks, and people in many poses: standing, sitting, crouching, lying, waving. The
+light changes with the time of day, and there can be fog, fire and smoke. Each map is an Unreal *level*.
 
 **Project AirSim: the drone.** [Project AirSim](https://github.com/iamaisim/ProjectAirSim) is a drone
 simulator that runs as a plugin inside Unreal. It simulates the drone's body and motors, flies it with
@@ -175,9 +175,9 @@ them through tree crowns along the line of sight, and lowers their contrast in f
 
 **How well they agree.** On held-out VIVID 2 runs, Lite agrees with VIVID 2 on whether a person is
 visible in 86 % of photos, and on whether a person is found in 97 % of cases. When the instructor flew
-Lite plans in VIVID 2 (the fly-off's dry runs on all four maps), the drone followed Lite's path within
-0.1 m (median), found the same people in 14 of 16 cases (the other two were under trees), and took 1.1
-to 1.25 times Lite's time: VIVID 2's drone takes off about 10 s later and slows at every waypoint.
+Lite plans in VIVID 2 (the fly-off's dry runs on these three maps and Avalanche), the drone followed
+Lite's path within 0.1 m (median), found the same people in 14 of 16 cases (the other two were under
+trees), and took 1.1 to 1.25 times Lite's time: VIVID 2's drone takes off about 10 s later and slows at every waypoint.
 Details: [VIVID 2 Lite](../lite.md).
 
 **VIVID 2 Gz, in between.** Lite has no pixels, so on Lite you can't test a detector in a closed loop.
