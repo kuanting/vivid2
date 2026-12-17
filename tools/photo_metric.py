@@ -92,3 +92,9 @@ def score(solution: pd.DataFrame, submission: pd.DataFrame, row_id_column_name: 
         hits.append(False)
     n_pos = int(sum(len(p) for p in people.values()))
     return average_precision(np.asarray(hits, bool), n_pos)
+
+
+# Kaggle's metric check reads score's annotations and wants the types themselves; "from __future__ import
+# annotations" above would leave them as text ("float").
+score.__annotations__ = {"solution": pd.DataFrame, "submission": pd.DataFrame, "row_id_column_name": str,
+                         "return": float}

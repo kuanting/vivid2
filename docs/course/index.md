@@ -17,7 +17,7 @@ it flies.
 
 | Part | What you do | Simulator | Where | Compute |
 |---|---|---|---|---|
-| Competition A: plan the search | Flight plans and controller gains | VIVID 2 Lite | Kaggle | CPU: a laptop or a Kaggle notebook |
+| Competition A: plan the search | Flight plans and controller gains | VIVID 2 Lite | [Kaggle](https://www.kaggle.com/competitions/115-1-uav-patrol-plan-the-search/) | CPU: a laptop or a Kaggle notebook |
 | Competition B: find and locate | A detector, and a pixel-to-ground step | Photos rendered by VIVID 2 | Kaggle | Kaggle's free GPU |
 | Fly-off | Your plan, your detector, your agent (optional) | VIVID 2 | In class, on the instructor's simulator | None of yours |
 

@@ -80,6 +80,12 @@ def score(solution: pd.DataFrame, submission: pd.DataFrame, row_id_column_name: 
             raise ParticipantVisibleError(f"mission {mid}: {result['error']}")
         scores.append(float(result["score"]))
     return float(np.mean(scores)) if scores else 0.0
+
+
+# Kaggle's metric check reads score's annotations and wants the types themselves; "from __future__ import
+# annotations" at the top (VIVID 2 Lite's) would leave them as text ("float").
+score.__annotations__ = {"solution": pd.DataFrame, "submission": pd.DataFrame, "row_id_column_name": str,
+                         "return": float}
 '''
 
 
