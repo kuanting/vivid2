@@ -58,10 +58,15 @@ these notebooks explain the parts. Start with 01 and the planning starter.
 then in a new Kaggle notebook use *File → Import Notebook*, and attach the competition's data with
 *Add Input*. The notebooks find the data under `/kaggle/input` by themselves.
 
-**On your own computer:** Python 3.10 or later with numpy, pandas, matplotlib and Pillow. Download the
-competition's data, set `VIVID2_LITE_DATA` (Competition A) or `VIVID2_PHOTO_DATA` (Competition B) to the
-folder, and run the notebooks in Jupyter. For notebook 06 and for the fly-off agent, also install the
-VIVID 2 package from the course branch:
+**In Colab or on your own computer:** the first code cell of each notebook downloads the competition's data
+from Kaggle with `kagglehub` (Colab has it; elsewhere `pip install kagglehub`). For that, join the
+competition on Kaggle and create an API token there (*Settings → API*). In Colab, add the token as a secret
+named `KAGGLE_API_TOKEN` (the key icon on the left); on your own computer, put it in the environment variable
+`KAGGLE_API_TOKEN`, or save an older `kaggle.json` in `~/.kaggle`. To use a copy of the data you already
+have, set `VIVID2_LITE_DATA` (Competition A) or `VIVID2_PHOTO_DATA` (Competition B) to its folder.
+
+On your own computer you need Python 3.10 or later with numpy, pandas, matplotlib and Pillow. For notebook
+06 and for the fly-off agent, also install the VIVID 2 package from the course branch:
 
 ```
 pip install "vivid2 @ git+https://github.com/kuanting/vivid2@course-lite"
