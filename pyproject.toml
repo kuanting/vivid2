@@ -43,7 +43,7 @@ vivid2 = "vivid2.cli:main"
 where = ["src"]
 
 [tool.setuptools.package-data]
-vivid2 = ["schema/*.json", "vlm/prompts/*.md"]
+vivid2 = ["schema/*.json", "vlm/prompts/*.md", "gz/styles/*.json"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

@@ -70,6 +70,7 @@ nav:
       - "Tutorial: the flight controller": course/control.md
       - "Tutorial: find and locate": course/perception.md
       - "Tutorial: a closed-loop agent": course/agent.md
+      - "VIVID 2 Gz: real pixels without a big GPU": course/gazebo.md
   - Internals:
       - Architecture: architecture.md
       - Building environments: environments.md

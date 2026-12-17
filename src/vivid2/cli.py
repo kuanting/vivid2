@@ -680,6 +680,9 @@ def main(argv=None) -> int:
     d.add_argument("--force", action="store_true", help="overwrite an existing ground truth (only if no run uses it)")
     d.set_defaults(fn=cmd_damage_build)
 
+    from vivid2.gz.commands import add_parser as add_gz_parser
+    add_gz_parser(sub)
+
     args = p.parse_args(argv)
     if getattr(args, "vlm", None) is None and (getattr(args, "agent", None) in ("vlm", "hybrid", "ai_pilot") or args.cmd == "eval-frames"):
         args.vlm = "anthropic"

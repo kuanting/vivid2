@@ -180,6 +180,12 @@ Lite plans in VIVID 2 (the fly-off's dry runs on all four maps), the drone follo
 to 1.25 times Lite's time: VIVID 2's drone takes off about 10 s later and slows at every waypoint.
 Details: [VIVID 2 Lite](../lite.md).
 
+**VIVID 2 Gz, in between.** Lite has no pixels, so on Lite you can't test a detector in a closed loop.
+[VIVID 2 Gz](gazebo.md) flies Lite's missions in the Gazebo robot simulator: Lite's maps as 3D meshes, a
+physical quadrotor, rendered photos with depth and segmentation, Lite's crash and airspace rules and VIVID 2's
+score. It runs on a CPU, a 600 s mission in a few minutes. Its photos are simpler than VIVID 2's (low-poly
+people, simple trees), and it is a practice tool only: nothing in the course is scored on it.
+
 **What neither simulator has.** Real drones have GPS errors, batteries that sag in the cold, motion
 blur, wind that varies across a valley, radio links that drop, and detectors that fire on rocks. Your
 report should say how your plan would change for them.

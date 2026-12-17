@@ -1,0 +1,7 @@
+# only what the image needs (the build context is the repository root, which holds gigabytes of Unreal content)
+*
+!pyproject.toml
+!README.md
+!src/
+**/__pycache__
+**/*.egg-info

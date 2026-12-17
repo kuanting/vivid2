@@ -34,6 +34,7 @@ pages explain the ideas and the tools.
 | [Tutorial: the flight controller](control.md) | The quadrotor model, the cascaded controller, tuning, corners, smooth trajectories | 1 h, then practice |
 | [Tutorial: find and locate](perception.md) | Competition B: small-object detection, locating, merging sightings, average precision | 1 h, then practice |
 | [Tutorial: a closed-loop agent](agent.md) | The fly-off: VIVID 2's stack API, developing on Lite, from Lite to VIVID 2 | 1 h |
+| [VIVID 2 Gz](gazebo.md) | Optional: your agent and your detector on rendered photos in Gazebo, on a CPU | 30 min, then practice |
 
 ## Notebooks
 
@@ -48,6 +49,7 @@ with the competition's data attached.
 | [04 Control](notebooks/04_control_and_trajectories.ipynb) | Step responses, gain sweeps, gusts, corners, setpoint trajectories | Competition A |
 | [05 From a pixel to the ground](notebooks/05_photos_to_ground.ipynb) | Poses, rays, depth, locating errors, merging, the metric | Competition B |
 | [06 Your first agent](notebooks/06_first_agent.ipynb) | A closed-loop agent on Lite, step by step | Competition A, and the `vivid2` package |
+| [07 Your agent in Gazebo](notebooks/07_agent_in_gazebo.ipynb) | The agent on rendered photos (VIVID 2 Gz), a real detector, Gz photos for training | Competition A; installs Gazebo (about 6 min) |
 
 The competitions' own starter notebooks (on each competition's Code tab) make a first submission;
 these notebooks explain the parts. Start with 01 and the planning starter.
@@ -66,7 +68,8 @@ pip install "vivid2 @ git+https://github.com/kuanting/vivid2@course-lite"
 ```
 
 You never need Unreal Engine or a GPU of your own: Lite runs anywhere Python runs, and the photos for
-Competition B are already rendered.
+Competition B are already rendered. To try your agent with your own detector on rendered photos before the
+fly-off, use [VIVID 2 Gz](gazebo.md): the same missions in Gazebo, on a CPU (notebook 07).
 
 ## Where things are
 
