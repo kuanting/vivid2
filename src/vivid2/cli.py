@@ -624,8 +624,8 @@ def main(argv=None) -> int:
     s.add_argument("--scenario", help="scenario file: its start, hikers, decoys, fires and weather")
     s.add_argument("--seed", type=int, default=0, help="the scenario's seed (target jitter)")
     s.add_argument("--drone", choices=["fpv5", "quad"], default="fpv5",
-                   help="fpv5: 5-inch FPV quad (acro); quad: VIVID 2's benchmark quad (angle mode, tilting "
-                        "search camera)")
+                   help="fpv5: 5-inch FPV quad; quad: VIVID 2's benchmark quad (tilting search camera); both "
+                        "fly LOITER / ALT_HOLD / STABILIZE and LAND (F2 > Modes: FPV modes)")
     s.add_argument("--no-targets", action="store_true",
                    help="leave the scenario's people, decoys and clues out (no search game)")
     s.add_argument("--rules", choices=["arcade", "benchmark"], default="arcade",

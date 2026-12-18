@@ -15,9 +15,13 @@ marks each person with the crosshair (a mark counts within the scenario's
 keeps the best times. Python only hands it the mission (``mission_block``).
 
 Drones:
-    fpv5   a 5-inch freestyle quad (acro / horizon / angle), sim_config/pilot/robot_fpv5.jsonc
+    fpv5   a 5-inch freestyle quad (FPV style: acro / horizon / angle), sim_config/pilot/robot_fpv5.jsonc
     quad   VIVID 2's benchmark quad (robot_vivid_quad.jsonc) with the pilot's flight controller
-           instead of simple_flight, angle mode only; its search camera tilts (F / X, PgUp / PgDn)
+           instead of simple_flight (FPV style: angle mode only); its search camera tilts (F / X,
+           PgUp / PgDn)
+
+Both fly the ArduPilot style by default: LOITER at every start, ALT_HOLD and STABILIZE (M / LB),
+and LAND (L / B).
 """
 from __future__ import annotations
 
@@ -471,7 +475,8 @@ KEYS = """In the Unreal window:
   F2 / Start      setup menu (controller, rates, modes and flight style, PID tuning, mission, sound, quit;
                   K calibrates)
   Space / RB      arm (throttle fully down first), or arm with the sticks (F2 > Modes)
-  M / LB          flight mode                          R / Y   back to the launch pad
+  M / LB          flight mode: LOITER (start), ALT_HOLD, STABILIZE
+  L / B           LAND here (again to cancel)          R / Y   back to the launch pad
   H               help                                 Tab     next camera"""
 KEYS_GIMBAL = "  F / X           search camera: straight down, 45 deg, horizon   PgUp / PgDn  tilt"
 KEYS_GAME = """Search game ({rules} rules): find {people}, put the crosshair on each and press Mark (E / A).

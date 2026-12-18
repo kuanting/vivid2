@@ -110,8 +110,8 @@ vivid2 fly --map ForestFire --drone quad --launch
 | `--free` | Fly the scenario without the search game. |
 | `--view-size` | The render size of the drone's views (every camera Tab cycles), as `WIDTHxHEIGHT`. The default, `1280x720`, keeps the forest maps close to real time; `1920x1080` is sharper, but the 5-inch then ran ForestSAR at about 0.6× real time. The quad's scored search camera (Payload) keeps its benchmark size. |
 | `--list` | Every map with its start height and air density, and the scenarios on it (team scenarios are marked: manual flight flies one drone). |
-| `--drone fpv5` | A 5-inch freestyle FPV quad (0.65 kg). It flies in acro, horizon and angle modes, with an FPV camera (120°, 30° uptilt) and a chase camera. Its robot config is `sim_config/pilot/robot_fpv5.jsonc`. |
-| `--drone quad` | VIVID 2's benchmark quad (`robot_vivid_quad.jsonc`) with the pilot's flight controller instead of simple_flight. It flies in angle mode only. Tab cycles the chase, search (Payload) and forward cameras, and the search camera tilts. |
+| `--drone fpv5` | A 5-inch freestyle FPV quad (0.65 kg), with an FPV camera (120°, 30° uptilt) and a chase camera. In the FPV flight style it flies acro, horizon and angle. Its robot config is `sim_config/pilot/robot_fpv5.jsonc`. |
+| `--drone quad` | VIVID 2's benchmark quad (`robot_vivid_quad.jsonc`) with the pilot's flight controller instead of simple_flight. In the FPV flight style it flies angle mode only. Tab cycles the chase, search (Payload) and forward cameras; the search camera tilts and holds level while the drone leans. |
 | `--no-targets` | Leave the scenario's hikers, decoys and clues out (no search game). |
 | `--launch`, `--wait`, `--unreal-args` | Start a game window first. `--wait` waits for the game to exit; `--unreal-args` passes extra Unreal arguments. |
 | `--print-scene` | Print the scene JSON and stop (no sim needed). |
@@ -235,10 +235,11 @@ from where it landed in the forest. Tipped further, R / Y puts it back at the st
 | Key / button | |
 |---|---|
 | Space / RB | arm toggle (throttle fully down first) |
+| M / LB | flight mode: LOITER, ALT_HOLD, STABILIZE (ArduPilot style); acro, horizon, angle (FPV style) |
+| L / B | LAND where the drone is (ArduPilot style); press again to cancel |
 | E / A | mark the person under the crosshair (search game) |
 | G / View | big map: grid squares, the ground seen, your trail (search game) |
 | P | practice: show the people and decoys (search game; that flight is no record) |
-| M / LB | flight mode: acro, horizon, angle (the 5-inch, FPV style) |
 | R / Y | back to the start point, disarmed (in a search: see the rules; after it: fly again) |
 | Tab | next camera |
 | F / X | search camera (quad): straight down, 45°, horizon |
@@ -249,12 +250,38 @@ from where it landed in the forest. Tipped further, R / Y puts it back at the st
 | H | help (shown by itself the first time) |
 | Keyboard | W/S throttle, X cut, A/D yaw, arrows pitch and roll |
 
-**Flight style** (F2 > Modes): **FPV** flies Betaflight's acro, horizon and angle modes.
-**ArduPilot** flies ArduCopter's STABILIZE on every drone: the sticks tilt the drone up to a max
-tilt and it levels when you let go, mid throttle hovers (on high maps too: the hover throttle is
-set for the map's thinner air, as ArduCopter learns it), and centred yaw holds the heading. With
-"Arm with the sticks" on, throttle down and yaw right for 2 s arms, and throttle down and yaw
-left for 2 s on the ground disarms.
+**Flight style** (F2 > Modes): **ArduPilot** (the default) flies ArduCopter's modes on every
+drone; **FPV** flies Betaflight's acro, horizon and angle modes. Settings saved before ArduPilot
+became the default switch to it once.
+
+The ArduPilot style's modes (sticks in Mode 2: the right stick tilts or moves the drone, the left
+stick climbs, descends and turns it). Every flight starts in LOITER; M / LB steps LOITER,
+ALT_HOLD, STABILIZE, and a radio's 3-position mode switch picks STABILIZE / ALT_HOLD / LOITER:
+
+| Mode | Right stick | Throttle | Sticks let go |
+|---|---|---|---|
+| LOITER | moves the drone, up to the loiter speed (the quad: 15 m/s, leaning up to 30°) | climbs and descends (the quad: up to 4 m/s); centred holds the height | brakes, then holds its position and height |
+| ALT_HOLD | tilts the drone | as LOITER | levels and drifts on; holds the height |
+| STABILIZE | tilts the drone | the motors' power: mid stick about hovers | levels and drifts on; the height is yours |
+| LAND (L / B) | moves it sideways while it comes down | not used | comes down at 1.5 m/s, the last 10 m at 0.5 m/s, and disarms on the ground |
+
+The yaw stick turns the drone in every mode; centred, it holds the heading. LOITER and ALT_HOLD
+take off when you raise the throttle past the middle after arming: the motors speed up for a second
+or two, and the drone lifts once they carry it. LOITER is the easiest mode to search in: stop over a
+person, come down with the throttle and mark. To cover ground fast, fly STABILIZE and switch to
+LOITER over anything suspicious: it brakes from the speed it has and holds there. The quad flies
+ArduCopter's own response (it leans up to 35° in STABILIZE and ALT_HOLD). LAND can also be a button or
+switch on a radio (K calibrates it); it ends when the drone disarms or you press it again, and
+while it is on the drone won't arm. The position modes use the simulator's true position and
+velocity in place of GPS.
+
+In STABILIZE, mid throttle hovers on high maps too: the hover throttle is set for the map's
+thinner air, as ArduCopter learns it. With "Arm with the sticks" on, throttle down and yaw right
+for 2 s arms, and throttle down and yaw left for 2 s on the ground disarms. F2 > Modes also has
+sliders for the handling (max tilt, yaw rate, softness, loiter speed, loiter lean, loiter braking,
+climb speed, land speed; the loiter lean, not the loiter speed, decides how fast LOITER really flies)
+and the "Level search camera" switch: on, the quad's search camera holds level like a camera on a
+3-axis gimbal, so the picture and the crosshair stay steady while the drone leans.
 
 **Quit** (in the menu's header) asks first; in the editor it stops Play.
 
@@ -277,15 +304,24 @@ vivid2 fly ... --launch --wait --unreal-args="-FpvPilotFlightTest -FpvPilotQuitA
 
 - **5-inch:** arm, climb, a full acro roll and a pitch step, land drifting sideways, hop and reset.
 - **Quad**, and any drone with `-FpvPilotFlightStyle=ardupilot`: half-stick angle steps and a yaw
-  step instead of the acro steps.
+  step instead of the acro steps (in STABILIZE in the ArduPilot style).
 
 The log line `FpvPilotFlightTest: RESULT PASS` (or `FAIL`) reports the result; Unreal's exit code
 doesn't. Each result is also added to `Saved/Logs/FpvPilotTestResults.txt`. The trace is in
 `Saved/Logs/FpvPilotFlightTest.csv` and a screenshot of the view in
 `Saved/Screenshots/FpvPilotFlightTest_fpv.png`.
 
+Add `-FpvPilotStockProfile` to fly the drones' own settings without the changes you saved in
+F2 (so a check doesn't depend on your tuning).
+
 Other scripted checks, each on its own:
 
+- `-FpvPilotModesTest` with `--drone quad`: the ArduPilot style's modes. It takes off in LOITER
+  to 20 m (yawing a little on the way up, as a thumb on a gamepad stick does), holds, flies at
+  full stick and lets go (the stop), compares STABILIZE's drift, turns, leans in ALT_HOLD, flies
+  back over the start, LANDs and checks the disarm, and that the drone won't arm with LAND on
+  (`FpvPilotModesTest: RESULT PASS`, a handling table in the log, trace
+  `Saved/Logs/FpvPilotModesTest.csv`).
 - `-FpvPilotMissionTest` with a scenario (for example `testyard_hiker_01` with `--drone quad`):
   plays the search game: a false alarm, then a mark on each person, the results, the big map and
   Retry (`FpvPilotMissionTest: RESULT PASS`). It also checks the seen ground, the trail and the
