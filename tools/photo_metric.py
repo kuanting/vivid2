@@ -64,6 +64,19 @@ def average_precision(hits: np.ndarray, n_pos: int) -> float:
 
 
 def score(solution: pd.DataFrame, submission: pd.DataFrame, row_id_column_name: str) -> float:
+    """Average precision (0-1) of the reported people, over all flights.
+
+    ``solution``: one row per flight, with ``people`` and ``dontcare`` (JSON lists of [north, east] in metres).
+    ``submission``: ``flight_id,reports``, where ``reports`` is "confidence north east; ..." (empty: nobody).
+    A report within 8 m of a person of its flight who is not matched yet is a hit, anything else a false
+    alarm; reports near a "dontcare" person are ignored. A report that cannot be read fails the submission,
+    with its flight and the reason.
+
+    >>> sol = pd.DataFrame({"flight_id": ["F1"], "people": ["[[0, 0], [100, 0]]"], "dontcare": ["[]"]})
+    >>> sub = pd.DataFrame({"flight_id": ["F1"], "reports": ["0.9 1 1; 0.8 50 50; 0.5 100 3"]})
+    >>> round(score(sol, sub, "flight_id"), 3)
+    0.833
+    """
     if "reports" not in submission.columns:
         raise ParticipantVisibleError("the submission needs the columns flight_id,reports")
     subs = dict(zip(submission[row_id_column_name].astype(str), submission["reports"]))
