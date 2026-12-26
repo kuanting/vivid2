@@ -38,6 +38,8 @@ def score(reports):
 def test_perfect_empty_and_tolerance():
     assert score({"A": "0.9 0 0; 0.8 50 0", "B": "0.7 100 100"}) == 1.0
     assert score({}) == 0.0
+    assert score({"A": "nobody", "B": "Nobody"}) == 0.0  # the word for "no one found" (Kaggle refuses empty cells)
+    assert score({"A": "0.9 0 0; 0.8 50 0", "B": "nobody"}) == pytest.approx(2 / 3)
     assert score({"A": "0.9 4 6; 0.8 50 0", "B": "0.7 100 100"}) == 1.0  # 7.2 m off: a hit
     # 8.5 m: a false alarm first, and that person is missed: precision 1/2 and 2/3 at recall 1/3 and 2/3
     assert score({"A": "0.9 6 6; 0.8 50 0", "B": "0.7 100 100"}) == pytest.approx(4 / 9)
@@ -64,7 +66,7 @@ def test_format_reports_keeps_the_most_confident():
     text = format_reports([(i / 100, float(i), 0.0) for i in range(80)])
     rows = [r.split() for r in text.split("; ")]
     assert len(rows) == 50 and float(rows[0][0]) == 0.79 and float(rows[-1][0]) == 0.30
-    assert format_reports([]) == ""
+    assert format_reports([]) == "nobody"  # Kaggle refuses empty cells
 
 
 def test_cluster_merges_sightings_of_one_person():

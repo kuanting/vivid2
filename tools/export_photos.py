@@ -20,7 +20,7 @@ Written under --out:
       data/train/people.csv      flight_id, person_id, n, e, d, pose
     test only:
       private/solution_photos.csv   flight_id, Usage, people ([[n, e], ...] seen clearly), dontcare (the others)
-      data/sample_submission_photos.csv  flight_id, reports ("" = nothing found)
+      data/sample_submission_photos.csv  flight_id, reports ("nobody" for every flight)
 
 Flight ids are salted hashes, so they do not reveal the scenario.
 """
@@ -177,7 +177,7 @@ def export(split: str, flights, out: Path, salt: str, thin_m: float, public_shar
     else:
         (out / "private").mkdir(parents=True, exist_ok=True)
         write(out / "private" / "solution_photos.csv", ["flight_id", "Usage", "people", "dontcare"], rows_sol)
-        write(data / "sample_submission_photos.csv", ["flight_id", "reports"], [[r[0], ""] for r in rows_sol])
+        write(data / "sample_submission_photos.csv", ["flight_id", "reports"], [[r[0], "nobody"] for r in rows_sol])
     for m in maps_used:
         tf = terrain_file(sim_config, m)
         if tf is not None:

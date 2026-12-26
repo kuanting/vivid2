@@ -4,7 +4,8 @@ Self-contained (numpy + pandas): paste into the Kaggle metric notebook as is.
 
 A submission has one row per flight: ``flight_id,reports`` where ``reports`` lists the people found in that
 flight as ``confidence north east`` triples separated by ';' (NED metres, the same frame as poses.csv), e.g.
-``0.93 -212.4 331.0; 0.41 -260.0 300.5``; an empty string reports nobody.
+``0.93 -212.4 331.0; 0.41 -260.0 300.5``; ``nobody`` when no one was found (Kaggle rejects empty cells; an
+empty string also counts as nobody).
 
 Scoring, like VIVID 2's own report matching: all reports of all flights are ranked by confidence; going down
 the list, a report within MATCH_M metres (horizontal) of a person of its flight who is not matched yet is a hit,
@@ -27,8 +28,11 @@ class ParticipantVisibleError(Exception):
     pass
 
 
+NOBODY = "nobody"  # the reports of a flight where no one was found (Kaggle refuses empty cells)
+
+
 def parse_reports(text, flight_id: str):
-    if not isinstance(text, str) or not text.strip():
+    if not isinstance(text, str) or text.strip().lower() in ("", NOBODY):
         return []
     out = []
     for k, part in enumerate(p for p in text.split(";") if p.strip()):
@@ -67,7 +71,7 @@ def score(solution: pd.DataFrame, submission: pd.DataFrame, row_id_column_name: 
     """Average precision (0-1) of the reported people, over all flights.
 
     ``solution``: one row per flight, with ``people`` and ``dontcare`` (JSON lists of [north, east] in metres).
-    ``submission``: ``flight_id,reports``, where ``reports`` is "confidence north east; ..." (empty: nobody).
+    ``submission``: ``flight_id,reports``, where ``reports`` is "confidence north east; ..." or "nobody".
     A report within 8 m of a person of its flight who is not matched yet is a hit, anything else a false
     alarm; reports near a "dontcare" person are ignored. A report that cannot be read fails the submission,
     with its flight and the reason.
@@ -76,6 +80,8 @@ def score(solution: pd.DataFrame, submission: pd.DataFrame, row_id_column_name: 
     >>> sub = pd.DataFrame({"flight_id": ["F1"], "reports": ["0.9 1 1; 0.8 50 50; 0.5 100 3"]})
     >>> round(score(sol, sub, "flight_id"), 3)
     0.833
+    >>> score(sol, pd.DataFrame({"flight_id": ["F1"], "reports": ["nobody"]}), "flight_id")
+    0.0
     """
     if "reports" not in submission.columns:
         raise ParticipantVisibleError("the submission needs the columns flight_id,reports")

@@ -149,12 +149,14 @@ def cluster(points: Sequence[Tuple[float, float, float]], radius_m: float = 6.0)
 
 
 MAX_REPORTS = 50  # per flight, the metric's limit
+NOBODY = "nobody"  # a flight's reports when no one was found: Kaggle refuses empty cells in a submission
 
 
 def format_reports(reports: Sequence[Tuple[float, float, float]], max_reports: int = MAX_REPORTS) -> str:
-    """(confidence, n, e) reports as the submission's text: the ``max_reports`` most confident, best first."""
+    """(confidence, n, e) reports as the submission's text: the ``max_reports`` most confident, best first;
+    ``"nobody"`` when there are none."""
     best = sorted(reports, key=lambda r: -r[0])[:max_reports]
-    return "; ".join(f"{c:.4f} {n:.2f} {e:.2f}" for c, n, e in best)
+    return "; ".join(f"{c:.4f} {n:.2f} {e:.2f}" for c, n, e in best) or NOBODY
 
 
 def validation_solution(split_dir: str, flight_ids: Optional[Sequence[str]] = None) -> List[Dict[str, str]]:
