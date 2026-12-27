@@ -134,6 +134,40 @@ def test_team_section_credits_drones_and_counts_duplicates(tmp_path):
     assert m["mission"]["targets_found"] == 2 and m["mission"]["false_alarms"] == 0
     assert t["duplicate_reports"] == 1 and t["all_found"] and t["time_to_find_all_s"] == pytest.approx(61.0)
     assert t["per_drone"]["Drone2"]["reports"] == 2
+    # each drone's first find (Drone2's repeat of Hiker1 is no find)
+    assert t["per_drone"]["Drone1"]["finds"] == 1 and t["per_drone"]["Drone1"]["first_find_s"] == pytest.approx(31.0)
+    assert t["per_drone"]["Drone2"]["finds"] == 1 and t["per_drone"]["Drone2"]["first_find_s"] == pytest.approx(61.0)
+
+
+def _separation_by_loop(traj, ids, limit_m):
+    """The pairwise loop the vectorised separation replaced."""
+    at = {}
+    for r in traj:
+        at.setdefault(int(r["t"]), {})[r["drone"]] = np.asarray(r["pos"], float)
+    times = sorted(t for t, d in at.items() if len(d) == len(ids))
+    best, pair, violation = float("inf"), None, 0.0
+    for k, t in enumerate(times):
+        dt = (times[k + 1] - t) / 1e9 if k + 1 < len(times) else 0.0
+        for a in range(len(ids)):
+            for b in range(a + 1, len(ids)):
+                d = float(np.linalg.norm(at[t][ids[a]] - at[t][ids[b]]))
+                if d < best:
+                    best, pair = d, [ids[a], ids[b]]
+                if d < limit_m:
+                    violation += dt
+    return best, pair, violation
+
+
+def test_separation_of_a_big_fleet_matches_the_pairwise_loop():
+    from vivid2.metrics.team import separation
+
+    rng = np.random.default_rng(3)
+    ids = [f"Drone{i + 1}" for i in range(40)]
+    traj = [{"t": k * S // 10, "pos": list(rng.uniform(-60, 60, 3)), "drone": i} for k in range(30) for i in ids]
+    got = separation(traj, ids, 12.0)
+    best, pair, violation = _separation_by_loop(traj, ids, 12.0)
+    assert got["min_separation_m"] == pytest.approx(best, abs=1e-9) and got["closest_pair"] == pair
+    assert got["separation_violation_s"] == pytest.approx(violation)
 
 
 def _result(agent, size, seed, t_all, success=True):

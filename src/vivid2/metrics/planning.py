@@ -41,25 +41,81 @@ def footprint_hits(frame: Dict[str, Any], cells: np.ndarray, ground_down_m):
 
     ``ground_down_m`` is one ground plane, or each cell's own ground (a terrain-following survey:
     a nadir photo then covers the cells whose ground is in the image).
+
+    Only the cells a photo could reach are tested (a bounding box, or for a tilted camera a range
+    no person beyond could be resolved at), so a big team's thousands of photos over a big area
+    cost what their footprints do; the result is the same as testing every cell.
     """
     if frame.get("gimbal"):
-        return detectable_hits(frame, cells, ground_down_m)
+        reach = _gimbal_reach(frame, cells)
+        return _scatter(reach, lambda k: detectable_hits(frame, cells[k], _pick(ground_down_m, k)), len(cells))
     if np.ndim(ground_down_m):
-        return _nadir_hits_on_terrain(frame, cells, np.asarray(ground_down_m, float))
-    w, h = frame["width"], frame["height"]
-    corners = [
-        pixel_ray_to_ground(u, v, frame["cam_pos"], frame["cam_q"], w, h, frame["fov_deg"], ground_down_m)
-        for u, v in ((0, 0), (w, 0), (w, h), (0, h))
-    ]
-    if any(c is None for c in corners):
+        ground = np.asarray(ground_down_m, float)
+        low = float(ground.max()) if len(ground) else 0.0  # the lowest ground: below the camera
+        corners = _corners(frame, low)
+        if corners is None:
+            return None
+        cam = np.asarray(frame["cam_pos"], float)[:2]
+        reach = _in_box(cells, np.vstack([corners, cam]))  # rays from the camera to the lowest ground
+        return _scatter(reach, lambda k: _nadir_hits_on_terrain(frame, cells[k], ground[k], low), len(cells))
+    corners = _corners(frame, ground_down_m)
+    if corners is None:
         return None  # horizon in view; footprint unbounded, skip conservatively
-    return points_in_polygon(cells, [c[:2] for c in corners])
+    return _scatter(_in_box(cells, corners), lambda k: points_in_polygon(cells[k], corners), len(cells))
 
 
-def _nadir_hits_on_terrain(frame: Dict[str, Any], cells: np.ndarray, ground: np.ndarray) -> Optional[np.ndarray]:
-    """A nadir photo over terrain: the cells whose ground point is in the image (None if the horizon is)."""
+def _corners(frame: Dict[str, Any], ground_down_m: float) -> Optional[np.ndarray]:
+    """Where the image's four corners' rays meet the plane at ``ground_down_m`` (None: one misses it)."""
+    w, h = frame["width"], frame["height"]
+    pts = [pixel_ray_to_ground(u, v, frame["cam_pos"], frame["cam_q"], w, h, frame["fov_deg"], ground_down_m)
+           for u, v in ((0, 0), (w, 0), (w, h), (0, h))]
+    if any(c is None for c in pts):
+        return None
+    return np.asarray([c[:2] for c in pts], float)
+
+
+def _in_box(cells: np.ndarray, pts: np.ndarray, pad: float = 1e-6) -> np.ndarray:
+    """Cells inside the bounding box of ``pts`` (edges included)."""
+    lo, hi = pts.min(axis=0) - pad, pts.max(axis=0) + pad
+    return (cells[:, 0] >= lo[0]) & (cells[:, 0] <= hi[0]) & (cells[:, 1] >= lo[1]) & (cells[:, 1] <= hi[1])
+
+
+def _gimbal_reach(frame: Dict[str, Any], cells: np.ndarray) -> np.ndarray:
+    """Cells near enough for a tilted or zoomed photo to resolve a person (``detectable_hits``).
+
+    A patch at range r is at least r * c deep in the image (c: the cosine of the image corner's
+    angle off the axis), so it covers at most PERSON_AREA_M2 f^2 / (c^3 r^2) pixels.
+    """
     w, h, fov = frame["width"], frame["height"], frame["fov_deg"]
-    low = float(ground.max()) if len(ground) else 0.0  # the lowest ground: below the camera
+    f = focal_px(w, fov)
+    c = 1.0 / np.sqrt(1.0 + (w / 2.0 / f) ** 2 + (h / 2.0 / f) ** 2)
+    r_max = np.sqrt(PERSON_AREA_M2 * f * f / (c ** 3 * min_visible_px(w, h))) + 1e-6
+    cam = np.asarray(frame["cam_pos"], float)
+    return np.hypot(cells[:, 0] - cam[0], cells[:, 1] - cam[1]) <= r_max
+
+
+def _pick(ground_down_m, keep: np.ndarray):
+    return np.asarray(ground_down_m, float)[keep] if np.ndim(ground_down_m) else ground_down_m
+
+
+def _scatter(keep: np.ndarray, hits, n: int) -> Optional[np.ndarray]:
+    """``hits(keep)`` (the kept cells' result) for all ``n`` cells, False elsewhere."""
+    out = np.zeros(n, bool)
+    if keep.any():
+        sub = hits(keep)
+        if sub is None:
+            return None
+        out[keep] = sub
+    return out
+
+
+def _nadir_hits_on_terrain(frame: Dict[str, Any], cells: np.ndarray, ground: np.ndarray,
+                           low: Optional[float] = None) -> Optional[np.ndarray]:
+    """A nadir photo over terrain: the cells whose ground point is in the image (None if the horizon is).
+    ``low``: the lowest ground of the whole area (default: of these cells)."""
+    w, h, fov = frame["width"], frame["height"], frame["fov_deg"]
+    if low is None:
+        low = float(ground.max()) if len(ground) else 0.0  # the lowest ground: below the camera
     if any(pixel_ray_to_ground(u, v, frame["cam_pos"], frame["cam_q"], w, h, fov, low) is None
            for u, v in ((0, 0), (w, 0), (w, h), (0, h))):
         return None
