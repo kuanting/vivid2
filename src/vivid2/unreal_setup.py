@@ -170,7 +170,36 @@ def stale_hooks_message(root: Path, version: int) -> str:
     return (f"{root} has pilot hooks version {version}; this VIVID 2 needs version {PILOT_HOOKS_VERSION}. "
             f"Take the old hooks out (git -C \"{root}\" checkout -- the files {PILOT_HOOKS_PATCH} changes, "
             f"and delete the files it added), then rerun with --apply-patch. Setup re-applies the team "
-            f"weather fix too if it goes with them.")
+            f"weather fix too if it goes with them. The swarm hooks ({SWARM_HOOKS_PATCH}) sit on top of the "
+            f"pilot hooks: if they are in, take them out the same way first; setup re-applies them.")
+
+
+# Swarms (docs/swarm.md): one CaptureBatch request for a whole photo batch, answered with binary
+# pixels, and idle camera render targets kept at 1x1 (pas.Camera.ShrinkIdleTargets); the render
+# split services; and swarm flight (SwarmFly, the swarm-flight-api controller), which flies many
+# drones without holding the sim server's few request threads. Applied after the pilot hooks.
+# Without it, photo batches use one GetImages per camera, which stalls from about 8 cameras a
+# batch, and more than a few drones moving at once stall every other request.
+SWARM_HOOKS_PATCH = "patches/projectairsim-swarm-hooks.patch"
+SWARM_HOOKS_HEADER = "ProjectAirSim/Source/ProjectAirSim/Private/Swarm/SwarmCapture.h"
+
+
+def has_swarm_hooks(plugins_dir: Path) -> bool:
+    return (Path(plugins_dir) / SWARM_HOOKS_HEADER).exists()
+
+
+def swarm_hooks_version(plugins_dir: Path) -> int:
+    """0 without the swarm hooks; 1 with photo batches only; 2 with the render split services too; 3
+    with compressed photos and pose times (real-time render split); 4 with swarm flight (SwarmFly)."""
+    header = Path(plugins_dir) / SWARM_HOOKS_HEADER
+    if not header.exists():
+        return 0
+    text = header.read_text(encoding="utf-8", errors="ignore")
+    if "SwarmFly" in text:
+        return 4
+    if "pose_time_ns" in text:
+        return 3
+    return 2 if "SwarmSetPoses" in text else 1
 
 
 # The pilot plugin (manual flight with a radio or gamepad); not part of VIVID 2.
@@ -407,6 +436,19 @@ def setup(
             if pilot:
                 raise SetupError(stale_hooks_message(root, hooks))
             log("warning: " + stale_hooks_message(root, hooks))
+        if has_pilot_hooks(plugins) and not has_swarm_hooks(plugins):
+            patch = REPO / SWARM_HOOKS_PATCH
+            if apply_patch:
+                subprocess.run(["git", "-C", str(root), "apply", str(patch)], check=True)
+                log(f"applied {patch.name} to {root}")
+            else:  # teams of up to four don't need it
+                log(f"note: {root} lacks the swarm hooks; photo batches of 8 or more cameras stall without "
+                    f"them. Apply them: git -C \"{root}\" apply \"{patch}\" (or rerun with --apply-patch)")
+        elif swarm_hooks_version(plugins) < 4:
+            log(f"note: {root} has an older version of the swarm hooks (version {swarm_hooks_version(plugins)}): "
+                f"fleets of more than four drones need swarm flight (version 4), and the render split's real-time "
+                f"timing and compressed photos need version 3. Restore the plugin's files ({SWARM_HOOKS_PATCH} "
+                f"lists them) and apply the current patch.")
         if copy_simlibs_from:
             copy_simlibs(Path(copy_simlibs_from), plugins, log)
         if not (plugins / "ProjectAirSim/SimLibs").exists():
@@ -457,6 +499,7 @@ def setup(
         "plugins_dir": str(plugins),
         "pilot_hooks": has_pilot_hooks(plugins),
         "pilot_hooks_version": pilot_hooks_version(plugins),
+        "swarm_hooks": swarm_hooks_version(plugins),
         "pilot_plugin": str(pilot) if pilot else None,
         "source": source,
         "uproject": str(uproject),

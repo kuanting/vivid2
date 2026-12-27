@@ -86,3 +86,29 @@ def test_a_tilted_photo_covers_only_the_ground_where_a_person_would_show():
     assert np.linalg.norm(cells[zoomed], axis=1).max() > 300.0  # zoom resolves people much farther away
     nadir = detectable_hits(_tilted(-90.0, 80.0), cells, 0.0)
     assert np.linalg.norm(cells[nadir], axis=1).max() == pytest.approx(math.hypot(50.0, 37.5), abs=8.0)
+
+
+def test_testing_only_the_cells_a_photo_can_reach_changes_no_coverage():
+    """footprint_hits skips cells out of a photo's reach; every cell gets the full test's answer."""
+    from vivid2.geo import points_in_polygon, pixel_ray_to_ground
+    from vivid2.metrics.planning import _nadir_hits_on_terrain, footprint_hits
+
+    rng = np.random.default_rng(7)
+    cells = _cells([[-300, -300], [-300, 300], [300, 300], [300, -300]], 3.0)
+    terrain = 4.0 * np.sin(cells[:, 0] / 40.0) + 3.0 * np.cos(cells[:, 1] / 25.0)  # down, metres
+    for k in range(40):
+        n, e, h = rng.uniform(-250, 250), rng.uniform(-250, 250), rng.uniform(20, 120)
+        q = list(rpy_to_quat(rng.uniform(-0.15, 0.15), math.radians(-90) + rng.uniform(-0.15, 0.15),
+                             rng.uniform(-math.pi, math.pi)))
+        frame = {"cam_pos": [n, e, -h], "cam_q": q, "width": 1920, "height": 1440, "fov_deg": rng.uniform(30, 90)}
+        w, hh = frame["width"], frame["height"]
+        corners = [pixel_ray_to_ground(u, v, frame["cam_pos"], q, w, hh, frame["fov_deg"], 0.0)
+                   for u, v in ((0, 0), (w, 0), (w, hh), (0, hh))]
+        flat = points_in_polygon(cells, [c[:2] for c in corners])
+        assert np.array_equal(footprint_hits(frame, cells, 0.0), flat)
+        assert np.array_equal(footprint_hits(frame, cells, terrain), _nadir_hits_on_terrain(frame, cells, terrain))
+        tilt = rng.uniform(-80, 5)
+        tilted = {**frame, "cam_q": list(rpy_to_quat(0.0, math.radians(tilt), rng.uniform(-math.pi, math.pi))),
+                  "gimbal": {"tilt_deg": tilt, "pan_deg": 0.0, "fov_deg": frame["fov_deg"]}}
+        for ground in (0.0, terrain):
+            assert np.array_equal(footprint_hits(tilted, cells, ground), detectable_hits(tilted, cells, ground))

@@ -388,3 +388,79 @@ def test_an_error_recording_a_photo_reaches_the_agent_and_keeps_lockstep(run, tm
     rec.close()
     assert fa.frame_id == 1 and isinstance(fb, ValueError)  # Drone1 still gets its photo
     assert team.lockstep and world.calls == ["pause", "request", "request", "step", "resume"]
+
+
+class _RunningSocket(_Socket):
+    async def arecv_msg(self):
+        await asyncio.sleep(0.01)
+        return {str(k): v for k, v in _images(self.stamp).items()}
+
+
+class _RunningWorld(_World):
+    """A simulator whose clock runs: each read of it is 20 ms later. Pausing or stepping it fails the test."""
+
+    def __init__(self):
+        super().__init__(True)
+        self.client.socket_services = SimpleNamespace(new_context=lambda: _RunningSocket(self))
+
+    def get_sim_time(self):
+        self.t += 20_000_000
+        return self.t
+
+    def pause(self):
+        raise AssertionError("real-time timing paused the clock")
+
+    def continue_for_sim_time(self, ns, wait):
+        raise AssertionError("real-time timing stepped the clock")
+
+
+def test_real_time_photos_never_pause_and_record_their_latency(run, tmp_path):
+    from vivid2.runner import SimMissionContext
+
+    world = _RunningWorld()
+    rec = Recorder(tmp_path / "team")
+    ids = ["Drone1", "Drone2"]
+    team = TeamRuntime(world, rec, ids, timing="realtime")
+    a, b = [SimMissionContext(run, world, _Drone(world, i), "Payload", rec, controller=None, fov_deg=80.0,
+                              drone_id=i, team=team, team_info=[{"id": j, "start_ned": [0, 0, 0]} for j in ids],
+                              team_mode="central") for i in ids]
+
+    async def both():
+        return await asyncio.gather(a.get_frame(), b.get_frame())
+
+    fa, fb = asyncio.run(both())
+    rec.close()
+    assert world.calls == ["request", "request"]  # one batch; no pause, no step
+    frames = RunLog.load(tmp_path / "team")["frames"]
+    assert [f["frame_id"] for f in frames] == [1, 2]
+    assert fa.t_ns == frames[0]["t"] and all(f["latency_s"] > 0 for f in frames)  # stamped with its own time
+    t = team.timing()
+    assert t["timing"] == "realtime" and not t["pause_to_record"] and t["latency_s"]["max"] > 0
+    assert team.ledger.intervals == []
+    with pytest.raises(ValueError):
+        TeamRuntime(world, rec, ids, timing="fast")
+
+
+def test_a_team_s_clock_reads_share_one_request_for_a_moment_and_never_go_back(monkeypatch):
+    from vivid2 import team_runtime as tr
+
+    sim = {"t": 100, "reads": 0}
+
+    def read():
+        sim["reads"] += 1
+        return sim["t"]
+
+    world = SimpleNamespace(get_sim_time=read)
+    clock = tr.SimClock.install(world, max_age_s=0.05)
+    wall = [0.0]
+    monkeypatch.setattr(tr.time, "monotonic", lambda: wall[0])
+    assert world.get_sim_time() == 100 and [world.get_sim_time() for _ in range(50)] == [100] * 50
+    assert sim["reads"] == 1  # one request for all of them
+    sim["t"] = 180
+    wall[0] = 0.04
+    assert world.get_sim_time() == 100  # still fresh enough
+    assert tr.exact_sim_time(world) == 180 and sim["reads"] == 2  # an exact read asks now
+    wall[0] = 0.2
+    sim["t"] = 150  # a stale answer from the server never takes the clock back
+    assert world.get_sim_time() == 180 and sim["reads"] == 3
+    assert tr.exact_sim_time(SimpleNamespace(get_sim_time=lambda: 7)) == 7  # a plain world: asked directly

@@ -1,9 +1,11 @@
 # Teams of drones
 
-A scenario can be flown by a team of up to four drones, so stacks can be compared on
+A scenario can be flown by a team of drones, so stacks can be compared on
 cooperative search: who searches where, who looks closer at what, what to tell the others, and
 how to keep out of each other's way. Teams are scored like single drones, on the same six
-layers and weights, plus a team section and a scaling table on the scorecard.
+layers and weights, plus a team section and a scaling table on the scorecard. Teams of up to
+four fly as they always have; bigger ones (up to 256) fly with swarm flight, and can take their
+photos from the oracle sensor tier ([swarm.md](swarm.md#big-fleets-s4)).
 
 ## Running a team
 
@@ -13,6 +15,13 @@ vivid2 run --campaign campaigns/forest_team_v0.1.jsonc --agent coverage_gt --tea
 ```
 
 `--team` picks one of two modes. Both are listed in separate tables.
+
+`--render-cluster PATH` flies a team on one simulator and takes its photos on others (render
+workers; [swarm.md](swarm.md)).
+
+`--timing realtime` runs a team without pausing for photos: the drones fly on while their photos are
+rendered, and each arrives stamped with the time of its pose. Results then depend on the machines
+([swarm.md](swarm.md)). The default, `lockstep`, pauses the mission clock for every photo batch.
 
 Teams need a simulator build with the team weather fix (VIVID2Env builds from 2026-11-09, or a
 plugin with `patches/projectairsim-team-weather.patch`): without it every drone's camera also
@@ -36,8 +45,14 @@ Any reference stack (`coverage_gt`, `coverage_yolo`, `vlm`, `hybrid`, with `--ve
 ```
 
 - **Launch pads:** a grid around `dut_start`, `spacing_m` apart: a row of two, or a 2 × 2
-  square. Pads must be at least 10 m apart, so each drone's 5 m home-pad radius is its own.
+  square (bigger fleets: a near-square grid). Pads must be at least 10 m apart, so each drone's
+  5 m home-pad radius is its own. `fleet.layout` chooses `grid`, `lanes` (each drone's pad in
+  the middle of its own west-east strip of the search area, on `dut_start`'s north) or `ring`.
   `fleet.drones` lists pads explicitly instead (the first `size` are used).
+- **Big fleets:** `fleet.size` goes up to 256. More than four drones fly with swarm flight
+  (swarm hooks version 4), and `"swarm": {"sensor_tier": "oracle"}` takes ground-truth photos
+  without rendering them, for agents that read ground truth
+  ([swarm.md](swarm.md#big-fleets-s4)).
 - **Drone names:** Drone1 to DroneN. All drones use the scenario's robot config and its
   payload camera. Teams fly simple_flight; PX4 SITL needs per-vehicle ports.
 - **Unchanged single-drone runs:** a scenario without `fleet` is unchanged, and so are its runs
@@ -114,6 +129,10 @@ msg = await ctx.radio.recv(timeout_s=5.0)   # waits in mission time
     shared beat share a batch.
   - Measured on an RTX 5090 laptop: one batch of 4 photos takes 1.9 s of wall time, against 1.2 s
     for one photo (`tools/probe_fleet.py`).
+  - With a simulator built with `patches/projectairsim-swarm-hooks.patch`, a batch is one
+    `CaptureBatch` request with binary pixels instead of one `GetImages` per camera: 4 full payload
+    photos take about 0.6 s (docs/swarm.md). The runner uses it whenever the simulator has it;
+    mission time is unchanged.
 - **Thinking takes mission time, as for one drone. Run models through `await ctx.think(fn, ...)`.**
   - While one drone's photo is recorded the clock stands still, but other drones' models keep
     computing in their threads.
@@ -181,6 +200,13 @@ The six layers and weights are the same as for one drone. A team is scored as a 
 - **One beat:** photos are taken on the same beat, so they share batches.
 - **Clear below:** before changing height (a closer look, a dip, or between survey and transit
   height), a drone waits until no teammate is within 30 m horizontally.
+
+Transit layers don't scale (64 drones would fly 450 m up), so **teams of more than four fly in
+columns**: each drone's pad must be in its own strip (`fleet.layout: "lanes"`), and the drone
+climbs, searches and lands inside it, so no two drones' ways cross. The clear-below radius is then
+a layer, not 30 m, and a drone tells its position only to the drones of the strips either side.
+The team refuses to start if a pad is out of its strip, or if two strips' lanes are closer than a
+layer.
 
 Dynamic re-allocation, probability maps and comms-aware planning are left to the stacks under
 test.

@@ -191,6 +191,36 @@ def test_stale_pilot_hooks_are_refused_for_the_pilot(tmp_path, root):
     assert state["pilot_hooks_version"] == us.PILOT_HOOKS_VERSION
 
 
+def test_swarm_hooks_detected_and_their_patch_matches_the_check(tmp_path, root):
+    plugins = _fake_plugins(tmp_path / "Plugins")
+    assert not us.has_swarm_hooks(plugins)
+    patch = (root / us.SWARM_HOOKS_PATCH).read_text(encoding="utf-8")
+    # the file the check looks for is one the patch creates
+    assert f"+++ b/unreal/Blocks/Plugins/{us.SWARM_HOOKS_HEADER}" in patch
+    (plugins / us.SWARM_HOOKS_HEADER).parent.mkdir(parents=True)
+    (plugins / us.SWARM_HOOKS_HEADER).write_text("// hooks")
+    assert us.has_swarm_hooks(plugins) and us.swarm_hooks_version(plugins) == 1
+    # the current patch has the render split services
+    assert "+//   <scene>/SwarmSetPoses" in patch
+    (plugins / us.SWARM_HOOKS_HEADER).write_text("//   <scene>/SwarmSetPoses  robots")
+    assert us.swarm_hooks_version(plugins) == 2
+    # and compressed photos with pose times (version 3)
+    assert '"pose_time_ns"' in patch
+    (plugins / us.SWARM_HOOKS_HEADER).write_text('//   <scene>/SwarmSetPoses  robots ... "pose_time_ns"')
+    assert us.swarm_hooks_version(plugins) == 3
+    # and swarm flight (version 4), with its own controller and service
+    assert "+//     Version 4 adds SwarmFly" in patch
+    assert "+++ b/unreal/Blocks/Plugins/ProjectAirSim/Source/ProjectAirSim/Private/Swarm/SwarmFlight.cpp" in patch
+    (plugins / us.SWARM_HOOKS_HEADER).write_text('//   <scene>/SwarmSetPoses ... "pose_time_ns" ... SwarmFly')
+    assert us.swarm_hooks_version(plugins) == 4
+    # plugin sources only, and no private project's name
+    files = [line[len("+++ b/"):] for line in patch.splitlines() if line.startswith("+++ b/")]
+    assert files and all(f.startswith("unreal/Blocks/Plugins/ProjectAirSim/Source/") for f in files)
+    assert "skytwin" not in patch.lower()
+    state = us.setup("5.8", plugin_dir=plugins, env_dir=_env_dir(tmp_path, root), log=lambda s: None)
+    assert state["swarm_hooks"] == 4
+
+
 def test_pilot_plugin_linked_enabled_kept_and_unlinked(tmp_path, root):
     plugins = _fake_plugins(tmp_path / "Plugins")
     env = _env_dir(tmp_path, root)

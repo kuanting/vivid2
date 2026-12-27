@@ -95,6 +95,49 @@ def _annotate(robot: Dict[str, Any], camera_id: str, object_ids: List[str]) -> D
     return robot
 
 
+# Sensors nothing in VIVID2 reads: simple_flight flies on ground-truth kinematics
+# (SimpleFlightApi::SetKinematics) and takes its GPS fix from the environment, and no agent
+# subscribes to them. Each still costs a message per robot per physics step on the simulator's
+# single topic thread, which matters at swarm size.
+UNREAD_SENSOR_TYPES = ("imu", "gps", "barometer", "magnetometer")
+
+
+def lean_robot(robot: Dict[str, Any], keep_cameras: Optional[List[str]] = None) -> Dict[str, Any]:
+    """A copy of ``robot`` without the sensors nothing reads.
+
+    ``keep_cameras``: camera ids to keep (None keeps every camera, [] drops them all, as on a
+    physics authority that renders nothing).
+    """
+    robot = copy.deepcopy(robot)
+    kept = []
+    for s in robot.get("sensors", []):
+        if s.get("type") in UNREAD_SENSOR_TYPES:
+            continue
+        if s.get("type") == "camera" and keep_cameras is not None and s["id"] not in keep_cameras:
+            continue
+        kept.append(s)
+    robot["sensors"] = kept
+    return robot
+
+
+def puppet_robot(robot: Dict[str, Any]) -> Dict[str, Any]:
+    """A copy of ``robot`` that only goes where it is put: a render-only stand-in for a drone.
+
+    Like Project AirSim's own non-physics example: ``non-physics``, no controller, no actuators
+    (rotor actuators without a controller fail at load), fixed joints, and no link collision (a
+    sweep against the world could stop a puppet short of the pose it is given).
+    """
+    robot = copy.deepcopy(robot)
+    robot["physics-type"] = "non-physics"
+    robot.pop("controller", None)
+    robot.pop("actuators", None)
+    for link in robot.get("links", []):
+        link["collision"] = {"enabled": False}
+    for joint in robot.get("joints", []):
+        joint["type"] = "fixed"
+    return robot
+
+
 def robot_config(robot_or_scene: Dict[str, Any], drone_name: str = "Drone1") -> Dict[str, Any]:
     """A drone's robot config, from a loaded scene (or the robot config itself)."""
     if "actors" in robot_or_scene:

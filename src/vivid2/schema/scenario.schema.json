@@ -42,20 +42,33 @@
     },
     "fleet": {
       "type": "object",
-      "description": "A team of drones (default: one drone at dut_start). Sweepable, e.g. \"fleet.size\": [1, 2, 4]",
+      "description": "A team of drones (default: one drone at dut_start). Sweepable, e.g. \"fleet.size\": [1, 2, 4]. More than 4 fly with swarm flight (see swarm)",
       "additionalProperties": false,
       "properties": {
-        "size": {"type": "integer", "minimum": 1, "maximum": 4, "default": 1},
+        "size": {"type": "integer", "minimum": 1, "maximum": 256, "default": 1},
         "spacing_m": {"type": "number", "minimum": 10, "default": 10,
                       "description": "distance between launch pads in the automatic layout around dut_start"},
+        "layout": {"enum": ["grid", "lanes", "ring"], "default": "grid",
+                   "description": "the automatic layout: grid (up to 4 drones as before, more on a near-square grid), lanes (each pad in the middle of its own west-east strip of the search area, on dut_start's north; the strips must be at least spacing_m wide) or ring"},
         "drones": {
-          "type": "array", "minItems": 1, "maxItems": 4,
+          "type": "array", "minItems": 1, "maxItems": 256,
           "description": "explicit launch pads (the first `size` are used) instead of the automatic layout",
           "items": {
             "type": "object", "required": ["ned"], "additionalProperties": false,
             "properties": {"ned": {"$ref": "#/$defs/vec3"}, "yaw_deg": {"type": "number", "default": 0}}
           }
         }
+      }
+    },
+    "swarm": {
+      "type": "object",
+      "description": "Big fleets (docs/swarm.md)",
+      "additionalProperties": false,
+      "properties": {
+        "flight": {"enum": ["auto", "swarm", "stock"], "default": "auto",
+                   "description": "how the drones fly: swarm flight (SwarmFly, swarm hooks version 4) or Project AirSim's own moves; auto flies fleets of more than 4 with swarm flight"},
+        "sensor_tier": {"enum": ["render", "oracle"], "default": "render",
+                        "description": "render: photos are rendered; oracle: none are, each frame lists the targets in the camera's view, projected from the drone's pose with no tree occlusion (ground-truth agents only, scored on its own track)"}
       }
     },
     "comms": {

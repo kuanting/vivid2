@@ -13,7 +13,7 @@ import json
 from dataclasses import dataclass, field
 from importlib import resources
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Union
+from typing import Any, Dict, List, Optional, Sequence, Tuple, Union
 
 import commentjson
 import jsonschema
@@ -155,7 +155,9 @@ class Run:
         """Every drone's id and launch pad, ``[{"id", "ned", "yaw_deg"}]``, set on the terrain like the start.
 
         One drone (no ``fleet``, or size 1) sits exactly at ``dut_start``. A team gets explicit
-        ``fleet.drones`` pads or, by default, a grid centred on ``dut_start``, ``spacing_m`` apart.
+        ``fleet.drones`` pads or a ``fleet.layout`` (``launch_layout``): by default a grid centred on
+        ``dut_start``, ``spacing_m`` apart; ``lanes`` puts each drone's pad in the middle of its own
+        strip of the search area, on ``dut_start``'s north.
         """
         n = self.fleet_size
         start = self.spec["dut_start"]
@@ -168,14 +170,20 @@ class Run:
                 raise ValueError(f"scenario {self.scenario_id}: fleet.size {n} but only {len(fleet['drones'])} drones listed")
             pads = [(list(d["ned"]), float(d.get("yaw_deg", start.get("yaw_deg", 0.0)))) for d in fleet["drones"][:n]]
         else:
-            h = float(fleet.get("spacing_m", DEFAULT_PAD_SPACING_M)) / 2.0
             n0, e0, d0 = start["ned"]
-            pads = [([n0 + dn * h, e0 + de * h, d0], float(start.get("yaw_deg", 0.0))) for dn, de in GRID_LAYOUT[n]]
-        for i, (a, _) in enumerate(pads):
-            for b, _ in pads[:i]:
-                if np.hypot(a[0] - b[0], a[1] - b[1]) < MIN_PAD_SPACING_M - 1e-9:
-                    raise ValueError(f"scenario {self.scenario_id}: launch pads {b[:2]} and {a[:2]} are closer than "
-                                     f"{MIN_PAD_SPACING_M} m (each pad's 5 m radius is its own)")
+            area = (self.spec.get("search_area") or {}).get("polygon_ne")
+            east = np.asarray(area, float)[:, 1] - e0 if area else None
+            try:
+                offsets = launch_layout(n, fleet.get("layout", "grid"), float(fleet.get("spacing_m", DEFAULT_PAD_SPACING_M)),
+                                        area_e=(float(east.min()), float(east.max())) if east is not None else None)
+            except ValueError as e:
+                raise ValueError(f"scenario {self.scenario_id}: {e}") from None
+            pads = [([n0 + dn, e0 + de, d0], float(start.get("yaw_deg", 0.0))) for dn, de in offsets]
+        close = closest_pads([p[:2] for p, _ in pads])
+        if close is not None and close[0] < MIN_PAD_SPACING_M - 1e-9:
+            a, b = pads[close[1]][0], pads[close[2]][0]
+            raise ValueError(f"scenario {self.scenario_id}: launch pads {a[:2]} and {b[:2]} are closer than "
+                             f"{MIN_PAD_SPACING_M} m (each pad's 5 m radius is its own)")
         return [{"id": f"Drone{i + 1}", "ned": _snap(ned, terrain, self.authored_ground_down_m) if terrain is not None
                  else ned, "yaw_deg": yaw} for i, (ned, yaw) in enumerate(pads)]
 
@@ -185,6 +193,54 @@ class Run:
 GRID_LAYOUT = {2: [(0, -1), (0, 1)], 3: [(-1, -1), (-1, 1), (1, -1)], 4: [(-1, -1), (-1, 1), (1, -1), (1, 1)]}
 DEFAULT_PAD_SPACING_M = 10.0
 MIN_PAD_SPACING_M = 10.0
+LAYOUTS = ("grid", "lanes", "ring")
+
+
+def launch_layout(n: int, layout: str = "grid", spacing_m: float = DEFAULT_PAD_SPACING_M,
+                  area_e: Optional[Tuple[float, float]] = None) -> List[Tuple[float, float]]:
+    """Each of ``n`` pads' (north, east) offset from ``dut_start``, at least ``spacing_m`` apart.
+
+    ``grid``: up to four drones as ``GRID_LAYOUT``; more on a near-square grid, row by row from the
+    north-west. ``lanes``: one west-to-east row. Given the search area's east extent ``area_e``
+    (relative to ``dut_start``), the area is cut into ``n`` equal west-east strips and the k-th pad
+    from the west sits in the middle of the k-th strip, so every drone can take off, search its
+    strip and land without crossing another's way (the strips must be at least ``spacing_m``
+    wide); without it, the row is ``spacing_m`` apart around ``dut_start``. ``ring``: a circle, the
+    first pad due north, then clockwise.
+    """
+    if layout not in LAYOUTS:
+        raise ValueError(f"fleet.layout must be one of {LAYOUTS}, not {layout!r}")
+    s = float(spacing_m)
+    if layout == "lanes" and area_e is not None:
+        lo, hi = area_e
+        width = (hi - lo) / n
+        if width < s - 1e-9:
+            raise ValueError(f"fleet.layout lanes: the search area is {hi - lo:.0f} m wide, so {n} drones get "
+                             f"strips of {width:.1f} m, narrower than spacing_m {s:g} m")
+        return [(0.0, lo + (k + 0.5) * width) for k in range(n)]
+    if layout == "grid" and n in GRID_LAYOUT:
+        return [(dn * s / 2.0, de * s / 2.0) for dn, de in GRID_LAYOUT[n]]
+    if layout == "grid":
+        cols = int(np.ceil(np.sqrt(n)))
+        rows = int(np.ceil(n / cols))
+        return [((r - (rows - 1) / 2.0) * s, (c - (cols - 1) / 2.0) * s) for r, c in (divmod(i, cols) for i in range(n))]
+    if layout == "lanes":
+        return [(0.0, (k - (n - 1) / 2.0) * s) for k in range(n)]
+    # ring: neighbours spacing_m apart along the chord (a ring of two or three is still that wide)
+    r = s / (2.0 * np.sin(np.pi / n)) if n > 1 else 0.0
+    return [(float(r * np.cos(2 * np.pi * k / n)), float(r * np.sin(2 * np.pi * k / n))) for k in range(n)]
+
+
+def closest_pads(points: Sequence[Sequence[float]]) -> Optional[Tuple[float, int, int]]:
+    """The closest two of ``points`` (2-D): (distance, i, j) with i < j, or None for fewer than two."""
+    p = np.asarray(points, float).reshape(-1, 2)
+    if len(p) < 2:
+        return None
+    d = np.hypot(p[:, None, 0] - p[None, :, 0], p[:, None, 1] - p[None, :, 1])
+    d[np.tril_indices(len(p))] = np.inf
+    j = int(np.argmin(d))
+    i, k = divmod(j, len(p))
+    return float(d[i, k]), i, k
 
 
 def fleet_size(spec: Dict[str, Any]) -> int:

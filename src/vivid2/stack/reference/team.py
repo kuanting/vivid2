@@ -5,6 +5,8 @@ The simplest team that is safe and does not waste effort, as a floor for team al
 * **Strips.** The search area is cut into equal east-west strips, one per drone
   (``StripPlanner``). Each drone flies the reference lawnmower over its own strip **at the
   mission's survey height**, so its photos are the same as a lone drone's.
+
+Teams of up to ``LAYERED_MAX`` drones reach their strips over transit layers:
 * **Transit heights.** To reach its strip and to come home, a drone flies one layer
   (``min_separation_m`` + 2 m) or more above the survey height: the drone whose strip starts
   farthest from the pads flies highest. So a drone passing over a nearer strip is always above
@@ -23,6 +25,14 @@ The simplest team that is safe and does not waste effort, as a floor for team al
   found everyone.
 * **One beat.** Every drone takes its photos on the same beat of mission time, so the simulator
   takes the team's photos together, in one lockstep batch.
+
+Bigger teams would need a transit layer per drone, so they fly in **columns** instead: each
+drone's pad must lie in its own strip (``fleet.layout: "lanes"`` puts it in the middle), and the
+drone climbs, searches and lands inside that strip, the single-drone way. No two drones' ways
+cross; the strips' lanes must be at least a layer (``layer_m``) apart, and before a closer look a
+drone waits until no teammate is within a layer of the spot. Only the drones of the strips either
+side can come that close, so a drone tells its position to those two alone (a broadcast to every
+teammate would grow with the square of the team). Finds, claims and the beat are the same.
 
 The same agents run in both team modes. Distributed: one per drone, over the scenario's radio.
 Central (``TeamOf``): one FleetAgent runs them all over an ideal in-memory radio. Dynamic
@@ -53,6 +63,7 @@ KEEP_OUT_MARGIN_M = 15.0  # the pads' keep-out circle reaches this far past the 
 LAYER_MARGIN_M = 2.0
 ARC_STEP_DEG = 30.0  # waypoints along the keep-out circle
 WAIT_STEP_S = 0.5
+LAYERED_MAX = 4  # bigger teams fly in columns (a transit layer per drone would not scale)
 
 
 def layer_m(mission) -> float:
@@ -114,7 +125,8 @@ class TeamSearchAgent(SearchAgent):
 
     def describe(self) -> Dict[str, Any]:
         d = super().describe()
-        d["team"] = {"strategy": "strips+transit_layers", "size": self.size, "clear_radius_m": self.clear_radius_m,
+        strategy = "strips+columns" if self.size > LAYERED_MAX else "strips+transit_layers"
+        d["team"] = {"strategy": strategy, "size": self.size, "clear_radius_m": self.clear_radius_m,
                      "keep_out_margin_m": KEEP_OUT_MARGIN_M, "layer_margin_m": LAYER_MARGIN_M, "shares": ["claim", "found", "dismissed", "position"]}
         return d
 
@@ -132,6 +144,8 @@ class TeamSearchAgent(SearchAgent):
         team = mission.team or []
         if self.size <= 1 or len(team) != self.size:
             return path  # flying alone: the single-drone flight
+        if self.size > LAYERED_MAX:
+            return self._plan_columns(mission, fov, wh, path)
         pads = np.array([t["start_ned"][:2] for t in team], float)
         c = pads.mean(axis=0)
         r = float(np.linalg.norm(pads - c, axis=1).max()) + KEEP_OUT_MARGIN_M
@@ -154,6 +168,37 @@ class TeamSearchAgent(SearchAgent):
         }
         return around(path, c, r)
 
+    def _plan_columns(self, mission, fov: float, wh, path: List[List[float]]) -> List[List[float]]:
+        """A big team: every drone in its own strip, pad included (see the module docstring)."""
+        poly = np.asarray(mission.search_polygon_ne, float)
+        e0, width = float(poly[:, 1].min()), float(poly[:, 1].max() - poly[:, 1].min()) / self.size
+        for j, t in enumerate(mission.team):
+            e = float(t["start_ned"][1])
+            if not e0 + j * width - 1e-6 <= e <= e0 + (j + 1) * width + 1e-6:
+                raise ValueError(
+                    f"the reference team flies more than {LAYERED_MAX} drones in columns, each from a pad in its own "
+                    f"strip of the search area (fleet.layout \"lanes\"): {t.get('id', j)}'s pad at east {e:.1f} m is "
+                    f"not in strip {j + 1} (east {e0 + j * width:.1f} to {e0 + (j + 1) * width:.1f} m)")
+        gap = layer_m(mission)
+        sidelap = getattr(self.planner, "sidelap", 0.2)
+        inset = getattr(self.planner, "inset", 2.0)
+        mine = [w[1] for w in path] or [e0 + (self.index + 0.5) * width]
+        for j in (self.index - 1, self.index + 1):  # the lanes of the strips either side
+            if 0 <= j < self.size:
+                theirs = [w[1] for w in StripPlanner(j, self.size, sidelap, inset).plan(mission, fov, wh)]
+                apart = min((abs(a - b) for a in mine for b in theirs), default=float("inf"))
+                if apart < gap - 1e-6:
+                    raise ValueError(f"the reference team's columns are too narrow: {self.size} drones over "
+                                     f"{width * self.size:.0f} m put two strips' lanes {apart:.1f} m apart, closer "
+                                     f"than {gap:.1f} m (min_separation_m + {LAYER_MARGIN_M:g} m)")
+        self._geo = {"strategy": "columns", "strip_e": (e0 + self.index * width, e0 + (self.index + 1) * width),
+                     "clear_m": gap,
+                     "neighbours": [mission.team[j]["id"] for j in (self.index - 1, self.index + 1) if 0 <= j < self.size]}
+        return path
+
+    def _columns(self) -> bool:
+        return self._geo is not None and self._geo.get("strategy") == "columns"
+
     def _radial(self) -> List[float]:
         g = self._geo
         return _on_circle(g["centre"], g["radius"], _angle(g["centre"], g["pad"]), g["transit_down"])
@@ -167,7 +212,7 @@ class TeamSearchAgent(SearchAgent):
             await ctx.sleep(WAIT_STEP_S)
 
     async def _depart(self, ctx, path: List[List[float]]) -> None:
-        if self._geo is None:
+        if self._geo is None or self._columns():  # columns: straight up, then into the strip
             return await super()._depart(ctx, path)
         g = self._geo
         await ctx.controller.takeoff(g["transit_down"])  # vertically over the pad
@@ -182,8 +227,9 @@ class TeamSearchAgent(SearchAgent):
         await ctx.controller.goto(start, VERIFY_DESCENT_MPS)  # down to the survey height
 
     async def _go_home(self, ctx) -> None:
-        if self._geo is None or getattr(ctx.mission, "control_link", None):
-            return await super()._go_home(ctx)  # (with a link to the control team: no flight home)
+        # with a link to the control team: no flight home; columns: the pad is in the strip
+        if self._geo is None or self._columns() or getattr(ctx.mission, "control_link", None):
+            return await super()._go_home(ctx)
         g = self._geo
         pos, _ = ctx.pose()
         await self._clear_below(ctx, pos[:2])
@@ -204,6 +250,8 @@ class TeamSearchAgent(SearchAgent):
             return True
         lo, hi = g["strip_e"]
         inside = lo <= e < hi or (self.index == self.size - 1 and e == hi)
+        if self._columns():
+            return inside
         return inside and math.hypot(n - g["centre"][0], e - g["centre"][1]) > g["radius"]
 
     # -- the radio -------------------------------------------------------------------------
@@ -240,7 +288,12 @@ class TeamSearchAgent(SearchAgent):
             return
         self._last_told_s = ctx.elapsed_s()
         pos, _ = ctx.pose()
-        radio.broadcast({"kind": "position", "ned": [round(float(v), 1) for v in pos]})
+        msg = {"kind": "position", "ned": [round(float(v), 1) for v in pos]}
+        if self._columns():  # only the strips either side can come close
+            for other in self._geo["neighbours"]:
+                radio.send(other, msg)
+        else:
+            radio.broadcast(msg)
 
     # -- hooks into the single-drone search ----------------------------------------------
     async def _pace(self, ctx, t_loop: float) -> None:
@@ -292,12 +345,13 @@ class TeamSearchAgent(SearchAgent):
         if getattr(ctx, "radio", None) is None:
             return
         waited = 0.0
+        radius = self._geo["clear_m"] if self._columns() else self.clear_radius_m  # columns: neighbours are close
         while not ctx.should_stop() and waited < CLEAR_WAIT_MAX_S:
             self._listen(ctx)
             self._tell_position(ctx)
             now = ctx.elapsed_s()
             near = [i for i, (t, p) in self._heard.items()
-                    if now - t <= POSITION_FRESH_S and np.hypot(p[0] - ne[0], p[1] - ne[1]) < self.clear_radius_m]
+                    if now - t <= POSITION_FRESH_S and np.hypot(p[0] - ne[0], p[1] - ne[1]) < radius]
             if not near:
                 break
             if waited == 0.0:

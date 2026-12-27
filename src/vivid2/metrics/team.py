@@ -64,17 +64,16 @@ def separation(traj: List[Dict[str, Any]], ids: List[str], limit_m: float) -> Di
     times = sorted(t for t, d in at.items() if len(d) == len(ids))
     if len(ids) < 2 or not times:
         return {"min_separation_m": None, "separation_violation_s": 0.0, "closest_pair": None}
+    ia, ib = np.triu_indices(len(ids), 1)  # every pair once, in (a, b) order
     best, pair, violation = float("inf"), None, 0.0
     for k, t in enumerate(times):
         dt = (times[k + 1] - t) / 1e9 if k + 1 < len(times) else 0.0
-        pos = at[t]
-        for a in range(len(ids)):
-            for b in range(a + 1, len(ids)):
-                d = float(np.linalg.norm(pos[ids[a]] - pos[ids[b]]))
-                if d < best:
-                    best, pair = d, [ids[a], ids[b]]
-                if d < limit_m:
-                    violation += dt
+        pos = np.stack([at[t][i] for i in ids])
+        d = np.sqrt(np.sum((pos[ia] - pos[ib]) ** 2, axis=1))
+        j = int(np.argmin(d))  # the first closest pair, as a loop over the pairs would find it
+        if d[j] < best:
+            best, pair = float(d[j]), [ids[ia[j]], ids[ib[j]]]
+        violation += dt * int(np.count_nonzero(d < limit_m))
     return {"min_separation_m": best, "separation_violation_s": violation, "closest_pair": pair}
 
 
@@ -92,6 +91,11 @@ def team_metrics(log: RunLog) -> Dict[str, Any]:
     per_drone = {i: {"reports": 0, "frames": 0} for i in ids}
     for r in reports:
         per_drone.setdefault(r.get("drone", ids[0]), {"reports": 0, "frames": 0})["reports"] += 1
+    for v in m["matched"].values():  # each drone's first find (key only for drones that found one)
+        d = per_drone.setdefault(v.get("drone", ids[0]), {"reports": 0, "frames": 0})
+        t = (v["t"] - t0) / 1e9
+        d["finds"] = d.get("finds", 0) + 1
+        d["first_find_s"] = min(d.get("first_find_s", t), t)
     search = search_cameras(meta)
     for f in log["frames"]:
         d = per_drone.setdefault(f.get("drone", ids[0]), {"reports": 0, "frames": 0})
@@ -124,12 +128,16 @@ def comms_metrics(comms: List[Dict[str, Any]], ids: List[str]) -> Dict[str, Any]
         if not c["delivered"]:
             lost[c["reason"]] = lost.get(c["reason"], 0) + 1
     delays = [(c["t_deliver"] - c["t_send"]) / 1e9 for c in comms if c["delivered"]]
+    per = {i: {"messages": 0, "bytes": 0} for i in ids}
+    for (f, _), b in sent.items():
+        d = per.setdefault(f, {"messages": 0, "bytes": 0})
+        d["messages"] += 1
+        d["bytes"] += int(b)
     return {
         "messages": len(sent),
         "bytes": int(sum(sent.values())),
         "deliveries": sum(1 for c in comms if c["delivered"]),
         "lost": lost,
         "mean_delay_s": float(np.mean(delays)) if delays else None,
-        "per_drone": {i: {"messages": sum(1 for (f, _) in sent if f == i),
-                          "bytes": int(sum(b for (f, _), b in sent.items() if f == i))} for i in ids},
+        "per_drone": {i: per[i] for i in ids},
     }

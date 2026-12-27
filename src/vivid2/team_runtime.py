@@ -14,11 +14,17 @@ several cameras at once (``get_frames``) takes them the same way, with ``lockste
 While one drone's photo pauses the clock, the other drones' models may still be computing in
 their threads. ``SimMissionContext.think`` charges that paused time back in mission time, from
 the ledger of pauses kept here, so nobody thinks for free while the clock stands still.
+
+Real-time timing (``vivid2 run --timing realtime``) never pauses: a batch asks for each camera's
+next capture while the drones fly on, and recording costs mission time too. Each photo is stamped
+with the time of the pose it shows, and its frame record says how much mission time later its
+agent got it (``latency_s``). Results then depend on the machines.
 """
 from __future__ import annotations
 
 import asyncio
 import contextlib
+import re
 import time
 from typing import Any, Awaitable, Callable, Dict, List, Optional, Tuple
 
@@ -32,7 +38,53 @@ WAKE_TURNS = 20
 # Bumped when the team runtime changes in a way that changes team results (part of a team run's
 # config hash; single-drone runs don't use it). 2: simulator builds with the team weather fix
 # (patches/projectairsim-team-weather.patch: before it, every camera saw every drone's fog).
-FLEET_VERSION = 2
+# 3: the team's clock is read at most every CLOCK_MAX_AGE_S (SimClock), and fleets of more than four
+# fly with swarm flight (vivid2.sim.swarm_flight).
+FLEET_VERSION = 3
+CLOCK_MAX_AGE_S = 0.02  # wall seconds a team's reading of the simulator clock may be reused
+
+
+class SimClock:
+    """The simulator's clock for a team run, asked at most once per ``max_age_s`` of wall time.
+
+    Each read of Project AirSim's clock is a blocking request (about 4 ms), and a team's agents read
+    it all the time: 48 drones' agents read it 12,000 times in a 140 s run, 44 s blocked on the event
+    loop they all share, and they missed two photo beats in three. Reads within ``max_age_s`` share
+    one answer, which never goes backwards; ``fresh()`` asks the simulator now (a batch's request
+    time, real-time latency). ``install`` puts it in place of the world's ``get_sim_time``.
+    """
+
+    def __init__(self, read: Callable[[], int], max_age_s: float = CLOCK_MAX_AGE_S):
+        self._read = read
+        self.max_age_s = max_age_s
+        self._t: Optional[int] = None
+        self._at = 0.0
+        self.reads = 0
+
+    @classmethod
+    def install(cls, world, max_age_s: float = CLOCK_MAX_AGE_S) -> "SimClock":
+        clock = cls(world.get_sim_time, max_age_s)
+        world.get_sim_time = clock
+        return clock
+
+    def fresh(self) -> int:
+        at = time.monotonic()
+        t = int(self._read())
+        self.reads += 1
+        self._t = t if self._t is None else max(self._t, t)
+        self._at = at
+        return self._t
+
+    def __call__(self) -> int:
+        if self._t is None or time.monotonic() - self._at > self.max_age_s:
+            return self.fresh()
+        return self._t
+
+
+def exact_sim_time(world) -> int:
+    """The simulator clock now, past any ``SimClock`` reuse."""
+    get = world.get_sim_time
+    return int(get.fresh() if isinstance(get, SimClock) else get())
 
 
 class ClockState:
@@ -82,15 +134,168 @@ class LockstepFailed(Exception):
     """A batch failed; the photo is fetched with the simulator running instead."""
 
 
+_CAMERA_TOPIC = re.compile(r"^(?P<scene>.+)/robots/(?P<robot>[^/]+)/sensors/(?P<camera>[^/]+)$")
+# Wall time a batch reply may take beyond the batch's own timeout (the server replies at its
+# timeout with whatever it has).
+BATCH_REPLY_EXTRA_S = 10.0
+# A batch goes out as at most BATCH_MAX_REQUESTS CaptureBatch requests of about BATCH_CHUNK
+# cameras, all at once. The server copies a reply several times while it packs it, and keeps its
+# peak memory, so one reply of 24 full payload photos (530 MB) costs gigabytes; each request also
+# holds one server thread while it waits.
+BATCH_CHUNK = 8
+BATCH_MAX_REQUESTS = 4
+
+
+def batch_chunks(n: int) -> List[range]:
+    """How ``n`` cameras are split into CaptureBatch requests (in order)."""
+    if n <= 0:
+        return []
+    k = max(1, min(BATCH_MAX_REQUESTS, -(-n // BATCH_CHUNK)))
+    size = -(-n // k)
+    return [range(i, min(n, i + size)) for i in range(0, n, size)]
+
+
+def unpack_reply(msg) -> Any:
+    """The result of a service reply, with binary values left as bytes.
+
+    The client's ``postprocess_response`` tries to unpack every bytes value it finds as msgpack,
+    which would mangle raw pixels. Raises RuntimeError for an error reply.
+    """
+    import msgpack
+
+    outer = msgpack.unpackb(getattr(msg, "bytes", msg), raw=False)
+    if "result" in outer:
+        return msgpack.unpackb(outer["result"]["data"], raw=False)
+    err = outer.get("error")
+    if isinstance(err, dict) and "data" in err:
+        err = msgpack.unpackb(err["data"], raw=False)
+    if isinstance(err, dict):
+        raise RuntimeError(f"ERROR code: {err.get('code')}, message: {err.get('message')}")
+    raise RuntimeError(f"unexpected reply: {str(outer)[:200]}")
+
+
+async def realtime_fetch(world, requests: List[Tuple[str, List[int]]], step_ns: int, register_s: float,
+                         timeout_s: float) -> Tuple[int, List[Dict[int, Any]]]:
+    """``lockstep_fetch`` with the simulator running (real-time timing; ``step_ns`` and ``register_s`` unused).
+
+    Each camera's next capture, stamped with the time of its pose. Returns the sim time once every
+    image is in, and the images of each request by type. Raises if any reply is missing.
+    """
+    from vivid2.sim.cluster import capture_batch
+
+    scene = capture_batch_scene(world, requests)
+    if scene is not None:
+        batch = []
+        for topic, types in requests:
+            m = _CAMERA_TOPIC.match(topic)
+            batch.append({"robot": m["robot"], "camera": m["camera"], "image_types": [int(t) for t in types]})
+        images = await capture_batch(world, batch, timeout_s)
+    else:
+        client = world.client
+        socks, replies = [], []
+        try:
+            for topic, types in requests:
+                req = {"method": f"{topic}/GetImages", "params": {"image_type_ids": [int(t) for t in types]},
+                       "version": 1.0}
+                sock = client.socket_services.new_context()
+                socks.append(sock)
+                await sock.asend(client.preprocess_request(req))
+                replies.append(asyncio.ensure_future(sock.arecv_msg()))
+            _, pending = await asyncio.wait(replies, timeout=timeout_s)
+            if pending:
+                raise TimeoutError(f"{len(pending)} of {len(replies)} photos not received in {timeout_s} s")
+            images = [{int(k): v for k, v in client.postprocess_response(r.result()).items()} for r in replies]
+        finally:
+            for r in replies:
+                if not r.done():
+                    r.cancel()
+            for s in socks:
+                s.close()
+    return int(await asyncio.to_thread(exact_sim_time, world)), images
+
+
+def capture_batch_scene(world, requests: List[Tuple[str, List[int]]]) -> Optional[str]:
+    """The scene topic to send one CaptureBatch request to, or None to use GetImages.
+
+    CaptureBatch comes with the swarm hooks (patches/projectairsim-swarm-hooks.patch): one request
+    for every camera of a batch, answered with binary pixels. Whether the simulator has it is asked
+    once per scene (``SwarmInfo``) and remembered on the world.
+    """
+    matches = [_CAMERA_TOPIC.match(t) for t, _ in requests]
+    if not matches or not all(matches):
+        return None
+    scenes = {m["scene"] for m in matches}
+    if len(scenes) != 1:
+        return None
+    scene = scenes.pop()
+    known = getattr(world, "_vivid2_capture_batch", None)
+    if known is None:
+        known = {}
+        try:
+            world._vivid2_capture_batch = known
+        except AttributeError:
+            return None
+    if scene not in known:
+        try:
+            info = world.client.request({"method": f"{scene}/SwarmInfo", "params": {}, "version": 1.0})
+            known[scene] = "capture_batch" in (info or {}).get("features", [])
+        except Exception:  # an older simulator: no such service
+            known[scene] = False
+    return scene if known[scene] else None
+
+
+async def _batch_fetch(world, scene: str, requests: List[Tuple[str, List[int]]], step_ns: int,
+                       register_s: float, timeout_s: float) -> Tuple[int, List[Dict[int, Any]]]:
+    """``lockstep_fetch`` with a few CaptureBatch requests instead of one GetImages per camera."""
+    client = world.client
+    batch = []
+    for topic, types in requests:
+        m = _CAMERA_TOPIC.match(topic)
+        batch.append({"robot": m["robot"], "camera": m["camera"], "image_types": [int(t) for t in types]})
+    socks, replies = [], []
+    try:
+        for chunk in batch_chunks(len(batch)):
+            req = {"method": f"{scene}/CaptureBatch", "version": 1.0,
+                   "params": {"requests": [batch[i] for i in chunk], "timeout_ms": int(timeout_s * 1000)}}
+            sock = client.socket_services.new_context()
+            socks.append(sock)
+            await sock.asend(client.preprocess_request(req))
+            replies.append(asyncio.ensure_future(sock.arecv_msg()))
+        await asyncio.sleep(register_s)
+        t_fetched = int(await asyncio.to_thread(world.continue_for_sim_time, step_ns, True))
+        _, pending = await asyncio.wait(replies, timeout=timeout_s + BATCH_REPLY_EXTRA_S)
+        if pending:
+            raise TimeoutError(f"{len(pending)} of {len(replies)} batch replies ({len(batch)} photos) not "
+                               f"received in {timeout_s + BATCH_REPLY_EXTRA_S} s")
+        results = [unpack_reply(r.result()) for r in replies]
+    finally:
+        for r in replies:
+            if not r.done():
+                r.cancel()
+        for s in socks:
+            s.close()
+    images = [img for res in results for img in res["images"]]
+    errors = [e for res in results for e in res.get("errors", []) if e]
+    if errors:
+        raise RuntimeError(f"{len(errors)} of {len(batch)} photos not received: {errors[0]}")
+    return t_fetched, [{int(k): v for k, v in (img or {}).items()} for img in images]
+
+
 async def lockstep_fetch(world, requests: List[Tuple[str, List[int]]], step_ns: int, register_s: float,
                          timeout_s: float) -> Tuple[int, List[Dict[int, Any]]]:
     """Ask for several cameras' images, run one capture step, receive them all (simulator paused).
 
-    ``requests`` are (camera topic, image types). Each request goes out on its own nng context
+    ``requests`` are (camera topic, image types). With the swarm hooks the whole batch is one
+    CaptureBatch request. Otherwise each camera's GetImages request goes out on its own nng context
     (as ``request_async`` does, but without its done-callback, which disconnects the client when
-    a request fails). The caller pauses before and resumes after. Returns the sim time after the
-    step and the images of each request, by image type. Raises if any reply is missing.
+    a request fails); each holds a server thread while it waits, and from about 8 cameras the
+    capture step stalls behind them (docs/swarm.md). The caller pauses before and resumes after.
+    Returns the sim time after the step and the images of each request, by image type. Raises if
+    any reply is missing.
     """
+    scene = capture_batch_scene(world, requests)
+    if scene is not None:
+        return await _batch_fetch(world, scene, requests, step_ns, register_s, timeout_s)
     client = world.client
     socks, replies = [], []
     try:
@@ -126,9 +331,20 @@ class TeamRuntime(ClockState):
     """
 
     def __init__(self, world, recorder, drone_ids: List[str], register_s: float = 0.02,
-                 reply_timeout_s: float = 15.0, reply_extra_s: float = 5.0):
+                 reply_timeout_s: float = 15.0, reply_extra_s: float = 5.0, render=None, timing: str = "lockstep"):
         super().__init__(world.get_sim_time())
+        if timing not in ("lockstep", "realtime"):
+            raise ValueError(f"timing must be lockstep or realtime, not {timing!r}")
         self.world = world
+        self.timing_mode = timing
+        self._wall0 = time.monotonic()
+        self.latencies: List[float] = []  # real time: mission seconds from each photo's pose to its agent
+        if timing == "realtime":
+            self.pause_to_record = False  # the clock never stops, not even to record a photo
+        # A render split (vivid2.sim.cluster.RenderSplit): photos come from its render workers.
+        self.render = render
+        # The oracle sensor tier (vivid2.sim.oracle.OracleTier): photos are not rendered at all.
+        self.oracle = None
         self.recorder = recorder
         self.order = {d: i for i, d in enumerate(drone_ids)}
         self.register_s = register_s
@@ -208,7 +424,7 @@ class TeamRuntime(ClockState):
             while self._cmd_active:  # a gimbal command needs the clock running
                 await self._cmd_idle.wait()
             while self._pending:
-                if not paused:
+                if not paused and self.timing_mode == "lockstep":
                     await asyncio.to_thread(self.world.pause)
                     self.ledger.paused()
                     paused = True
@@ -302,13 +518,29 @@ class TeamRuntime(ClockState):
         from projectairsim.types import ImageType
 
         w = self.world
+        realtime = self.timing_mode == "realtime"
+        source = self.oracle if self.oracle is not None else self.render
+        if source is not None:
+            fetch = source.fetch_realtime if realtime else source.fetch
+        else:
+            fetch = realtime_fetch if realtime else lockstep_fetch
         try:
-            t_request = int(await asyncio.to_thread(w.get_sim_time))
+            t_request = int(await asyncio.to_thread(exact_sim_time, w))
             step = max(ctx._step_ns(cam) for ctx, cam in items)
             timeout = self.reply_timeout_s + self.reply_extra_s * (len(items) - 1)
-            t_fetched, images = await lockstep_fetch(
+            t_fetched, images = await fetch(
                 w, [(ctx._camera_topic(cam), ctx._types(cam)) for ctx, cam in items], step, self.register_s, timeout)
         except Exception as e:
+            if self.oracle is not None:  # no fallback either: running photos would be rendered ones
+                self.recorder.log("events", {"t": self.last_t_ns, "kind": "oracle_failed", "error": repr(e),
+                                             "batch": [c.drone_id for c, _ in items]})
+                raise
+            if self.render is not None:
+                # Split photos have no fallback (puppets only move in batches): the drones' agents get
+                # the error, and the run ends with it.
+                self.recorder.log("events", {"t": self.last_t_ns, "kind": "render_node_lost", "error": repr(e),
+                                             "batch": [c.drone_id for c, _ in items]})
+                raise
             raise FetchFailed(str(e)) from e
         self.last_t_ns = t_fetched
         wall0 = time.monotonic()
@@ -331,6 +563,13 @@ class TeamRuntime(ClockState):
         # one photo's failure to record stays its own: the others are delivered
         frames = await asyncio.gather(*(record(c, k, i, fid) for (c, k), i, fid in zip(items, images, ids)),
                                       return_exceptions=True)
+        if realtime:  # mission time from each photo's pose to its agent getting it
+            with contextlib.suppress(Exception):
+                t_done = int(await asyncio.to_thread(exact_sim_time, w))
+                self.last_t_ns = max(self.last_t_ns, t_done)
+                for _, rec in deferred:
+                    rec["latency_s"] = round(max(0, t_done - int(rec["t"])) / 1e9, 3)
+                    self.latencies.append(rec["latency_s"])
         for _, rec in sorted(deferred, key=lambda x: x[0]):
             self.recorder.log("frames", rec)
         self.batches += 1
@@ -363,9 +602,18 @@ class TeamRuntime(ClockState):
                 self._cmd_idle.set()
 
     def timing(self) -> Dict[str, Any]:
-        return {"lockstep": self.lockstep, "capture_step_s": self.capture_step_ns / 1e9,
+        from vivid2.sim.cluster import _percentiles
+
+        wall = time.monotonic() - self._wall0
+        mission = (self.last_t_ns - self.t0_ns) / 1e9
+        return {"timing": self.timing_mode, "lockstep": self.lockstep, "capture_step_s": self.capture_step_ns / 1e9,
                 "pause_to_record": self.pause_to_record, "batches": self.batches, "max_batch": self.max_batch,
-                "frames": self.frame_id, "frames_by_camera": dict(self.frames_by_camera)}
+                "frames": self.frame_id, "frames_by_camera": dict(self.frames_by_camera),
+                # mission seconds per wall second (lockstep: the pauses for photos count as wall time)
+                "rtf": round(mission / wall, 3) if wall > 0 and mission > 0 else None,
+                **({"latency_s": _percentiles(self.latencies)} if self.latencies else {}),
+                **({"render_wall_s": self.render.stats()} if self.render is not None else {}),
+                **({"oracle": self.oracle.stats()} if self.oracle is not None else {})}
 
 
 class SimFleetContext(FleetContext):
