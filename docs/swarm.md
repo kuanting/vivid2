@@ -40,7 +40,7 @@ doesn't own.
 | S0 | Measure one simulator: drones without photos, and photo batches (`tools/bench_swarm.py`). |
 | S1 | Faster photos on one simulator: a batch capture service, idle cameras that hold no memory, batch captures while paused (done 2026-11-22; async readback still open). |
 | S2 | Authority and one render worker on one PC (done 2026-11-22: lockstep, team runs). |
-| S3 | Render workers on LAN PCs, compressed photos, and real-time timing (done 2026-11-23 on one PC; LAN setup written, not yet run on several PCs). |
+| S3 | Render workers on LAN PCs, compressed photos, and real-time timing (done 2026-11-23 on one PC; run with a worker on a second PC over Wi-Fi 2026-12-27). |
 | S4 | Swarm scenarios, metrics, and a cheaper "oracle" sensor tier for drones that don't need pixels. |
 
 ## Measuring one simulator (S0)
@@ -219,12 +219,13 @@ PC, so this shows the split works; it doesn't add GPU power yet (S3).
    its own:
 
    ```
-   VIVID2Env.exe /Game/VIVID2/Maps/ForestSAR -windowed -ResX=320 -ResY=180 -ExecCmds="r.Streaming.PoolSize 400"
-   VIVID2Env.exe /Game/VIVID2/Maps/ForestSAR -windowed -ResX=640 -ResY=360 -topicsport=8999 -servicesport=9000
+   VIVID2Env.exe /Game/VIVID2/Maps/ForestSAR -NoFrontEnd -windowed -ResX=320 -ResY=180 -ExecCmds="r.Streaming.PoolSize 400"
+   VIVID2Env.exe /Game/VIVID2/Maps/ForestSAR -NoFrontEnd -windowed -ResX=640 -ResY=360 -topicsport=8999 -servicesport=9000
    ```
 
    The authority renders only its own window, so a small texture pool is enough: two default
-   instances on a 32 GB laptop would leave little commit memory.
+   instances on a 32 GB laptop would leave little commit memory. `-NoFrontEnd` keeps a build's
+   title screen off (builds without one ignore it): `vivid2` loads the scenes.
 2. Describe the nodes in a cluster file (`sim_config/cluster_local2.jsonc`), and check them with
    `vivid2 cluster check sim_config/cluster_local2.jsonc`. It prints each node's build and request
    round trip.
@@ -349,34 +350,58 @@ Both need swarm hooks version 3: rebuild every node from the current patch.
 
    Copy the zip from `dist\` to each worker PC and unzip it there. Every node must run the same build:
    `vivid2 cluster check` warns when they differ.
-2. **Open the worker's ports** on each worker PC, from an administrator PowerShell, for private
-   networks only:
+2. **Let the authority's PC reach each worker.** On each worker PC:
+   - Set its network to **Private** (Settings → Network & internet → the network → Network profile
+     type). Windows marks a new network Public, and the rule below applies on private networks only.
+   - From an administrator PowerShell, open the worker's ports to PCs on the local network:
 
-   ```
-   New-NetFirewallRule -DisplayName "VIVID2 render worker" -Direction Inbound -Protocol TCP -LocalPort 8989,8990 -Action Allow -Profile Private
-   ```
+     ```
+     New-NetFirewallRule -DisplayName "VIVID2 render worker" -Direction Inbound -Protocol TCP -LocalPort 8989,8990 -RemoteAddress LocalSubnet -Action Allow -Profile Private
+     ```
 
-   (Windows also offers this the first time the build listens; allow it on private networks.)
+   - Windows also asks the first time the build listens: allow it on private networks. If that
+     prompt was closed or cancelled, Windows added block rules for the program, and block rules win
+     over the rule above. Remove them:
+
+     ```
+     Get-NetFirewallApplicationFilter | Where-Object Program -like '*VIVID2Env*' | Get-NetFirewallRule | Where-Object { $_.Direction -eq 'Inbound' -and $_.Action -eq 'Block' } | Remove-NetFirewallRule
+     ```
 
    The simulator's ports take requests from anyone who can reach them, with no password. Keep the
-   workers on a network you trust, never on a public one.
+   workers on a network you trust, never on a public one. A guest network usually blocks traffic
+   between PCs anyway.
 3. **Start each worker** on the run's map. A PC that runs one worker can use the default ports:
 
    ```
-   VIVID2Env.exe /Game/VIVID2/Maps/ForestSAR -RenderOffScreen -ExecCmds="pas.Camera.ShrinkIdleTargets 1, pas.Camera.ReleaseIdleViewStates 1, pas.Swarm.MaxCapturesPerFrame 4"
+   VIVID2Env.exe /Game/VIVID2/Maps/ForestSAR -NoFrontEnd -RenderOffScreen -ExecCmds="pas.Camera.ShrinkIdleTargets 1, pas.Camera.ReleaseIdleViewStates 1, pas.Swarm.MaxCapturesPerFrame 4"
    ```
 
-   `-RenderOffScreen` runs it without a window; its cameras still render. A second worker on the
-   same PC (a second GPU, or spare capacity) needs its own ports: `-topicsport=8999 -servicesport=9000`.
+   - `-NoFrontEnd` keeps a build's title screen off (builds without one ignore it). While the title
+     screen is on, the simulator listens only on its own PC (127.0.0.1), so no other PC can reach it.
+   - `-RenderOffScreen` runs it without a window; its cameras still render. On a laptop, a small
+     window kept in front (`-windowed -ResX=640 -ResY=360` instead) took single photos about 20%
+     faster: Windows slows down a laptop's windowless background programs.
+   - A second worker on the same PC (a second GPU, or spare capacity) needs its own ports:
+     `-topicsport=8999 -servicesport=9000`.
 4. **Start the authority** on the PC that runs `vivid2`. It renders no photos, so a small window and
    texture pool are enough:
 
    ```
-   VIVID2Env.exe /Game/VIVID2/Maps/ForestSAR -windowed -ResX=640 -ResY=360 -ExecCmds="r.Streaming.PoolSize 400"
+   VIVID2Env.exe /Game/VIVID2/Maps/ForestSAR -NoFrontEnd -windowed -ResX=640 -ResY=360 -ExecCmds="r.Streaming.PoolSize 400"
    ```
 5. **Describe the cluster:** copy `sim_config/cluster_lan.jsonc` and put in the workers' addresses.
-   Give a faster GPU a larger `weight`.
-6. **Check it, then measure it:**
+   Give a faster PC a larger `weight`. A batch waits for its slowest worker, so a much slower PC
+   needs a much smaller weight (see [A second PC over Wi-Fi](#a-second-pc-over-wi-fi-2026-12-27)).
+6. **Check it, then measure it.** First check that this PC reaches each worker:
+
+   ```
+   Test-NetConnection <worker address> -Port 8990
+   ```
+
+   It should print `TcpTestSucceeded : True`. If it doesn't, check the worker's network profile and
+   firewall (step 2), and that the worker listens on every address:
+   `Get-NetTCPConnection -State Listen -LocalPort 8989,8990` on the worker should show `0.0.0.0`, not
+   `127.0.0.1` (step 3). Then:
 
    ```
    vivid2 cluster check sim_config/my_cluster.jsonc
@@ -511,3 +536,63 @@ with the authority. Every batch succeeded:
 On one machine the network costs nothing, so compression only adds its encoding and decoding time,
 which batches of more photos spread over more threads. Its gain is for workers on other PCs. The
 tables are in `runs/_bench_swarm/2026-11-23/split_local_offscreen/`.
+
+### A second PC over Wi-Fi (2026-12-27)
+
+A second laptop (RTX 3060 Laptop GPU, 6 GB) ran a render worker over home Wi-Fi, and the authority
+stayed on the RTX 5090 Laptop. Both ran the same packaged forest build; `vivid2 cluster check`
+measured a 2.3 ms round trip. Photos are full payload photos (1920×1440 colour, depth and
+segmentation) of puppets at survey height, 3 batches a row. Every batch succeeded. The tables are in
+`runs/_bench_swarm/2026-12-27/`.
+
+**The remote worker alone** (8 puppets):
+
+| | 1 photo | 4 photos | 8 photos |
+|---|---|---|---|
+| Lockstep, photos/s (raw / lossless / jpeg) | 0.70 / 0.76 / 1.03 | 0.89 / 1.19 / 1.49 | 0.94 / 1.34 / 1.87 |
+| Real time, latency (raw / lossless / jpeg) | 1.29 / 1.45 / 1.16 s | 5.05 / 3.47 / 2.70 s | 8.09 / 5.88 / 4.85 s |
+
+That is about a third of what a worker on the authority's laptop delivers (5.3 jpeg photos/s in 8-photo
+batches, above). The Wi-Fi moved about 30 MB/s, so raw photos were limited by the network, but jpeg
+photos were not.
+
+**Where the time goes:** photos of a single image type, in 8-photo batches (photos/s):
+
+| | Remote worker (RTX 3060 Laptop) | Worker on the authority's laptop |
+|---|---|---|
+| Colour only, jpeg | 6.7 | 15.8 |
+| Colour only, raw | 2.4 | 12.0 |
+| Depth only, PNG (`lossless`) | 4.0 | 14.0 |
+| Depth only, raw | 3.2 | 14.1 |
+| Full photo, jpeg | 1.9–2.0 | 6.4 |
+
+- **The remote worker's GPU was mostly idle**: Task Manager showed 0–8%. Its time goes to CPU work on
+  each image, above all compressing depth and segmentation to PNG, and to the network.
+- **Colour-only jpeg photos ran at 6.7 photos/s there** (0.34 s for a lone photo, against 0.26 s on the
+  authority's laptop). A slower PC suits colour-only cameras.
+- **Sending depth raw instead doesn't help over Wi-Fi.** The extra megabytes cost about as much time as
+  the compression saves. Over gigabit Ethernet, raw depth would be the faster choice.
+- **A small window kept in front** (`-windowed -ResX=640 -ResY=360`) took a lone photo in 0.78 s
+  against 0.97 s with `-RenderOffScreen`. Batches of 8 ran at the same speed.
+
+**Two workers** (16 puppets): a second, off-screen worker ran on the authority's laptop (ports
+8999/9000), next to the remote one.
+
+| | 4 photos | 8 photos | 16 photos |
+|---|---|---|---|
+| Laptop worker alone: lockstep photos/s (jpeg / lossless) | 5.6 / 3.9 | 6.4 / 4.7 | 5.1 / 4.4 |
+| Both, weights 3:1 | 3.2 / 2.5 | 3.8 / 3.5 | 5.7 / 4.1 |
+| Both, weights 5:1 | 4.8 / 4.2 | 6.1 / 4.7 | 6.0 / 5.8 |
+| Laptop worker alone: real-time latency (jpeg) | 0.90 s | 1.32 s | 2.95 s |
+| Both, weights 3:1 | 1.22 s | 2.24 s | 2.92 s |
+| Both, weights 5:1 | 0.82 s | 1.59 s | 2.49 s |
+
+- **A batch waits for its slowest worker.** Weights decide whose cameras each worker renders. At 3:1
+  the remote worker took one photo in four, and its fixed cost of about a second per batch held every
+  batch back.
+- **At 5:1, 16-photo batches ran 19% faster** (jpeg; 30% lossless) **and arrived 16% sooner in real
+  time.** Smaller batches gained nothing:
+  - with 4 photos, all of them went to the laptop's worker;
+  - with 8, the remote worker's one photo set the pace.
+- **So a much slower worker pays off only with big batches,** or with colour-only cameras. Measure a
+  cluster with `bench_swarm split` before choosing its weights.

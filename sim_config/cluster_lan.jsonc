@@ -1,8 +1,10 @@
 // Render split over a LAN (docs/swarm.md): an example to copy and edit. The authority runs on this
 // PC; each render worker is another PC on the same network, running the same packaged build on the
 // run's map, for example:
-//   VIVID2Env.exe /Game/VIVID2/Maps/ForestSAR -RenderOffScreen
+//   VIVID2Env.exe /Game/VIVID2/Maps/ForestSAR -NoFrontEnd -RenderOffScreen
 //       -ExecCmds="pas.Camera.ShrinkIdleTargets 1, pas.Camera.ReleaseIdleViewStates 1, pas.Swarm.MaxCapturesPerFrame 4"
+// (-NoFrontEnd keeps a build's title screen off: while it is on, the simulator only listens on its own
+// PC.) Open its ports 8989 and 8990 to this PC (docs/swarm.md, "Setting up worker PCs").
 // Check the nodes with: vivid2 cluster check sim_config/cluster_lan.jsonc
 {
   // How workers send photos: "raw" (22 MB per 1920x1440 payload photo), "lossless" (depth and
@@ -14,7 +16,8 @@
   "relay_hz": 30,
   "authority": {"name": "authority", "address": "127.0.0.1", "topics_port": 8989, "services_port": 8990},
   "workers": [
-    // weight: relative rendering capacity; the drones' cameras are shared out by pixels per weight
+    // weight: relative rendering capacity; the drones' cameras are shared out by pixels per weight.
+    // A batch waits for its slowest worker: give a much slower PC a much smaller weight.
     {"name": "pc-a", "address": "192.168.1.21", "topics_port": 8989, "services_port": 8990, "weight": 1.0},
     {"name": "pc-b", "address": "192.168.1.22", "topics_port": 8989, "services_port": 8990, "weight": 1.0}
   ]
