@@ -174,6 +174,7 @@ class SwarmController(Controller):
         self._log = log
         self._should_stop = should_stop
         self._task: Optional[int] = None
+        self.took_off = False  # the takeoff climb is done (a crash before then is the simulator's: vivid2.crash)
 
     def _event(self, kind: str, **kw) -> None:
         self._log("events", {"t": self._clock(), "kind": kind, **kw})
@@ -216,6 +217,7 @@ class SwarmController(Controller):
         await self._move({"cmd": "takeoff"}, retry_moving_s=TAKEOFF_SETTLE_S)
         here = self._here()
         await self._move(self._path([[here[0], here[1], altitude_down_m]], TAKEOFF_CLIMB_MPS))
+        self.took_off = True
 
     async def fly_path(self, waypoints: List[List[float]], speed_mps: float, heading: Any = "hold") -> None:
         if not (heading in ("hold", "travel") or isinstance(heading, (int, float))):

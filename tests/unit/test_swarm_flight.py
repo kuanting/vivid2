@@ -177,7 +177,9 @@ def _moves(sim, drone="Drone1"):
 def test_takeoff_arms_takes_off_then_climbs_to_the_survey_height(monkeypatch):
     monkeypatch.setattr(sf, "WAIT_POLL_S", 0.01)
     sim, hub, ctrl, log = _controller()
+    assert ctrl.took_off is False  # the crash watch counts a crash before then as during take-off
     asyncio.run(ctrl.takeoff(-40.0))
+    assert ctrl.took_off is True
     cmds = _moves(sim)
     assert [c["cmd"] for c in cmds] == ["arm", "takeoff", "path"]
     assert cmds[2]["path"] == [[0.0, 0.0, -40.0]] and cmds[2]["speed"] == sf.TAKEOFF_CLIMB_MPS
@@ -285,3 +287,33 @@ def test_a_take_off_refused_while_the_drone_settles_is_tried_again(monkeypatch):
     asyncio.run(ctrl.takeoff(-40.0))
     assert [c["cmd"] for c in _moves(sim)] == ["arm", "takeoff", "takeoff", "takeoff", "path"]
     assert [r["kind"] for s, r in log if s == "events"] == ["takeoff"]  # no move_failed
+
+
+def test_the_swarm_trajectory_poller_records_poses_and_feeds_the_crash_watch():
+    from types import SimpleNamespace
+
+    from vivid2 import runner
+
+    stop = asyncio.Event()
+    logged, seen = [], []
+    snaps = iter([{"time_ns": 1_000_000_000, "robots": [{"id": "Drone1", "pose": [1, 2, -30, 1, 0, 0, 0]},
+                                                         {"id": "Drone2", "pose": [5, 6, -31, 1, 0, 0, 0]},
+                                                         {"id": "Other", "pose": [0, 0, 0, 1, 0, 0, 0]}]}])
+
+    def snapshot():
+        try:
+            return next(snaps)
+        except StopIteration:
+            stop.set()
+            return {"time_ns": 1_000_000_000, "robots": []}
+
+    team = SimpleNamespace(last_t_ns=0, last_pos={}, t0_ns=0,
+                           recorder=SimpleNamespace(log=lambda s, r: logged.append((s, r))))
+    ctxs = {"Drone1": SimpleNamespace(_viewer=None), "Drone2": SimpleNamespace(_viewer=None)}
+    watch = SimpleNamespace(pose=lambda t, pos, q, drone=None: seen.append((t, pos, q, drone)))
+    asyncio.run(asyncio.wait_for(runner._poll_swarm_trajectory(team, SimpleNamespace(snapshot=snapshot), ctxs, stop,
+                                                                watch), 5.0))
+    assert [r["drone"] for s, r in logged if s == "trajectory"] == ["Drone1", "Drone2"]  # the fleet's drones only
+    assert seen == [(1_000_000_000, [1.0, 2.0, -30.0], [1.0, 0.0, 0.0, 0.0], "Drone1"),
+                    (1_000_000_000, [5.0, 6.0, -31.0], [1.0, 0.0, 0.0, 0.0], "Drone2")]
+    assert team.last_pos["Drone2"] == [5.0, 6.0, -31.0]
