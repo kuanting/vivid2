@@ -23,7 +23,8 @@ def test_schema_takes_a_fleet_a_radio_and_a_separation_limit(root):
     ok = dict(spec, fleet={"size": 4, "spacing_m": 12}, comms={"range_m": 300, "latency_s": 0.2, "loss": 0.05},
               limits=dict(spec["limits"], min_separation_m=6))
     validate_scenario(ok)
-    for bad in ({"size": 5}, {"size": 0}, {"size": 2, "spacing_m": 4}, {"size": 2, "colour": "red"}):
+    for bad in ({"size": 257}, {"size": 0}, {"size": 2, "spacing_m": 4}, {"size": 2, "colour": "red"},
+                {"size": 8, "layout": "spiral"}):
         with pytest.raises(jsonschema.ValidationError):
             validate_scenario(dict(spec, fleet=bad))
     with pytest.raises(jsonschema.ValidationError):
@@ -113,3 +114,61 @@ def test_the_cli_asks_for_a_team_mode(root, capsys):
 
     code = main(["run", "--campaign", str(root / "campaigns/forest_team_v1.jsonc"), "--agent", "coverage_gt"])
     assert code == 2 and "--team central" in capsys.readouterr().err
+
+
+# -- big fleets (swarms) --------------------------------------------------------------------
+def test_schema_takes_a_big_fleet_a_layout_and_a_swarm_block(root):
+    spec = _scenario(root).spec
+    validate_scenario(dict(spec, fleet={"size": 256, "layout": "lanes", "spacing_m": 12},
+                           swarm={"flight": "swarm", "sensor_tier": "oracle"}))
+    for bad in ({"flight": "warp"}, {"sensor_tier": "psychic"}, {"photos": 1}):
+        with pytest.raises(jsonschema.ValidationError):
+            validate_scenario(dict(spec, swarm=bad))
+
+
+def test_small_grids_keep_their_old_pads():
+    from vivid2.scenario import GRID_LAYOUT, launch_layout
+
+    for n, half in GRID_LAYOUT.items():
+        assert launch_layout(n, "grid", 12.0) == [(dn * 6.0, de * 6.0) for dn, de in half]
+
+
+@pytest.mark.parametrize("layout", ["grid", "lanes", "ring"])
+@pytest.mark.parametrize("n", [2, 3, 5, 9, 32, 128])
+def test_every_layout_keeps_its_pads_spacing_apart(layout, n):
+    from vivid2.scenario import closest_pads, launch_layout
+
+    pads = launch_layout(n, layout, 10.0)
+    assert len(pads) == n and len(set(pads)) == n
+    assert closest_pads(pads)[0] >= 10.0 - 1e-9
+    centre = np.mean(pads, axis=0)
+    assert np.allclose(centre, 0.0, atol=1e-9) or layout == "grid"  # grids of 5+ fill rows from the north-west
+
+
+def test_lanes_run_west_to_east_and_a_big_grid_is_near_square():
+    from vivid2.scenario import launch_layout
+
+    lanes = launch_layout(5, "lanes", 10.0)
+    assert [n for n, _ in lanes] == [0.0] * 5 and [e for _, e in lanes] == [-20.0, -10.0, 0.0, 10.0, 20.0]
+    grid = np.asarray(launch_layout(9, "grid", 10.0))
+    assert sorted(set(grid[:, 0])) == [-10.0, 0.0, 10.0] and sorted(set(grid[:, 1])) == [-10.0, 0.0, 10.0]
+    with pytest.raises(ValueError, match="fleet.layout"):
+        launch_layout(4, "spiral", 10.0)
+
+
+def test_lanes_put_each_pad_in_the_middle_of_its_own_strip(root):
+    # blocks_hiker_01 searches east -60..60 from a start at north -12
+    run = _scenario(root, fleet={"size": 8, "layout": "lanes", "spacing_m": 12}).expand(seeds=[0])[0]
+    pads = run.resolved_fleet()
+    assert [p["id"] for p in pads] == [f"Drone{i + 1}" for i in range(8)]
+    assert [p["ned"][1] for p in pads] == pytest.approx([-52.5 + 15 * k for k in range(8)])
+    assert {p["ned"][0] for p in pads} == {-12}
+    with pytest.raises(ValueError, match="strips of 1.9 m, narrower than spacing_m 12"):
+        _scenario(root, fleet={"size": 64, "layout": "lanes", "spacing_m": 12}).expand(seeds=[0])[0].resolved_fleet()
+
+
+def test_explicit_pads_too_close_are_refused(root):
+    drones = [{"ned": [0, 0, -1]}, {"ned": [30, 0, -1]}, {"ned": [0, 6, -1]}]
+    run = _scenario(root, fleet={"size": 3, "drones": drones}).expand(seeds=[0])[0]
+    with pytest.raises(ValueError, match="closer than"):
+        run.resolved_fleet()
