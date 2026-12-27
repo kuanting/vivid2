@@ -491,13 +491,19 @@ class _RelayNode:
         self.t = 0
 
     def request(self, req):
+        # like Project AirSim's client, which packs "params" in place in the request it is given
+        self.last_req = req
+        params = req["params"]
+        if "data" in params:
+            raise RuntimeError("Required parameter 'robots' not provided (the request was packed twice)")
+        req["id"], req["params"] = 1, {"data": params}
         if self.fail():
             raise ConnectionError(f"{self.name} is gone")
         self.log.append((self.name, req["method"].rsplit("/", 1)[1]))
         if req["method"].endswith("SwarmSnapshot"):
             self.t += 10_000_000
             return {"time_ns": self.t, "robots": [{"id": d, "pose": [0, 0, -50, 1, 0, 0, 0]} for d in self.drones]}
-        self.placed = req["params"]["robots"]
+        self.placed = params["robots"]
         return {"placed": len(self.placed), "missing": [], "not_puppets": []}
 
     def disconnect(self):
@@ -523,6 +529,8 @@ def test_the_relay_places_every_worker_s_puppets_with_the_snapshot_s_time():
     relay.start()  # places once before it returns
     assert {n for n, m in log if m == "SwarmSetPoses"} == {"w1", "w2"}
     assert [p["time_ns"] for p in nodes["w1"].placed] == [10_000_000, 10_000_000]
+    # each worker is sent its own request: the client packs the one it is given in place
+    assert nodes["w1"].last_req is not nodes["w2"].last_req
     deadline = time.monotonic() + 5.0
     while relay.cycles < 5 and time.monotonic() < deadline:
         time.sleep(0.01)

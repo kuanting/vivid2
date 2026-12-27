@@ -350,7 +350,9 @@ class PoseRelay:
         snap = self._auth.request({"method": f"{self.topic}/SwarmSnapshot", "params": {}, "version": 1.0})
         req = {"method": f"{self.topic}/SwarmSetPoses", "version": 1.0,
                "params": {"robots": snapshot_poses(snap), "timeout_ms": int(SET_POSES_TIMEOUT_S * 1000)}}
-        futures = {name: self._pool.submit(c.request, req) for name, c in self._workers.items()}
+        # each worker gets its own copy: Project AirSim's client rewrites the request it sends (it packs
+        # "params" in place), so a shared one reaches the second worker packed twice
+        futures = {name: self._pool.submit(c.request, dict(req)) for name, c in self._workers.items()}
         for name, f in futures.items():
             try:
                 res = f.result(timeout=SET_POSES_TIMEOUT_S + 2.0)
