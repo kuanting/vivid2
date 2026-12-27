@@ -165,3 +165,41 @@ def test_legs_across_the_pads_circle_go_around_it():
         assert np.linalg.norm(a + t * (b - a) - c) > 20.0 * np.cos(np.radians(15)) - 1e-6
     assert all(p[1] >= 5.0 - 1e-6 for p in out[1:-2])  # around the side the lane passes on
     assert around([[0.0, 0.0, -1.0]], c, 20.0) == [[20.0, 0.0, -1.0]]  # a waypoint inside moves out
+
+
+# -- big teams: columns ----------------------------------------------------------------------
+def _big(root, size, layout="lanes", **fleet):
+    run = _run(root, size, comms={"latency_s": 0.1})
+    run.spec["fleet"].update({"layout": layout, **fleet})
+    return run
+
+
+def test_a_big_team_flies_in_columns_each_drone_in_its_own_strip(tmp_path, root):
+    run = _big(root, 8)  # blocks_hiker_02 is 160 m wide: 20 m strips, a pad in the middle of each
+    agent = AgentFactory("coverage_gt", {"team": "dist"})(run)
+    assert agent.describe()["team"]["strategy"] == "strips+columns"
+    r = fly_team(tmp_path, run, agent)
+    mi, s, t = r["metrics"]["mission"], r["metrics"]["safety"], r["metrics"]["team"]
+    assert mi["success"] and mi["false_alarms"] == 0 and t["all_found"] and t["drones_used"] == 8
+    assert s["collisions"] == 0 and s["separation_violation_s"] == 0.0 and s["returned_home"]
+    run_dir = tmp_path / agent.name / run.run_id
+    for k, (d, pos) in enumerate(sorted(_trajectories(run_dir).items(), key=lambda kv: int(kv[0][5:]))):
+        lo, hi = -80.0 + 20.0 * k, -60.0 + 20.0 * k
+        assert lo - 0.5 <= pos[:, 1].min() and pos[:, 1].max() <= hi + 0.5, d  # never out of its column
+    # positions go to the strips either side; the far drones only hear finds and claims
+    comms = [json.loads(l) for l in (run_dir / "comms.jsonl").read_text().splitlines()]
+    pairs = {}
+    for c in comms:
+        pairs[(c["from"], c["to"])] = pairs.get((c["from"], c["to"]), 0) + 1
+    near, far = pairs.get(("Drone4", "Drone5"), 0), pairs.get(("Drone4", "Drone8"), 0)
+    assert near > 10 * max(far, 1)
+
+
+def test_a_big_team_needs_each_pad_in_its_own_strip_and_strips_wide_enough(tmp_path, root):
+    run = _big(root, 8, layout="grid")
+    with pytest.raises(Exception, match="fleet.layout"):
+        fly_team(tmp_path / "grid", run, AgentFactory("coverage_gt", {"team": "central"})(run))
+    narrow = _big(root, 8)
+    narrow.spec["limits"]["min_separation_m"] = 30.0  # a layer of 32 m: wider than the 20 m strips
+    with pytest.raises(Exception, match="columns are too narrow"):
+        fly_team(tmp_path / "narrow", narrow, AgentFactory("coverage_gt", {"team": "central"})(narrow))
