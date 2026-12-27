@@ -38,7 +38,53 @@ WAKE_TURNS = 20
 # Bumped when the team runtime changes in a way that changes team results (part of a team run's
 # config hash; single-drone runs don't use it). 2: simulator builds with the team weather fix
 # (patches/projectairsim-team-weather.patch: before it, every camera saw every drone's fog).
-FLEET_VERSION = 2
+# 3: the team's clock is read at most every CLOCK_MAX_AGE_S (SimClock), and fleets of more than four
+# fly with swarm flight (vivid2.sim.swarm_flight).
+FLEET_VERSION = 3
+CLOCK_MAX_AGE_S = 0.02  # wall seconds a team's reading of the simulator clock may be reused
+
+
+class SimClock:
+    """The simulator's clock for a team run, asked at most once per ``max_age_s`` of wall time.
+
+    Each read of Project AirSim's clock is a blocking request (about 4 ms), and a team's agents read
+    it all the time: 48 drones' agents read it 12,000 times in a 140 s run, 44 s blocked on the event
+    loop they all share, and they missed two photo beats in three. Reads within ``max_age_s`` share
+    one answer, which never goes backwards; ``fresh()`` asks the simulator now (a batch's request
+    time, real-time latency). ``install`` puts it in place of the world's ``get_sim_time``.
+    """
+
+    def __init__(self, read: Callable[[], int], max_age_s: float = CLOCK_MAX_AGE_S):
+        self._read = read
+        self.max_age_s = max_age_s
+        self._t: Optional[int] = None
+        self._at = 0.0
+        self.reads = 0
+
+    @classmethod
+    def install(cls, world, max_age_s: float = CLOCK_MAX_AGE_S) -> "SimClock":
+        clock = cls(world.get_sim_time, max_age_s)
+        world.get_sim_time = clock
+        return clock
+
+    def fresh(self) -> int:
+        at = time.monotonic()
+        t = int(self._read())
+        self.reads += 1
+        self._t = t if self._t is None else max(self._t, t)
+        self._at = at
+        return self._t
+
+    def __call__(self) -> int:
+        if self._t is None or time.monotonic() - self._at > self.max_age_s:
+            return self.fresh()
+        return self._t
+
+
+def exact_sim_time(world) -> int:
+    """The simulator clock now, past any ``SimClock`` reuse."""
+    get = world.get_sim_time
+    return int(get.fresh() if isinstance(get, SimClock) else get())
 
 
 class ClockState:
@@ -165,7 +211,7 @@ async def realtime_fetch(world, requests: List[Tuple[str, List[int]]], step_ns: 
                     r.cancel()
             for s in socks:
                 s.close()
-    return int(await asyncio.to_thread(world.get_sim_time)), images
+    return int(await asyncio.to_thread(exact_sim_time, world)), images
 
 
 def capture_batch_scene(world, requests: List[Tuple[str, List[int]]]) -> Optional[str]:
@@ -297,6 +343,8 @@ class TeamRuntime(ClockState):
             self.pause_to_record = False  # the clock never stops, not even to record a photo
         # A render split (vivid2.sim.cluster.RenderSplit): photos come from its render workers.
         self.render = render
+        # The oracle sensor tier (vivid2.sim.oracle.OracleTier): photos are not rendered at all.
+        self.oracle = None
         self.recorder = recorder
         self.order = {d: i for i, d in enumerate(drone_ids)}
         self.register_s = register_s
@@ -456,17 +504,22 @@ class TeamRuntime(ClockState):
 
         w = self.world
         realtime = self.timing_mode == "realtime"
-        if self.render is not None:
-            fetch = self.render.fetch_realtime if realtime else self.render.fetch
+        source = self.oracle if self.oracle is not None else self.render
+        if source is not None:
+            fetch = source.fetch_realtime if realtime else source.fetch
         else:
             fetch = realtime_fetch if realtime else lockstep_fetch
         try:
-            t_request = int(await asyncio.to_thread(w.get_sim_time))
+            t_request = int(await asyncio.to_thread(exact_sim_time, w))
             step = max(ctx._step_ns(cam) for ctx, cam in items)
             timeout = self.reply_timeout_s + self.reply_extra_s * (len(items) - 1)
             t_fetched, images = await fetch(
                 w, [(ctx._camera_topic(cam), ctx._types(cam)) for ctx, cam in items], step, self.register_s, timeout)
         except Exception as e:
+            if self.oracle is not None:  # no fallback either: running photos would be rendered ones
+                self.recorder.log("events", {"t": self.last_t_ns, "kind": "oracle_failed", "error": repr(e),
+                                             "batch": [c.drone_id for c, _ in items]})
+                raise
             if self.render is not None:
                 # Split photos have no fallback (puppets only move in batches): the drones' agents get
                 # the error, and the run ends with it.
@@ -497,7 +550,7 @@ class TeamRuntime(ClockState):
                                       return_exceptions=True)
         if realtime:  # mission time from each photo's pose to its agent getting it
             with contextlib.suppress(Exception):
-                t_done = int(await asyncio.to_thread(w.get_sim_time))
+                t_done = int(await asyncio.to_thread(exact_sim_time, w))
                 self.last_t_ns = max(self.last_t_ns, t_done)
                 for _, rec in deferred:
                     rec["latency_s"] = round(max(0, t_done - int(rec["t"])) / 1e9, 3)
@@ -544,7 +597,8 @@ class TeamRuntime(ClockState):
                 # mission seconds per wall second (lockstep: the pauses for photos count as wall time)
                 "rtf": round(mission / wall, 3) if wall > 0 and mission > 0 else None,
                 **({"latency_s": _percentiles(self.latencies)} if self.latencies else {}),
-                **({"render_wall_s": self.render.stats()} if self.render is not None else {})}
+                **({"render_wall_s": self.render.stats()} if self.render is not None else {}),
+                **({"oracle": self.oracle.stats()} if self.oracle is not None else {})}
 
 
 class SimFleetContext(FleetContext):

@@ -663,7 +663,9 @@ class RenderSplit:
                     msg["worker_time_stamp"] = msg.get("time_stamp")
                     msg["time_stamp"] = int(msg["pose_time_ns"])
                 out[i] = imgs
-        t_fetched = int(await asyncio.to_thread(world.get_sim_time))
+        from vivid2.team_runtime import exact_sim_time
+
+        t_fetched = int(await asyncio.to_thread(exact_sim_time, world))
         self.batches += 1
         self.timing["capture_s"] += time.perf_counter() - w0
         self.timing["decode_s"] += max(decoded.values(), default=0.0)

@@ -415,3 +415,28 @@ def test_real_time_photos_never_pause_and_record_their_latency(run, tmp_path):
     assert team.ledger.intervals == []
     with pytest.raises(ValueError):
         TeamRuntime(world, rec, ids, timing="fast")
+
+
+def test_a_team_s_clock_reads_share_one_request_for_a_moment_and_never_go_back(monkeypatch):
+    from vivid2 import team_runtime as tr
+
+    sim = {"t": 100, "reads": 0}
+
+    def read():
+        sim["reads"] += 1
+        return sim["t"]
+
+    world = SimpleNamespace(get_sim_time=read)
+    clock = tr.SimClock.install(world, max_age_s=0.05)
+    wall = [0.0]
+    monkeypatch.setattr(tr.time, "monotonic", lambda: wall[0])
+    assert world.get_sim_time() == 100 and [world.get_sim_time() for _ in range(50)] == [100] * 50
+    assert sim["reads"] == 1  # one request for all of them
+    sim["t"] = 180
+    wall[0] = 0.04
+    assert world.get_sim_time() == 100  # still fresh enough
+    assert tr.exact_sim_time(world) == 180 and sim["reads"] == 2  # an exact read asks now
+    wall[0] = 0.2
+    sim["t"] = 150  # a stale answer from the server never takes the clock back
+    assert world.get_sim_time() == 180 and sim["reads"] == 3
+    assert tr.exact_sim_time(SimpleNamespace(get_sim_time=lambda: 7)) == 7  # a plain world: asked directly
