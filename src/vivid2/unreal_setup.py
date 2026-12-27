@@ -148,9 +148,11 @@ def has_pilot_hooks(plugins_dir: Path) -> bool:
 
 
 # Swarms (docs/swarm.md): one CaptureBatch request for a whole photo batch, answered with binary
-# pixels, and idle camera render targets kept at 1x1 (pas.Camera.ShrinkIdleTargets). Applied after
-# the pilot hooks. Without it, photo batches use one GetImages per camera, which stalls from about
-# 8 cameras a batch.
+# pixels, and idle camera render targets kept at 1x1 (pas.Camera.ShrinkIdleTargets); the render
+# split services; and swarm flight (SwarmFly, the swarm-flight-api controller), which flies many
+# drones without holding the sim server's few request threads. Applied after the pilot hooks.
+# Without it, photo batches use one GetImages per camera, which stalls from about 8 cameras a
+# batch, and more than a few drones moving at once stall every other request.
 SWARM_HOOKS_PATCH = "patches/projectairsim-swarm-hooks.patch"
 SWARM_HOOKS_HEADER = "ProjectAirSim/Source/ProjectAirSim/Private/Swarm/SwarmCapture.h"
 
@@ -161,11 +163,13 @@ def has_swarm_hooks(plugins_dir: Path) -> bool:
 
 def swarm_hooks_version(plugins_dir: Path) -> int:
     """0 without the swarm hooks; 1 with photo batches only; 2 with the render split services too; 3
-    with compressed photos and pose times (real-time render split)."""
+    with compressed photos and pose times (real-time render split); 4 with swarm flight (SwarmFly)."""
     header = Path(plugins_dir) / SWARM_HOOKS_HEADER
     if not header.exists():
         return 0
     text = header.read_text(encoding="utf-8", errors="ignore")
+    if "SwarmFly" in text:
+        return 4
     if "pose_time_ns" in text:
         return 3
     return 2 if "SwarmSetPoses" in text else 1
@@ -408,10 +412,11 @@ def setup(
             else:  # teams of up to four don't need it
                 log(f"note: {root} lacks the swarm hooks; photo batches of 8 or more cameras stall without "
                     f"them. Apply them: git -C \"{root}\" apply \"{patch}\" (or rerun with --apply-patch)")
-        elif swarm_hooks_version(plugins) < 3:
-            log(f"note: {root} has an older version of the swarm hooks, without all of the render split "
-                f"(vivid2 run --render-cluster: real-time timing and compressed photos need version 3). Restore "
-                f"the plugin's files ({SWARM_HOOKS_PATCH} lists them) and apply the current patch.")
+        elif swarm_hooks_version(plugins) < 4:
+            log(f"note: {root} has an older version of the swarm hooks (version {swarm_hooks_version(plugins)}): "
+                f"fleets of more than four drones need swarm flight (version 4), and the render split's real-time "
+                f"timing and compressed photos need version 3. Restore the plugin's files ({SWARM_HOOKS_PATCH} "
+                f"lists them) and apply the current patch.")
         if copy_simlibs_from:
             copy_simlibs(Path(copy_simlibs_from), plugins, log)
         if not (plugins / "ProjectAirSim/SimLibs").exists():

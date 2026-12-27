@@ -187,12 +187,17 @@ def test_swarm_hooks_detected_and_their_patch_matches_the_check(tmp_path, root):
     assert '"pose_time_ns"' in patch
     (plugins / us.SWARM_HOOKS_HEADER).write_text('//   <scene>/SwarmSetPoses  robots ... "pose_time_ns"')
     assert us.swarm_hooks_version(plugins) == 3
+    # and swarm flight (version 4), with its own controller and service
+    assert "+//     Version 4 adds SwarmFly" in patch
+    assert "+++ b/unreal/Blocks/Plugins/ProjectAirSim/Source/ProjectAirSim/Private/Swarm/SwarmFlight.cpp" in patch
+    (plugins / us.SWARM_HOOKS_HEADER).write_text('//   <scene>/SwarmSetPoses ... "pose_time_ns" ... SwarmFly')
+    assert us.swarm_hooks_version(plugins) == 4
     # plugin sources only, and no private project's name
     files = [line[len("+++ b/"):] for line in patch.splitlines() if line.startswith("+++ b/")]
     assert files and all(f.startswith("unreal/Blocks/Plugins/ProjectAirSim/Source/") for f in files)
     assert "skytwin" not in patch.lower()
     state = us.setup("5.8", plugin_dir=plugins, env_dir=_env_dir(tmp_path, root), log=lambda s: None)
-    assert state["swarm_hooks"] == 3
+    assert state["swarm_hooks"] == 4
 
 
 def test_pilot_plugin_linked_enabled_kept_and_unlinked(tmp_path, root):
