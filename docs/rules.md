@@ -103,6 +103,12 @@ show what the report is about. See [damage.md](damage.md#rules).
 reference flight. Its runs are marked `"eligible": false` in `result.json` and "oracle, not
 eligible" on the scorecard, listed after the ranked stacks.
 
+**The oracle sensor tier** (`"swarm": {"sensor_tier": "oracle"}`, for big fleets) renders no
+photos: ground truth is projected from each drone's pose, and nothing but the terrain hides a
+target ([swarm.md](swarm.md#the-oracle-sensor-tier)). Only agents that read ground truth can fly
+it. Its runs record `"sensor_tier": "oracle"` in `meta.json` and in their `rules`, and are a
+track of their own: compare them with each other, not with rendered runs.
+
 ## Rules and how they are enforced
 
 | Rule | Enforced |

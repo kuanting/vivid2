@@ -1,0 +1,42 @@
+// A swarm search on VIVID 2's test map, TestYard (flat ground at height 0, 600 x 600 m; docs/swarm.md):
+// six hikers in open ground over 380 x 560 m, searched by 16 to 48 drones. Each drone takes off from
+// its own pad in a row south of the yard (fleet.layout "lanes": the middle of its own strip), searches
+// its strip and lands back on the pad, so no two drones' ways cross (the reference team's columns).
+// More than four drones fly with swarm flight (SwarmFly: swarm hooks version 4). Photos come from the
+// oracle sensor tier: not rendered, ground truth projected from each drone's pose, so only agents that
+// read ground truth fly it (coverage_gt), on its own track (docs/rules.md).
+{
+  "id": "testyard_swarm_01",
+  "mission": "forest_sar",
+  "description": "Six hikers in open ground over 380 x 560 m, clear midday; a swarm of 16, 32 or 48 drones, oracle photos.",
+  "scene": {"base": "scene_testyard.jsonc", "robot_config": "robot_vivid_quad.jsonc", "camera": "Payload", "map": "TestYard"},
+  // The pads' row, 10 m south of the search area and 90 m south of the yard's houses and debris.
+  "dut_start": {"ned": [-150, 0, -1], "yaw_deg": 0},
+  "fleet": {"size": 48, "layout": "lanes", "spacing_m": 10},
+  "swarm": {"flight": "auto", "sensor_tier": "oracle"},
+  "comms": {"latency_s": 0.1, "bandwidth_kbps": 250},
+  // 560 m east to west: strips of 35 m (16 drones) to 11.7 m (48), all wider than the 10 m pad spacing.
+  "search_area": {"polygon_ne": [[-140, -280], [240, -280], [240, 280], [-140, 280]], "altitude_m": 35, "ground_down_m": 0},
+  "targets": [
+    {"id": "Hiker1", "asset": "VIVID2_Hiker_RedJacket_LyingBack", "ned": [180, -230, 0], "yaw_deg": 35,
+     "description": "man, red jacket, dark trousers, lying on his back"},
+    {"id": "Hiker2", "asset": "VIVID2_Hiker_YellowJacket_Crouching", "ned": [200, 150, 0], "yaw_deg": 200,
+     "description": "woman, yellow rain jacket, crouching"},
+    {"id": "Hiker3", "asset": "VIVID2_Hiker_BlueHoodie_LyingFront", "ned": [-100, -200, 0], "yaw_deg": 110,
+     "description": "teenager, dark blue hoodie, lying face down"},
+    {"id": "Hiker4", "asset": "VIVID2_Hiker_GreenJacket_Crouching", "ned": [-90, 230, 0], "yaw_deg": 300,
+     "description": "man, green jacket, crouching"},
+    {"id": "Hiker5", "asset": "VIVID2_Hiker_YellowJacket_LyingSide", "ned": [150, 60, 0], "yaw_deg": 60,
+     "description": "man, yellow jacket, lying on his side"},
+    {"id": "Hiker6", "asset": "VIVID2_Hiker_RedJacket_LyingBack", "ned": [-120, 100, 0], "yaw_deg": 150,
+     "description": "woman, red jacket, lying on her back"}
+  ],
+  "target_jitter_m": 15,
+  "brief": "Six hikers are missing after a storm scattered their group over the area. Any of them may be lying down or crouching in the open. Find all six.",
+  "environment": {"time_of_day": "2026-09-28 12:00:00", "weather": {}, "wind_ned": [0, 0, 0]},
+  // A strip's lane is 380 m: about 50 s at 8 m/s, then the way home along it.
+  "limits": {"timeout_s": 360, "max_speed_mps": 8, "min_agl_m": 0.5, "geofence_margin_m": 25, "energy_budget_m": 1500,
+             "min_separation_m": 5},
+  "success": {"localization_tolerance_m": 10, "require_all_targets": true},
+  "sweep": {"fleet.size": [16, 32, 48], "seeds": 1}
+}

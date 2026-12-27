@@ -1,0 +1,9 @@
+// Swarm benchmark v1 on TestYard: testyard_swarm_01 with 16, 32 and 48 drones (docs/swarm.md). Its photos
+// come from the oracle sensor tier, so it is flown by ground-truth agents (coverage_gt) on its own
+// track. Run it once per team mode: --team central and --team dist.
+{
+  "name": "swarm_v1",
+  "sim_config_dir": "../sim_config",
+  "scenarios": ["../scenarios/swarm/testyard_swarm_01.jsonc"],
+  "weights": {"mission": 0.35, "perception": 0.15, "reasoning": 0.15, "planning": 0.10, "control": 0.05, "safety": 0.20}
+}

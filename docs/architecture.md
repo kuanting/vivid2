@@ -100,7 +100,7 @@ A drone has one search camera on a gimbal and navigation cameras (`vivid2/camera
 
 ## Teams of drones
 
-A scenario's `fleet.size` (up to 4) puts one drone per launch pad in the scene (`Drone1` to
+A scenario's `fleet.size` (up to 256) puts one drone per launch pad in the scene (`Drone1` to
 `DroneN`, the same robot config). The run then goes through `runner.execute_team_run` and
 `vivid2/team_runtime.py`:
 
@@ -124,6 +124,14 @@ A scenario's `fleet.size` (up to 4) puts one drone per launch pad in the scene (
 - **Single-drone runs are untouched:** a scenario without `fleet` takes the old path. The
   golden tests (`tests/golden/`) pin its run ids, config hashes, scene and scores, and a team
   run's config hash includes `team_runtime.FLEET_VERSION`.
+
+- **Big fleets** (more than four drones, [swarm.md](swarm.md#big-fleets-s4)):
+  - they fly with swarm flight (`vivid2/sim/swarm_flight.py`): one `SwarmFly` request gives
+    every drone its move, and one `SwarmSnapshot` a beat reports their poses and progress,
+    instead of a Project AirSim move per drone, which holds a server thread until it ends;
+  - with `"swarm": {"sensor_tier": "oracle"}` the team runtime takes photos through
+    `vivid2/sim/oracle.py` instead of the cameras: ground truth projected from each drone's
+    pose, no rendering, for agents that read ground truth.
 
 See [teams.md](teams.md) for the agent API (central `FleetAgent` and distributed
 `DistributedTeam` with the radio), scoring and the reference team.
@@ -223,7 +231,9 @@ Agent names separate the behaviours: `vlm-<model>` verifies, while
 
 `AirSimController` drives the Project AirSim Drone API. It works for both
 `simple-flight-api` and `px4-api` robot configs, because Project AirSim
-forwards move commands to PX4 over MAVLink. To fly PX4 SITL, use
+forwards move commands to PX4 over MAVLink. Big fleets use `SwarmController`
+(`vivid2/sim/swarm_flight.py`), which has the same interface and flies with
+the swarm hooks' `swarm-flight-api` controller (simple_flight only). To fly PX4 SITL, use
 `robot_vivid_quad_px4_sitl.jsonc` in the scenario's `scene.robot_config` and
 start PX4 as described in `ProjectAirSim/docs/controllers/px4/px4_sitl.md`.
 

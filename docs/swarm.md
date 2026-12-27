@@ -41,7 +41,7 @@ doesn't own.
 | S1 | Faster photos on one simulator: a batch capture service, idle cameras that hold no memory, batch captures while paused (done 2026-11-22; async readback still open). |
 | S2 | Authority and one render worker on one PC (done 2026-11-22: lockstep, team runs). |
 | S3 | Render workers on LAN PCs, compressed photos, and real-time timing (done 2026-11-23 on one PC; run with a worker on a second PC over Wi-Fi 2026-12-27). |
-| S4 | Swarm scenarios, metrics, and a cheaper "oracle" sensor tier for drones that don't need pixels. |
+| S4 | Big fleets: swarm flight (one request flies every drone), pad layouts and the reference team's columns, an "oracle" sensor tier for agents that don't need pixels, metrics that scale, and a swarm scenario (built 2026-12-27). |
 
 ## Measuring one simulator (S0)
 
@@ -596,3 +596,185 @@ photos were not.
   - with 8, the remote worker's one photo set the pace.
 - **So a much slower worker pays off only with big batches,** or with colour-only cameras. Measure a
   cluster with `bench_swarm split` before choosing its weights.
+
+## Big fleets (S4)
+
+S0 to S3 made the photos scale. S4 makes the rest scale: flying the drones, laying out their pads,
+the reference team, the photos of agents that don't look at pixels, and the metrics.
+
+### The thread wall
+
+Project AirSim's moves (`move_on_path_async`, `takeoff_async`, `land_async`,
+`move_by_velocity_async` with a duration) hold one of the sim server's threads until the drone gets
+there. There are eight of them. A probe request that takes a millisecond on an idle server waited:
+
+| Drones hovering 20 s at once | Probe request | All moves done |
+|---|---|---|
+| 8 | 20.2 s | 20 s |
+| 24 | about 20 s, three times | 63 s (in waves of 8) |
+
+So beyond eight drones the moves queue, and while they fly every other request waits too: the
+clock step, photos, poses.
+
+**Why eight.** The server runs each request's handler on the network thread that read it.
+Project AirSim's service socket is nng (1.11), and on Windows nng reads sockets on a pool of I/O
+completion threads, `min(CPUs, 8)` of them (`NNG_MAX_POLLER_THREADS`). A finished read is handed
+on synchronously, from the TCP transport to the REP protocol to the waiting request context
+(`nni_aio_finish_sync` at each step), and that context's callback is the server's `JobRunner`,
+which calls the handler. So the handler runs on the I/O thread, and nng's 16 task threads are
+never used for it. With eight moves in flight every I/O thread is inside a handler, and no socket
+in the process is read until one ends: not even another client's. Measured with 10 drones each
+hovering 15 s: all eight `nng:iocp` threads spun at full CPU, all sixteen `nng:task` threads were
+idle, and the moves ended in two waves (8, then 2) at 31 s. The same eight is why a batch of 8
+`GetImages` (each waits for its capture) stalls the clock step (Phase S0).
+
+More threads wouldn't fix it either. nng can be given more I/O threads, but a move's wait spins
+(`FunctionCaller::WaitForInterval` yields in a loop), so every move in flight burns a CPU core, and
+a hundred of them would starve the simulation.
+
+### Swarm flight (swarm hooks version 4)
+
+With swarm flight a drone's controller is `swarm-flight-api`: the same simple_flight flight
+controller, plus a path follower in the plugin that runs on the physics clock, 50 times a second
+of sim time. It is a port of simple_flight's own `MoveOnPath` follower (its lookahead and braking),
+with take-off, landing, turns, hovering, arming and disarming. Two requests fly any number of drones:
+
+- `SwarmFly` gives each listed drone its next task and returns at once (a new task replaces the
+  old one);
+- `SwarmSnapshot` (one a beat) has every drone's pose and how its task is going: pending, active,
+  done, timeout or failed.
+
+In VIVID 2, `vivid2/sim/swarm_flight.py` has `FlightHub` (one snapshot serves every drone's wait)
+and `SwarmController`, which has the reference controller's interface, so agents fly the same
+either way. One difference: a path flown with the `travel` heading is flown in one go, turning to
+each leg's bearing on the way, where the stock controller stops at every waypoint. A drone just
+spawned settles on its pad for about a second, and simple_flight refuses to take off while it
+moves, so the controller tries the take-off again for up to 5 s.
+
+The scenario's `"swarm": {"flight": ...}` chooses:
+
+- `auto` (the default): swarm flight for fleets of more than four, stock moves up to four, as before;
+- `swarm`: always swarm flight;
+- `stock`: always stock moves.
+
+Swarm flight needs a build with the swarm hooks at version 4 (`patches/projectairsim-swarm-hooks.patch`;
+`vivid2 unreal setup` says when a build is older). A run with swarm flight records `"flight": "swarm"`
+in `meta.json`.
+
+**It flies like the stock moves.** Four drones flew the same survey path both ways (ForestSAR, a
+lawnmower of 100 m legs 30 m apart at 6 m/s, 40 m above the highest ground, lockstep in 100 ms steps):
+
+| | Swarm flight | Stock moves |
+|---|---|---|
+| Real-time factor | 0.991 | 0.989 |
+| Distance from the path: p50 / p95 / max | 0.45 / 1.25 / 2.11 m | 0.45 / 1.23 / 2.06 m |
+| End point error: median / max | 0.88 / 0.99 m | 1.02 / 1.23 m |
+
+The two tracks stayed within 0.80 m of each other at the same sim time (0.66 m median).
+
+**It scales.** Fleets on TestYard flew that path together, starting in the air 45 m up, in lockstep
+100 ms steps on the RTX 5090 Laptop. Each step's probe request measures how long anything else waits:
+
+| Drones | Real-time factor | Paths done | Probe: median / max | Snapshot (median) |
+|---|---|---|---|---|
+| 32 | 0.92 | 32 of 32 | 3 / 6 ms | 2 ms |
+| 64 | 0.87 | 64 of 64 | 7 / 12 ms | 4 ms |
+| 128 | 0.64 | 128 of 128 | 20 / 31 ms | 11 ms |
+
+Every drone ended within 0.97 m of its last waypoint. At 128 drones the physics sets the pace (every drone's
+physics and flight controller, every 3 ms step, on the one game thread), not the requests.
+
+**Stock moves can stop a paused clock for good.** The same test with 16 drones on stock moves never
+got going. Each drone's move was sent while the clock was paused, held a server thread, and could
+only end once the clock ran; so the request to run the clock found no thread left, and nothing moved
+again (stopped after 16 minutes). Any eight moves sent while paused would do this. Four drones on
+stock moves worked (above). That is why fleets of
+more than four fly with swarm flight unless the scenario says otherwise.
+
+A first try on ForestSAR took off from a 12 m grid of pads in the forest, and drones there flew into
+the birches. Where the pads are is the scenario's job, next.
+
+### Pads and the reference team's columns
+
+`fleet.size` goes up to 256, and `fleet.layout` places the pads:
+
+- `grid` (the default): up to four drones as before, more on a near-square grid around `dut_start`,
+  `spacing_m` apart;
+- `lanes`: the search area is cut into one west-east strip per drone, and each drone's pad is in the
+  middle of its own strip, on `dut_start`'s north (the strips must be at least `spacing_m` wide);
+- `ring`: a circle, the first pad due north.
+
+The reference team (`coverage_gt` and friends with `--team`) reaches its strips over transit layers,
+one per drone, which would put 64 drones 450 m up. So teams of more than four fly in **columns**:
+each drone's pad must be in its own strip (`lanes`), and the drone climbs, searches and lands inside
+that strip. No two drones' ways cross at any size. Before a closer look a drone waits until no
+teammate is within a layer (`min_separation_m` + 2 m) of the spot, and it tells its position only
+to the two drones beside it (a broadcast to everyone would grow with the square of the team). The
+team refuses to start if a pad is out of its strip or if two strips' lanes are closer than a layer.
+
+### The oracle sensor tier
+
+A team of a hundred drones photographing every second needs more GPU frames than a few PCs render.
+An agent that reads ground truth (the reference oracle, [rules.md](rules.md)) doesn't look at the
+pixels, so with `"swarm": {"sensor_tier": "oracle"}` its photos are not rendered
+(`vivid2/sim/oracle.py`):
+
+- a photo takes the same capture step of mission time as a rendered one;
+- the camera's pose is the drone's pose, with the camera's mount and gimbal;
+- every target whose box (0.6 × 0.6 × 1.7 m) is in the image gets a ground-truth entry, as with the
+  simulator's annotations. Half the box's pixels in the image count as visible, so the usual pixel
+  threshold decides. A target the terrain hides (on the line of sight, over the elevation model)
+  has none;
+- trees, buildings, fog and the dark hide nothing, and distractors, fires and clues are not seen.
+
+So the oracle tier is an upper bound, on its own track: only agents that read ground truth can fly
+it, and its runs record `"sensor_tier": "oracle"` (in `meta.json` and its `rules`). It skips the
+exposure settling and segmentation setup, which take real photos with each drone. Frames are
+recorded as usual, with no image and no depth (`gt_version` 2: pixels, no contrast).
+
+### The team's clock
+
+Every read of Project AirSim's clock is a blocking request (about 4 ms), and a team's agents read
+it all the time. In a 48-drone run they read it 12,054 times in 140 s: 44 s blocked on the event
+loop all the agents share. So they missed two photo beats in three (20 batches where there should
+have been about 60). A team run now asks the simulator at most once every 20 ms of wall time and
+shares the answer (`team_runtime.SimClock`); a batch's own times are still read exactly. The same
+run then read the clock 546 times and kept its 1 s beat: 47 batches, 2,155 photos. This changes
+team runs' config hashes (`FLEET_VERSION` 3).
+
+### Metrics that scale
+
+- The closest approach between drones is computed for all pairs at once.
+- Coverage tests only the cells each photo can reach: a bounding box, or for a tilted camera the
+  range out to which a person can be resolved. The result is the same as testing every cell.
+- Each drone's first find (`team.per_drone.<id>.first_find_s` and `finds`) is in the team section.
+
+### A swarm scenario
+
+`scenarios/swarm/testyard_swarm_01.jsonc` (campaign `campaigns/swarm_v1.jsonc`) has six hikers in
+open ground over 380 × 560 m of TestYard. Teams of 16, 32 and 48 drones search it from a row of
+pads south of the yard (`lanes`), with swarm flight and oracle photos:
+
+```
+vivid2 run --campaign campaigns/swarm_v1.jsonc --agent coverage_gt --team central
+```
+
+**Results (2026-12-27):** `coverage_gt` with the swarm4 test build on the RTX 5090 Laptop, seed 0.
+The central and distributed teams gave the same results (central shown):
+
+| Drones | Found | All found at | Mission | Wall time | Real-time factor | Photos | Closest approach |
+|---|---|---|---|---|---|---|---|
+| 16 | 6 of 6 | 59.3 s | 133 s | 136 s | 0.98 | 718 | 34.1 m |
+| 32 | 6 of 6 | 59.4 s | 133 s | 142 s | 0.94 | 1,442 | 17.5 m |
+| 48 | 6 of 6 | 59.3 s | 133 s | 143 s | 0.94 | 2,155 | 11.7 m |
+
+- Every run had no collisions, no separation violations and no failed moves, and every drone came
+  home. Every drone kept the 1 s photo beat (46 to 49 batches a run).
+- The oracle photos took 0.1 s of wall time in a whole run.
+- The distributed 48-drone team sent 2,512 messages (3,892 deliveries). Broadcasting every
+  position to everyone would have been about 300,000 deliveries.
+- **The find time doesn't fall with team size here.** Above about 12 drones each drone flies a
+  single 380 m lane (the camera sees 59 m across from 35 m up), so the northernmost hiker sets the
+  time. The scenario tests that a big team flies safely and keeps real time; a team-scaling
+  benchmark for 48 drones needs an area about 2.3 km wide (47 m of lane spacing per drone), larger
+  than TestYard's 600 m ground.
