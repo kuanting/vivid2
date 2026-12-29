@@ -760,7 +760,8 @@ class SearchAgent(LowFlightMixin, Agent):
             ctx.log("decisions", {"t": frame.t_ns, "frame_id": frame.frame_id, "layer": "damage_mapper", "output": rec,
                                   "latency_s": usage.latency_s, "input_tokens": usage.input_tokens,
                                   "output_tokens": usage.output_tokens, "cost_usd": usage.cost_usd,
-                                  "model": usage.model, "response_s": round(ctx.elapsed_s() - t0, 3)})
+                                  "model": usage.model, "response_s": round(ctx.elapsed_s() - t0, 3),
+                                  **usage.extras()})
         for r in reports:
             ctx.report_damage(r)
 
@@ -1140,9 +1141,8 @@ def decision_record(frame: Frame, assessment: Assessment, usage: UsageStats) -> 
         "t": frame.t_ns, "frame_id": frame.frame_id, "layer": "reasoner", "output": out,
         "latency_s": usage.latency_s, "input_tokens": usage.input_tokens,
         "output_tokens": usage.output_tokens, "cost_usd": usage.cost_usd, "model": usage.model,
+        **usage.extras(),
     }
-    if usage.fallback:
-        rec["fallback"] = True
     return rec
 
 

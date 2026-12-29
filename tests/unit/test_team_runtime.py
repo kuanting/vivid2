@@ -281,19 +281,26 @@ def test_thinking_while_another_drone_s_photo_pauses_the_clock_is_charged(run, t
         slept.append(s)
 
     b.sleep = fake_sleep
+    step = world.t
 
     def model():  # 0.2 s of thinking; the clock is paused for about 0.1 s of it
+        team.photo_pause(world)
         team.ledger.paused()
         time.sleep(0.1)
         team.ledger.resumed()
+        team.photo_resume(world)
+        t0 = time.monotonic()
         time.sleep(0.1)
+        world.t = step + int((time.monotonic() - t0) * 1e9)
         return "answer"
 
     assert asyncio.run(b.think(model)) == "answer"
     assert len(slept) == 1 and slept[0] == pytest.approx(0.1, abs=0.04)
-    assert asyncio.run(b.think(lambda: 7)) == 7 and len(slept) == 1  # no pause, nothing to charge
-    st = team.think_stats["Drone2"]
-    assert st["calls"] == 2 and st["paused_s"] == pytest.approx(slept[0])
+    st = team.think_record()["Drone2"]
+    assert st["calls"] == 1 and st["added_s"] == pytest.approx(slept[0], abs=1e-3)
+    assert st["paused_s"] == pytest.approx(slept[0], abs=0.04) and st["clock_rate"] is None
+    team.timing_mode = "realtime"  # depends on the machines by design: nothing is added
+    assert asyncio.run(b.think(lambda: time.sleep(0.05) or 7)) == 7 and len(slept) == 1
     rec.close()
 
 
@@ -464,3 +471,37 @@ def test_a_team_s_clock_reads_share_one_request_for_a_moment_and_never_go_back(m
     sim["t"] = 150  # a stale answer from the server never takes the clock back
     assert world.get_sim_time() == 180 and sim["reads"] == 3
     assert tr.exact_sim_time(SimpleNamespace(get_sim_time=lambda: 7)) == 7  # a plain world: asked directly
+
+
+def test_a_drone_waiting_out_a_busy_api_holds_the_clock_and_is_not_charged_for_it(run, tmp_path):
+    from vivid2.runner import RunClockHold
+    from vivid2.stack.base import UsageStats
+    from vivid2.vlm import retry
+
+    world, rec, team, (a, b) = _team(run, tmp_path)
+    slept = []
+
+    async def fake_sleep(s):
+        slept.append(s)
+
+    b.sleep = fake_sleep
+    tries = []
+
+    def attempt():
+        tries.append(1)
+        if len(tries) == 1:
+            raise retry.TransientVLMError("API error 429: rate limited")
+        return {"ok": 1}, UsageStats(latency_s=0.0)
+
+    def model():
+        return retry.call_with_retries(attempt, retry.RetryPolicy(first_delay_s=0.05))
+
+    with retry.clock_hold(RunClockHold(world, team, rec, team.ledger)):
+        out, usage = asyncio.run(b.think(model))
+    rec.close()
+    assert out == {"ok": 1} and usage.retries == 1
+    assert world.calls == ["pause", "resume"]  # held for the backoff and the second attempt
+    assert [h[2] for h in team.ledger.holds] == ["Drone2"]
+    assert sum(slept) < 0.03  # its own hold is not charged back (another drone's would be)
+    events = RunLog.load(tmp_path / "team")["events"]
+    assert [(e["kind"], e["drone"], e["answered"]) for e in events] == [("api_hold", "Drone2", True)]

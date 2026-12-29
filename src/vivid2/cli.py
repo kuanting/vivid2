@@ -3,6 +3,8 @@
     vivid2 list-scenarios campaigns/smoke.jsonc
     vivid2 run --campaign campaigns/smoke.jsonc --agent coverage_gt
     vivid2 run --campaign campaigns/smoke.jsonc --agent vlm --vlm anthropic
+    vivid2 run --campaign campaigns/smoke.jsonc --agent vlm --vlm openai --vlm-model gpt-6.2-sol
+    vivid2 run --campaign campaigns/smoke.jsonc --agent vlm --vlm gemini --vlm-model gemini-3.8-flash
     vivid2 run --campaign campaigns/smoke.jsonc --agent vlm --vlm local --vlm-model Qwen/Qwen2.5-VL-7B-Instruct
     vivid2 run --campaign campaigns/blocks_v0.1.jsonc --agent survey --frame-bank rgb
     vivid2 run --campaign campaigns/forest_smoke.jsonc --agent coverage_gt --view
@@ -120,10 +122,13 @@ def _add_yolo_args(s) -> None:
 
 
 def _add_vlm_args(s) -> None:
-    s.add_argument("--vlm", choices=["anthropic", "local"])
+    s.add_argument("--vlm", choices=["anthropic", "openai", "gemini", "local"],
+                   help="anthropic (Claude, default), openai (GPT), gemini, or local (an OpenAI-compatible server)")
     s.add_argument("--vlm-model")
     s.add_argument("--vlm-base-url")
-    s.add_argument("--vlm-effort", choices=["low", "medium", "high", "xhigh", "max"])
+    s.add_argument("--vlm-effort", choices=["none", "minimal", "low", "medium", "high", "xhigh", "max"],
+                   help="thinking effort, default low: Claude's effort, OpenAI's reasoning effort, Gemini's "
+                        "thinking level (each model accepts only some of these)")
     s.add_argument("--vlm-point-format", choices=["norm1000", "pixels"],
                    help="local VLMs: how the model writes the target point (Qwen-VL tends to use pixels)")
     s.add_argument("--vlm-cache", help="JSONL cache of VLM answers")

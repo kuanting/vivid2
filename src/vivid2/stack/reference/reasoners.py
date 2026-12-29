@@ -1,6 +1,7 @@
 """Reference reasoning layers: a VLM reasoner and a no-VLM threshold baseline."""
 from __future__ import annotations
 
+import contextvars
 from concurrent.futures import ThreadPoolExecutor
 from importlib import resources
 from typing import Any, Dict, List, Tuple
@@ -94,9 +95,12 @@ class VLMReasoner(Reasoner):
         note = camera_note(frame)
         if len(views) == 1:
             return self._ask(views[0], 1, 0, detections, mission, focused, note)
+        # Each tile runs in a copy of this thread's context, so a held clock knows whose call it is
+        # (vivid2.vlm.retry.HOLD_OWNER).
+        jobs = [(contextvars.copy_context(), i, v) for i, v in enumerate(views)]
         with ThreadPoolExecutor(max_workers=len(views)) as pool:
-            answers = list(pool.map(lambda iv: self._ask(iv[1], len(views), iv[0], detections, mission, note=note),
-                                    enumerate(views)))
+            answers = list(pool.map(lambda j: j[0].run(self._ask, j[2], len(views), j[1], detections, mission,
+                                                       note=note), jobs))
         return merge_tile_assessments(answers)
 
 
@@ -136,6 +140,8 @@ def merge_tile_assessments(answers: List[Tuple[Assessment, UsageStats]]) -> Tupl
         cost_usd=sum(u.cost_usd for _, u in answers),
         model=next((u.model for _, u in answers if u.model), ""),
         fallback=any(u.fallback for _, u in answers),
+        retries=sum(u.retries for _, u in answers),
+        retry_wait_s=max(u.retry_wait_s for _, u in answers),
     )
     ok = [(i, a) for i, (a, _) in enumerate(answers) if "error" not in a.raw]
     if not ok:

@@ -38,6 +38,14 @@ def make_vlm(opts: Dict[str, Any], closed_loop: bool = False):
         from vivid2.vlm.anthropic_provider import DEFAULT_MODEL, AnthropicVLM
 
         inner = AnthropicVLM(model=opts.get("vlm_model") or DEFAULT_MODEL, effort=opts.get("vlm_effort", "low"))
+    elif kind == "openai":
+        from vivid2.vlm.openai_provider import DEFAULT_MODEL, OpenAIVLM
+
+        inner = OpenAIVLM(model=opts.get("vlm_model") or DEFAULT_MODEL, effort=opts.get("vlm_effort", "low"))
+    elif kind == "gemini":
+        from vivid2.vlm.gemini_provider import DEFAULT_MODEL, GeminiVLM
+
+        inner = GeminiVLM(model=opts.get("vlm_model") or DEFAULT_MODEL, effort=opts.get("vlm_effort", "low"))
     elif kind == "local":
         from vivid2.vlm.openai_compat import OpenAICompatVLM
 

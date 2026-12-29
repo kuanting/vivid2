@@ -35,11 +35,17 @@ model offline; see [Comparing VLMs on identical frames](getting_started.md#compa
 Ollama, use `--vlm-base-url http://localhost:11434/v1`, and add
 `--vlm-point-format pixels` if the model answers with pixel coordinates.
 
+Claude, GPT and Gemini are built in: `--vlm anthropic`, `--vlm openai`, `--vlm gemini`
+(see [Claude, GPT and Gemini on the same footing](getting_started.md#claude-gpt-and-gemini-on-the-same-footing)).
+
 For anything else, subclass `vivid2.vlm.base.VLMProvider` and implement
 `query(images, prompt, schema, system) -> (dict, UsageStats)`. Images arrive as
 JPEG bytes (or BGR arrays); send them as they are. Override `fingerprint()` to
 add every setting that changes the answers, because it keys the record/replay
-cache.
+cache. Turn the SDK's own retries off and wrap one API call in
+`vivid2.vlm.retry.call_with_retries`, raising `TransientVLMError` for a rate limit,
+an overload or a lost connection: it is then retried with the mission clock held
+(see the built-in providers). `UsageStats.latency_s` must be that one call's time.
 
 ## Full custom agent
 
@@ -100,8 +106,8 @@ Subclass `vivid2.stack.base.Agent` and implement `async run(ctx)`. Use:
   time, and whether the mission is over (the time limit, or with a link,
   everyone found).
 - `await ctx.think(fn, *args)`: run your model (a function, in a worker thread, or a
-  coroutine function) and return its answer. Thinking takes mission time; in a team, `think`
-  also charges the time the clock stood still for other drones' photos.
+  coroutine function) and return its answer. Thinking takes mission time: as much as the
+  call took, even if a photo paused the clock meanwhile.
 - `await ctx.sleep(seconds)`: wait in mission time. Pace your agent with this
   and `ctx.elapsed_s()`, not `asyncio.sleep` or the wall clock. VIVID 2 pauses
   the simulator while it records each frame, so wall time runs ahead of mission

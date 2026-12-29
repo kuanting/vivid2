@@ -76,6 +76,8 @@ def reasoning_metrics(log: RunLog, layer: str = "reasoner") -> Optional[Dict[str
     else:
         f1 = 2 * precision * recall / (precision + recall) if precision + recall else 0.0
     scored = tp + fp + tn + fn
+    api_retries = int(sum(r.get("retries", 0) for r in recs))
+    api_lost = sum(str(r["output"].get("error", "")).startswith("API unavailable") for r in recs)
     return {
         "decisions": len(recs),
         "errors": errors,
@@ -101,4 +103,7 @@ def reasoning_metrics(log: RunLog, layer: str = "reasoner") -> Optional[Dict[str
         "cost_usd": float(sum(r.get("cost_usd", 0.0) for r in recs)),
         "models": sorted({r.get("model", "") for r in recs}),
         "fallback_decisions": int(sum(bool(r.get("fallback")) for r in recs)),
+        # The API, not the model: retried calls (no mission time: vivid2.vlm.retry), and answers it lost
+        **({"api_retries": api_retries} if api_retries else {}),
+        **({"api_unavailable": api_lost} if api_lost else {}),
     }

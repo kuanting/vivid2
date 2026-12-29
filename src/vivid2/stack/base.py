@@ -106,6 +106,17 @@ class UsageStats:
     cost_usd: float = 0.0
     model: str = ""  # the model that served the reply (may differ from the one requested)
     fallback: bool = False  # True when a server-side refusal fallback answered
+    retries: int = 0  # attempts the API failed before this answer (rate limit, overload: vivid2.vlm.retry)
+    retry_wait_s: float = 0.0  # wall seconds waited between them, with the mission clock held
+
+    def extras(self) -> Dict[str, Any]:
+        """Keys a decision record adds only when they apply (a fallback answered, the API was retried)."""
+        out: Dict[str, Any] = {}
+        if self.fallback:
+            out["fallback"] = True
+        if self.retries:
+            out.update(retries=self.retries, retry_wait_s=self.retry_wait_s)
+        return out
 
 
 @dataclass
@@ -412,9 +423,9 @@ class MissionContext(abc.ABC):
         """Run the stack's own computation (a model call, a detector) and return its result.
 
         ``fn`` is a function, run in a worker thread, or a coroutine function. Thinking takes
-        mission time: the drone flies on meanwhile. In a team, another drone's photo pauses the
-        simulator while it is recorded; ``think`` charges that pause back in mission time, so a
-        model does not think for free while the clock stands still. Run models through it.
+        mission time: the drone flies on meanwhile. If the clock stood still for a photo or ran
+        slower than real time, the runner adds the mission time still owed before it returns the
+        answer, so a model costs the same on every simulator PC. Run models through it.
         """
         if asyncio.iscoroutinefunction(fn):
             return await fn(*args, **kwargs)

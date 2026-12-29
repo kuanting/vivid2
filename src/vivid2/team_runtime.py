@@ -12,8 +12,8 @@ cameras'), all photos recorded paused, one resume. Live on an RTX 5090 laptop
 several cameras at once (``get_frames``) takes them the same way, with ``lockstep_fetch``.
 
 While one drone's photo pauses the clock, the other drones' models may still be computing in
-their threads. ``SimMissionContext.think`` charges that paused time back in mission time, from
-the ledger of pauses kept here, so nobody thinks for free while the clock stands still.
+their threads. ``SimMissionContext.think`` adds the mission time a call is still owed, so nobody
+thinks for free while the clock stands still; the ledger of pauses kept here records why.
 
 Real-time timing (``vivid2 run --timing realtime``) never pauses: a batch asks for each camera's
 next capture while the drones fly on, and recording costs mission time too. Each photo is stamped
@@ -25,6 +25,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import re
+import threading
 import time
 from typing import Any, Awaitable, Callable, Dict, List, Optional, Tuple
 
@@ -100,14 +101,122 @@ class ClockState:
         self.pause_to_record = True  # off if the simulator's clock cannot pause (logged once)
         self.capture_step_ns = int(0.25e9)  # set from the camera's capture-interval by the runner
         self.stop = False
+        # Who has the clock paused: photos (lockstep) and model calls waiting out a busy API
+        # (vivid2.vlm.retry, from worker threads). It runs again when the last of them is done. A
+        # command that needs it running (a gimbal move) and a hold never overlap.
+        self._pause_lock = threading.Lock()
+        self._photo_pauses = 0
+        self._holds = 0
+        self._commands = 0
+        self._held_since: Optional[float] = None
+        self._held_total = 0.0
+        self.pauses = 0  # how often the clock was asked to stop, for photos and holds
+        self.think_stats: Dict[str, Dict[str, float]] = {}  # by drone (``thought``)
+
+    def is_paused(self) -> bool:
+        return bool(self._photo_pauses or self._holds)
+
+    def thought(self, drone: str, wall_s: float, mission_s: float, added_s: float, unpaused: bool) -> None:
+        """Count a model call: its wall time (less its own holds), the mission time that passed
+        meanwhile and the mission time added to make up the difference. ``unpaused``: nothing stopped
+        the clock during it, so it shows how fast the clock runs on this machine."""
+        st = self.think_stats.setdefault(drone, {"calls": 0, "wall_s": 0.0, "mission_s": 0.0, "added_s": 0.0,
+                                                 "unpaused_wall_s": 0.0, "unpaused_mission_s": 0.0})
+        st["calls"] += 1
+        st["wall_s"] += wall_s
+        st["mission_s"] += mission_s
+        st["added_s"] += added_s
+        if unpaused:
+            st["unpaused_wall_s"] += wall_s
+            st["unpaused_mission_s"] += mission_s
+
+    def think_record(self) -> Dict[str, Dict[str, Any]]:
+        """``meta.json`` ``think``, by drone. ``clock_rate``: mission seconds per wall second over the
+        calls nothing paused (1.0 = real time); None if there were none."""
+        out: Dict[str, Dict[str, Any]] = {}
+        for drone, st in self.think_stats.items():
+            wall = st["unpaused_wall_s"]
+            out[drone] = {**{k: round(st[k], 3) for k in ("calls", "wall_s", "mission_s", "added_s", "paused_s") if k in st},
+                          "clock_rate": round(st["unpaused_mission_s"] / wall, 3) if wall > 0 else None}
+        return out
+
+    def photo_pause(self, world) -> None:
+        """Pause for a photo (blocking: call it in a thread)."""
+        with self._pause_lock:
+            self.pauses += 1
+            world.pause()
+            self._photo_pauses += 1
+
+    def photo_resume(self, world) -> None:
+        """A photo is done: the clock runs again unless a hold still has it."""
+        with self._pause_lock:
+            self._photo_pauses = max(0, self._photo_pauses - 1)
+            if not self._photo_pauses and not self._holds:
+                world.resume()
+
+    def hold(self, world, poll_s: float = 0.05) -> bool:
+        """Hold the clock for a model call waiting out a busy API (blocking, from a worker thread).
+        False if this clock cannot pause."""
+        if not self.pause_to_record:
+            return False
+        while True:
+            with self._pause_lock:
+                if not self._commands:
+                    self.pauses += 1
+                    if not self._holds and not self._photo_pauses:
+                        world.pause()
+                    self._holds += 1
+                    if self._holds == 1:
+                        self._held_since = time.monotonic()
+                    return True
+            time.sleep(poll_s)  # a gimbal move in progress needs the clock running
+
+    def unhold(self, world) -> None:
+        with self._pause_lock:
+            self._holds = max(0, self._holds - 1)
+            if self._holds:
+                return
+            if self._held_since is not None:
+                self._held_total += time.monotonic() - self._held_since
+                self._held_since = None
+            if not self._photo_pauses:
+                world.resume()
+
+    def held_wall_s(self) -> float:
+        """Wall seconds the clock has been held for model calls this run."""
+        since = self._held_since
+        return self._held_total + (time.monotonic() - since if since is not None else 0.0)
+
+    @contextlib.asynccontextmanager
+    async def command(self):
+        """Send a command that needs the clock running (a gimbal move): waits for any hold to end."""
+        while True:
+            if self._pause_lock.acquire(blocking=False):  # never block the event loop on a pause request
+                try:
+                    if not self._holds:
+                        self._commands += 1
+                        break
+                finally:
+                    self._pause_lock.release()
+            await asyncio.sleep(0.05)
+        try:
+            yield
+        finally:
+            with self._pause_lock:
+                self._commands -= 1
 
 
 class PauseLedger:
-    """Wall-clock intervals during which the simulator was paused."""
+    """Wall-clock intervals during which the simulator was paused: for photos, and held by a drone's
+    model call waiting out a busy API (``hold_started``, from worker threads)."""
 
     def __init__(self):
         self.intervals: List[Tuple[float, float]] = []
         self._since: Optional[float] = None
+        self.holds: List[Tuple[float, float, Optional[str]]] = []  # (start, end, drone), in end order
+        self._open: Dict[int, Tuple[float, Optional[str]]] = {}
+        self._next = 0
+        self._lock = threading.Lock()
 
     def paused(self) -> None:
         if self._since is None:
@@ -115,19 +224,51 @@ class PauseLedger:
 
     def resumed(self) -> None:
         if self._since is not None:
-            self.intervals.append((self._since, time.monotonic()))
+            with self._lock:
+                self.intervals.append((self._since, time.monotonic()))
             self._since = None
 
-    def overlap(self, a: float, b: float) -> float:
-        """Paused wall seconds within [a, b]."""
-        total = 0.0
-        if self._since is not None:
-            total += max(0.0, b - max(a, self._since))
-        for s, e in reversed(self.intervals):
-            if e <= a:
-                break
-            total += max(0.0, min(b, e) - max(a, s))
-        return total
+    def hold_started(self, owner: Optional[str]) -> int:
+        with self._lock:
+            self._next += 1
+            self._open[self._next] = (time.monotonic(), owner)
+            return self._next
+
+    def hold_ended(self, key: int) -> None:
+        with self._lock:
+            start, owner = self._open.pop(key)
+            self.holds.append((start, time.monotonic(), owner))
+
+    def overlap(self, a: float, b: float, exclude: Optional[str] = None) -> float:
+        """Paused wall seconds within [a, b], less the time ``exclude``'s own holds had the clock
+        (that drone is charged its answer's time in full when the hold ends: vivid2.vlm.retry)."""
+        mine: List[Tuple[float, float]] = []
+        spans: List[Tuple[float, float]] = []
+        with self._lock:
+            if self._since is not None:
+                spans.append((self._since, b))
+            for s, e in reversed(self.intervals):
+                if e <= a:
+                    break
+                spans.append((s, e))
+            held = [(s, e, o) for s, e, o in reversed(self.holds)] + [(s, b, o) for s, o in self._open.values()]
+        for s, e, o in held:
+            if e > a:
+                (mine if exclude is not None and o == exclude else spans).append((s, e))
+        if not mine:
+            return _measure(spans, a, b)
+        return _measure(spans + mine, a, b) - _measure(mine, a, b)
+
+
+def _measure(spans: List[Tuple[float, float]], a: float, b: float) -> float:
+    """Length of the union of ``spans`` within [a, b]."""
+    total, end = 0.0, a
+    for s, e in sorted((max(a, s), min(b, e)) for s, e in spans):
+        if e <= s or e <= end:
+            continue
+        total += e - max(s, end)
+        end = e
+    return total
 
 
 class LockstepFailed(Exception):
@@ -353,7 +494,6 @@ class TeamRuntime(ClockState):
         self.ledger = PauseLedger()
         self.frame_owner: Dict[int, str] = {}
         self.last_pos: Dict[str, Any] = {}  # each drone's newest position (trajectory poller)
-        self.think_stats: Dict[str, Dict[str, float]] = {}
         self.batches = 0
         self.max_batch = 0
         self._pending: List[Tuple[Any, List[str], asyncio.Future]] = []  # (drone context, cameras, future)
@@ -425,7 +565,7 @@ class TeamRuntime(ClockState):
                 await self._cmd_idle.wait()
             while self._pending:
                 if not paused and self.timing_mode == "lockstep":
-                    await asyncio.to_thread(self.world.pause)
+                    await asyncio.to_thread(self.photo_pause, self.world)
                     self.ledger.paused()
                     paused = True
                 await self._wake_due()
@@ -468,7 +608,7 @@ class TeamRuntime(ClockState):
         finally:
             if paused:
                 with contextlib.suppress(Exception):
-                    await asyncio.to_thread(self.world.resume)
+                    await asyncio.to_thread(self.photo_resume, self.world)
                 self.ledger.resumed()
             self._runner = None
             self._batch_idle.set()
@@ -586,7 +726,8 @@ class TeamRuntime(ClockState):
     async def command_gate(self):
         """Hold photo batches off while a command that needs the clock running is sent (a gimbal move).
 
-        The camera renders its new pose only while the simulator runs.
+        The camera renders its new pose only while the simulator runs (nor may a model call's hold
+        pause it meanwhile: ``ClockState.command``).
         """
         self._events()
         while self._runner is not None:
@@ -595,7 +736,8 @@ class TeamRuntime(ClockState):
         self._cmd_active += 1
         self._cmd_idle.clear()
         try:
-            yield
+            async with self.command():
+                yield
         finally:
             self._cmd_active -= 1
             if not self._cmd_active:
@@ -659,13 +801,15 @@ class TeamAgentError(RuntimeError):
 
 
 async def run_tasks(named: Dict[str, Awaitable[Any]], elapsed_s: Callable[[], float], hard_s: float,
-                    wall_factor: float, stop_when: Callable[[], bool] = lambda: False) -> bool:
+                    wall_factor: float, stop_when: Callable[[], bool] = lambda: False,
+                    held_s: Callable[[], float] = lambda: 0.0) -> bool:
     """Run every agent coroutine (one per drone, or one for the team); True if stopped at ``hard_s``
     or by ``stop_when()`` (a drone crashed, or the control team has everyone found).
 
     Mission time, like ``runner.run_agent``; a wall-clock limit (``wall_factor`` x) still catches a
-    simulator that stops answering. The first agent error cancels the others and is raised as a
-    TeamAgentError naming its drone.
+    simulator that stops answering; it is extended by the time the clock was held for a busy API
+    (``held_s``). The first agent error cancels the others and is raised as a TeamAgentError naming
+    its drone.
     """
     tasks = {asyncio.ensure_future(c): who for who, c in named.items()}
     wall_end = time.monotonic() + wall_factor * hard_s
@@ -676,7 +820,7 @@ async def run_tasks(named: Dict[str, Awaitable[Any]], elapsed_s: Callable[[], fl
                 who = tasks.pop(t)
                 if not t.cancelled() and t.exception() is not None:
                     raise TeamAgentError(who, t.exception()) from t.exception()
-            if tasks and (stop_when() or elapsed_s() > hard_s or time.monotonic() > wall_end):
+            if tasks and (stop_when() or elapsed_s() > hard_s or time.monotonic() - held_s() > wall_end):
                 return True
         return False
     finally:

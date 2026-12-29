@@ -136,7 +136,8 @@ msg = await ctx.radio.recv(timeout_s=5.0)   # waits in mission time
 - **Thinking takes mission time, as for one drone. Run models through `await ctx.think(fn, ...)`.**
   - While one drone's photo is recorded the clock stands still, but other drones' models keep
     computing in their threads.
-  - `think` charges that paused time back, so no drone thinks for free.
+  - `think` adds the mission time still owed, so no drone thinks for free. With `--timing realtime`
+    nothing is added.
   - Code that blocks the event loop stalls every drone: keep heavy work in `think`.
 - **Shared detector (known limit):** the reference YOLO detector serves all drones from one
   GPU, one frame at a time. A drone waiting for it loses mission time, which is fair for a
@@ -220,7 +221,8 @@ frames, and write `comms.jsonl`.
 - `fleet` (every drone's id and pad);
 - `team` (mode, size, pad centre);
 - `comms` (the radio used);
-- `think` (per drone: thinking calls, wall seconds, paused seconds charged back);
+- `think` (per drone, as for one drone ([architecture.md](architecture.md)), plus `paused_s`: wall
+  seconds other drones' photos and holds paused during its calls);
 - `frame_timing.batches` and `max_batch`.
 
 `start_ned` is Drone1's pad.

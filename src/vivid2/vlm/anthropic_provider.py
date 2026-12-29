@@ -5,6 +5,9 @@ Credentials resolve the standard SDK way (ANTHROPIC_API_KEY, or an
 so the reply is guaranteed-valid JSON for the given schema. Server-side
 refusal fallbacks are enabled by default so a policy decline on one model is
 retried on another inside the same call.
+
+The SDK's own retries are off: a rate limit or an overloaded server is retried by
+``vivid2.vlm.retry`` with the mission clock held, so it costs no mission time.
 """
 from __future__ import annotations
 
@@ -14,17 +17,21 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from vivid2.stack.base import UsageStats
 from vivid2.vlm.base import ImageInput, VLMError, VLMProvider, encode_jpeg
+from vivid2.vlm.retry import TransientVLMError, call_with_retries, is_transient_status, retry_after_s
 
 # USD per 1M tokens (input, output) at Anthropic first-party rates; used only
 # for the cost column of reports. Haiku 5.5 is the <=100K-token prompt rate.
 PRICES = {
+    "claude-fable-5-2": (8.0, 40.0),
     "claude-fable-5-1": (10.0, 50.0),
     "claude-fable-5": (10.0, 50.0),
+    "claude-opus-5-6": (4.0, 20.0),
     "claude-opus-5-5": (4.0, 20.0),
     "claude-opus-5": (5.0, 25.0),
     "claude-opus-4-8": (5.0, 25.0),
     "claude-opus-4-7": (5.0, 25.0),
     "claude-opus-4-6": (5.0, 25.0),
+    "claude-sonnet-5-6": (2.0, 10.0),
     "claude-sonnet-5-5": (2.0, 10.0),
     "claude-sonnet-5": (2.0, 10.0),
     "claude-sonnet-4-6": (3.0, 15.0),
@@ -47,7 +54,7 @@ class AnthropicVLM(VLMProvider):
         import anthropic  # optional dependency: pip install vivid2[claude]
 
         self._anthropic = anthropic
-        self.client = anthropic.Anthropic(timeout=timeout_s)
+        self.client = anthropic.Anthropic(timeout=timeout_s, max_retries=0)  # retried by vivid2.vlm.retry
         self.model = model
         self.effort = effort
         self.max_tokens = max_tokens
@@ -79,7 +86,10 @@ class AnthropicVLM(VLMProvider):
         )
         if system:
             kwargs["system"] = system
+        return call_with_retries(lambda: self._attempt(kwargs))
 
+    def _attempt(self, kwargs: Dict[str, Any]) -> Tuple[Dict[str, Any], UsageStats]:
+        """One API call; an error worth retrying raises TransientVLMError."""
         t0 = time.perf_counter()
         try:
             if self.fallbacks:
@@ -88,12 +98,14 @@ class AnthropicVLM(VLMProvider):
                 )
             else:
                 resp = self.client.messages.create(**kwargs)
-        except self._anthropic.RateLimitError as e:
-            raise VLMError(f"rate limited: {e}") from e
-        except self._anthropic.APIStatusError as e:
-            raise VLMError(f"API error {e.status_code}: {e.message}") from e
-        except self._anthropic.APIConnectionError as e:
-            raise VLMError(f"connection error: {e}") from e
+        except self._anthropic.APIStatusError as e:  # incl. RateLimitError (429) and OverloadedError (529)
+            msg = f"API error {e.status_code}: {e.message}"
+            headers = getattr(e.response, "headers", None)
+            if is_transient_status(e.status_code, headers):
+                raise TransientVLMError(msg, retry_after_s(headers)) from e
+            raise VLMError(msg) from e
+        except self._anthropic.APIConnectionError as e:  # incl. APITimeoutError
+            raise TransientVLMError(f"connection error: {e}") from e
         latency = time.perf_counter() - t0
 
         # A refusal fallback can answer from a different model inside the same

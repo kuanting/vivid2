@@ -57,8 +57,16 @@ for a central team from `fleet` and each drone's context.
   - A move takes `max(|tilt change|, |pan change|) / 60` seconds, plus 0.5 s per e-fold of zoom,
     plus 0.2 s to settle. The drone flies on meanwhile.
 - **Turning the drone** takes the time the flight controller takes.
-- **Thinking** takes mission time: run models through `ctx.think`. In a team, it also charges
-  the time the clock stood still for other drones' photos.
+- **Thinking** takes mission time: run models through `ctx.think`. A call costs its own wall
+  time, even if a photo paused the clock or the simulator ran slower than real time meanwhile.
+- **A busy API costs nothing.** A rate limit, an overloaded server or a dropped connection is the
+  provider's problem, not the model's. VIVID 2's providers retry it themselves (the SDKs' own
+  retries are off) with the clock held, then charge the answer's own latency, so the answer
+  arrives as long after the call as if the API had answered at once (`vivid2/vlm/retry.py`).
+  Only the first, failed attempt runs with the clock running, as every call does. Each hold is an
+  `api_hold` event, and `meta.json` `api` counts them; `gave_up` counts answers lost after about
+  10 minutes of retries. In a team, a drone is not charged its own hold, and is charged the
+  others'. Real-time timing cannot hold the clock (`not_held`).
 
 ## Reports must cite a recorded photo
 
@@ -95,6 +103,18 @@ show what the report is about. See [damage.md](damage.md#rules).
 
 - **Today:** a stack's thinking time is measured on the machine that runs it and counted as
   mission time. `meta.json` records the host's CPU and GPU.
+- **Which PC to use:**
+
+| Evaluation | Where the model runs | What the PC needs |
+|---|---|---|
+| Commercial AI, flying | The provider's servers | Any PC that runs the simulator. Check `think.clock_rate` in `meta.json`. |
+| Detector or open-weight model, flying | Your GPU, so its speed changes the score | The same inference GPU for every run you compare. |
+| Any model on saved photos (`eval-frames`) | Anywhere | Any PC: there is no mission clock. Don't compare its latency figures. |
+
+- **Check a PC first:** `python tools/check_clock.py` flies a one-minute wildfire mission with a fake
+  model (free, no API calls) and says whether model calls cost their own time on it.
+- **Faster than real time doesn't help:** the simulator is paced to real time, and a faster clock
+  would make thinking cost more mission time than it took.
 - **Later:** per-drone compute budgets (a drone's own processor, and the time it takes to process
   two cameras) come with the hardware-in-the-loop tests.
 

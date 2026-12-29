@@ -45,6 +45,7 @@ from vivid2.viewer import make_viewer
 from vivid2.terrain import TerrainModel, load_for_run
 from vivid2.unreal_setup import status as unreal_status
 from vivid2.vlm.base import FRAME_JPEG_MAX_SIDE, JPEG_QUALITY, encode_jpeg_bytes, sha256_hex
+from vivid2.vlm.retry import HOLD_OWNER, ThinkCall, clock_hold
 
 TRAJECTORY_HZ = 10.0
 DUT_DEM_CELL_M = 20.0  # cell size of the terrain model the DUT is given
@@ -247,8 +248,9 @@ def detect_depth_scale(raw: np.ndarray, cam_height_m: float) -> Optional[float]:
 # of a dance pose from a Fab pack; new WavingOneArm hikers; 10: the benchmark quad turns at most 90 deg/s
 # (robot_vivid_quad.jsonc): at simple_flight's full yaw rate it lost up to 14 m of height in each turn; 11: no
 # depth of field on the search camera's photos (robot_vivid_quad.jsonc): focused at 1 km by default, zoomed photos
-# were a blur.
-SIM_VERSION = 11
+# were a blur; 12: a model call costs its own wall time in mission time even if a photo or another call paused
+# the clock meanwhile, or the simulator ran slower than real time (``SimMissionContext.think``).
+SIM_VERSION = 12
 
 
 RULES_VERSION = 1
@@ -424,6 +426,47 @@ def write_bank_files(run_dir: Path, frame_id: int, jpeg: bytes, depth_m: Optiona
     return out
 
 
+class RunClockHold:
+    """The run's clock, held while a model call waits out a busy API (``vivid2.vlm.retry.ClockHold``).
+
+    Called from the model's worker thread. Each hold is an ``api_hold`` event; ``record()`` is the
+    run's ``meta.json`` ``api`` block. A call that ran out of retries lost its answer to the API,
+    not to the model: ``gave_up`` > 0 marks a run worth running again rather than scoring.
+    """
+
+    def __init__(self, world, clock: ClockState, recorder: Recorder, ledger=None):
+        self.world, self.clock, self.recorder, self.ledger = world, clock, recorder, ledger
+        self._lock = threading.Lock()
+        self.calls = self.retries = self.gave_up = self.unheld = 0
+
+    def hold(self, owner: Optional[ThinkCall]):
+        if not self.clock.hold(self.world):
+            return None  # this clock cannot pause (real-time timing): retries cost mission time
+        if owner is not None:
+            owner.hold_started()
+        return (owner, self.ledger.hold_started(owner.drone if owner else None) if self.ledger is not None else None)
+
+    def release(self, token, info: Dict[str, Any]) -> None:
+        if token is not None:
+            if token[1] is not None:
+                self.ledger.hold_ended(token[1])
+            self.clock.unhold(self.world)
+            if token[0] is not None:
+                token[0].hold_ended()
+        with self._lock:
+            self.calls += 1
+            self.retries += max(0, info.get("attempts", 1) - 1)
+            self.gave_up += 0 if info.get("answered") else 1
+            self.unheld += 1 if token is None else 0
+        owner = token[0] if token is not None else HOLD_OWNER.get()
+        self.recorder.log("events", {"t": self.clock.last_t_ns, "kind": "api_hold", "held": token is not None,
+                                     **({"drone": owner.drone} if self.ledger is not None and owner else {}), **info})
+
+    def record(self) -> Dict[str, Any]:
+        return {"calls_retried": self.calls, "retries": self.retries, "gave_up": self.gave_up,
+                "not_held": self.unheld, "held_wall_s": round(self.clock.held_wall_s(), 3)}
+
+
 def _shared(name: str):
     """A context attribute that lives in the run's clock state (shared by a team's drones)."""
     return property(lambda self: getattr(self._clock, name), lambda self, v: setattr(self._clock, name, v))
@@ -566,7 +609,7 @@ class SimMissionContext(MissionContext):
         w = self._world
         for attempt in range(1, LOCKSTEP_TRIES + 1):
             try:
-                await asyncio.to_thread(w.pause)
+                await asyncio.to_thread(self._clock.photo_pause, w)
                 t_request = int(await asyncio.to_thread(exact_sim_time, w))
                 t_fetched, images = await lockstep_fetch(
                     w, [(self._camera_topic(c), self._types(c)) for c in cams], max(self._step_ns(c) for c in cams),
@@ -624,7 +667,7 @@ class SimMissionContext(MissionContext):
         if not self.pause_to_record:
             return False
         try:
-            await asyncio.to_thread(self._world.pause)
+            await asyncio.to_thread(self._clock.photo_pause, self._world)
             if self._team is not None:
                 self._team.ledger.paused()
             return True
@@ -634,7 +677,7 @@ class SimMissionContext(MissionContext):
             return False
 
     async def _resume(self) -> None:
-        await asyncio.to_thread(self._world.resume)
+        await asyncio.to_thread(self._clock.photo_resume, self._world)
         if self._team is not None:
             self._team.ledger.resumed()
 
@@ -784,7 +827,8 @@ class SimMissionContext(MissionContext):
             async with self._team.command_gate():
                 await send()
         else:
-            await send()
+            async with self._clock.command():  # never while a model call holds the clock
+                await send()
         self._gimbal = new
         self.log("events", {"t": self.sim_time_or_last(), "kind": "gimbal", **new.record(), "move_s": round(took, 3)})
         await self.sleep(took)
@@ -807,19 +851,32 @@ class SimMissionContext(MissionContext):
             await asyncio.sleep(min(left, 1.0))
 
     async def think(self, fn, *args, **kwargs):
-        if self._team is None:
-            return await super().think(fn, *args, **kwargs)
-        w0 = time.monotonic()
-        result = await super().think(fn, *args, **kwargs)
-        w1 = time.monotonic()
-        # Wall time the clock stood still (other drones' photos) while this drone was thinking.
-        paused = self._team.ledger.overlap(w0, w1)
-        st = self._team.think_stats.setdefault(self.drone_id, {"calls": 0, "wall_s": 0.0, "paused_s": 0.0})
-        st["calls"] += 1
-        st["wall_s"] += w1 - w0
-        st["paused_s"] += paused
-        if paused > 0:
-            await self.sleep(paused)
+        """Run ``fn``; it costs its own wall time in mission time, whatever the clock did meanwhile.
+
+        The clock may have stood still (a photo, another call's hold) or run slower than real time
+        (a weak PC): the mission time still owed is waited out before the answer is returned. Time
+        this call itself held the clock for a busy API is not owed (vivid2.vlm.retry). Real-time
+        timing depends on the machines by design: nothing is added.
+        """
+        clock = self._clock
+        call = ThinkCall(self.drone_id)
+        pauses, running = clock.pauses, not clock.is_paused()
+        m0, w0 = self.elapsed_s(), time.monotonic()
+        token = HOLD_OWNER.set(call)
+        try:
+            result = await super().think(fn, *args, **kwargs)
+        finally:
+            HOLD_OWNER.reset(token)
+        w1, m1 = time.monotonic(), self.elapsed_s()
+        thought, passed = w1 - w0 - call.held_s(), m1 - m0
+        realtime = self._team is not None and self._team.timing_mode == "realtime"
+        owed = 0.0 if realtime else max(0.0, thought - passed)
+        clock.thought(self.drone_id, thought, passed, owed, unpaused=running and clock.pauses == pauses)
+        if self._team is not None:  # for the record: how much of it other drones' photos and holds paused
+            st = clock.think_stats[self.drone_id]
+            st["paused_s"] = st.get("paused_s", 0.0) + self._team.ledger.overlap(w0, w1, exclude=self.drone_id)
+        if owed > 0:
+            await self.sleep(owed)
         return result
 
     def report_target(self, report: TargetReport) -> None:
@@ -894,13 +951,13 @@ def _decode(msg: Dict[str, Any], dtype, channels: int) -> np.ndarray:
 
 
 async def run_agent(agent: Agent, ctx: MissionContext, hard_s: float,
-                    stop_when: Callable[[], bool] = lambda: False) -> bool:
+                    stop_when: Callable[[], bool] = lambda: False, held_s: Callable[[], float] = lambda: 0.0) -> bool:
     """Run the agent; stop it if it overruns ``hard_s`` of mission time or when ``stop_when()`` (the drone
     crashed, or the control team has everyone found). True if it was stopped.
 
     Mission time, because the simulator is paused while frames are recorded. A wall-clock limit
-    (HARD_TIMEOUT_WALL_FACTOR x) still catches a simulator that stops answering. The agent's own
-    errors are raised.
+    (HARD_TIMEOUT_WALL_FACTOR x, extended by the time the clock was held for a busy API: ``held_s``)
+    still catches a simulator that stops answering. The agent's own errors are raised.
     """
     task = asyncio.create_task(agent.run(ctx))
     wall_end = time.monotonic() + HARD_TIMEOUT_WALL_FACTOR * hard_s
@@ -910,7 +967,7 @@ async def run_agent(agent: Agent, ctx: MissionContext, hard_s: float,
             if done:
                 task.result()
                 return False
-            if stop_when() or ctx.elapsed_s() > hard_s or time.monotonic() > wall_end:
+            if stop_when() or ctx.elapsed_s() > hard_s or time.monotonic() - held_s() > wall_end:
                 task.cancel()
                 with contextlib.suppress(asyncio.CancelledError, Exception):
                     await task
@@ -1171,9 +1228,13 @@ async def execute_run(
     stop = asyncio.Event()
     poller = asyncio.create_task(_poll_trajectory(ctx, stop, watch))
     end_reason = "completed"
+    api = RunClockHold(world, ctx._clock, rec)  # a busy API is waited out with the clock held
     try:
-        if await run_agent(agent, ctx, run.spec["limits"]["timeout_s"] * 2 + RTL_GRACE_S,
-                           stop_when=lambda: watch.crashed() or control.mission_over()):
+        with clock_hold(api):
+            stopped = await run_agent(agent, ctx, run.spec["limits"]["timeout_s"] * 2 + RTL_GRACE_S,
+                                      stop_when=lambda: watch.crashed() or control.mission_over(),
+                                      held_s=ctx._clock.held_wall_s)
+        if stopped:
             end_reason = "hard_timeout"
         elif ctx.elapsed_s() >= ctx.mission.timeout_s:
             end_reason = "timeout"
@@ -1187,7 +1248,8 @@ async def execute_run(
         await poller
         client.unsubscribe_all()  # before closing the recorder, so no late callback writes to it
         meta.update({"end_ns": ctx.sim_time_or_last(), "end_reason": end_reason, "wall_end": datetime.now().isoformat(),
-                     "depth_metres_per_unit": ctx.depth_scale,
+                     "depth_metres_per_unit": ctx.depth_scale, "api": api.record(),
+                     "think": ctx._clock.think_record(),
                      # lockstep stays True unless a frame failed (see the lockstep_unavailable event)
                      "frame_timing": {"lockstep": ctx.lockstep, "capture_step_s": ctx.capture_step_ns / 1e9,
                                       "pause_to_record": ctx.pause_to_record,
@@ -1430,9 +1492,13 @@ async def execute_team_run(client, run: Run, agent, sim_config_dir: str, out_dir
     poller = asyncio.create_task(_poll_swarm_trajectory(team, hub, ctxs, stop, watch) if hub is not None
                                  else _poll_team_trajectory(team, ctxs, stop, watch))
     end_reason = "completed"
+    api = RunClockHold(team.world, team, rec, team.ledger)  # a busy API is waited out with the clock held
     try:
-        if await run_tasks(named, lead_ctx.elapsed_s, run.spec["limits"]["timeout_s"] * 2 + RTL_GRACE_S,
-                           HARD_TIMEOUT_WALL_FACTOR, stop_when=lambda: watch.crashed() or control.mission_over()):
+        with clock_hold(api):
+            stopped = await run_tasks(named, lead_ctx.elapsed_s, run.spec["limits"]["timeout_s"] * 2 + RTL_GRACE_S,
+                                      HARD_TIMEOUT_WALL_FACTOR, stop_when=lambda: watch.crashed() or control.mission_over(),
+                                      held_s=team.held_wall_s)
+        if stopped:
             end_reason = "hard_timeout"
         elif lead_ctx.elapsed_s() >= lead_ctx.mission.timeout_s:
             end_reason = "timeout"
@@ -1457,8 +1523,8 @@ async def execute_team_run(client, run: Run, agent, sim_config_dir: str, out_dir
                     c.unsubscribe_all()
         meta.update({"end_ns": lead_ctx.sim_time_or_last(), "end_reason": end_reason,
                      "wall_end": datetime.now().isoformat(), "depth_metres_per_unit": team.depth_scale,
-                     "frame_timing": team.timing(),
-                     "think": {i: {k: round(v, 3) for k, v in st.items()} for i, st in team.think_stats.items()}})
+                     "frame_timing": team.timing(), "api": api.record(),
+                     "think": team.think_record()})
         rec.write_json("meta.json", meta)
         rec.close()
     return score_run_dir(run_dir, weights)

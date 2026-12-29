@@ -8,7 +8,7 @@ The unit tests need no simulator.
 ```powershell
 # 1. Python (Python 3.10+). Install the Project AirSim client from your fork, then VIVID 2.
 pip install -e ..\ProjectAirSim\client\python\projectairsim
-pip install -e ".[dev,claude]"          # add local-vlm for vLLM/Ollama
+pip install -e ".[dev,claude]"          # add openai, gemini, or local-vlm for vLLM/Ollama
 pytest                                   # unit tests, no simulator needed
 
 # 2. Simulator. Either run a packaged VIVID2Env build (any user, no Unreal needed; benchmark results
@@ -27,6 +27,8 @@ vivid2 unreal setup --engine 5.7 --airsim-root ..\ProjectAirSim                 
 vivid2 list-scenarios campaigns\smoke.jsonc
 vivid2 run --campaign campaigns\smoke.jsonc --agent coverage_gt          # oracle upper bound
 vivid2 run --campaign campaigns\smoke.jsonc --agent vlm --vlm anthropic  # Claude as the reasoner
+vivid2 run --campaign campaigns\smoke.jsonc --agent vlm --vlm openai --vlm-model gpt-6.2-sol       # OPENAI_API_KEY
+vivid2 run --campaign campaigns\smoke.jsonc --agent vlm --vlm gemini --vlm-model gemini-3.8-flash  # GEMINI_API_KEY
 vivid2 run --campaign campaigns\smoke.jsonc --agent vlm --vlm local --vlm-model Qwen/Qwen2.5-VL-7B-Instruct --vlm-base-url http://localhost:8001/v1
 vivid2 report runs\smoke                                                 # -> runs\smoke\scorecard.html
 ```
@@ -61,6 +63,23 @@ command with `--vlm-cache-mode replay` answers from the cache without calling th
 model and reproduces open-loop results exactly. Closed-loop runs re-render
 every frame, so their replays mostly miss (a miss is scored as an abstention).
 
+### Claude, GPT and Gemini on the same footing
+
+`--vlm anthropic`, `--vlm openai` and `--vlm gemini` send the same JPEG bytes and the same prompt,
+and each asks for a reply that follows the JSON schema (Claude's `output_config.format`, OpenAI's
+strict `json_schema`, Gemini's `response_json_schema`). `--vlm-effort` (default `low`) is Claude's
+effort, OpenAI's reasoning effort or Gemini's thinking level; each model accepts only some
+levels. The output cap (16,000 tokens) counts thinking tokens for all three. Images go at full
+detail: OpenAI `detail: "high"`, Gemini `media_resolution` HIGH. OpenAI is told not to store
+requests; use a paid Gemini key, since Google may use free-tier prompts. The cost column uses each
+provider's list prices (`PRICES` in `vivid2/vlm/*_provider.py`, checked 2026-12-28); the
+provider's bill is the authority.
+
+A rate limit, an overloaded server or a dropped connection is retried with the mission clock
+held, so it costs no mission time ([rules](rules.md#sensing-costs-mission-time-the-same-on-every-machine)).
+A call that still fails after about 10 minutes is an abstention, and the run's `meta.json`
+`api.gave_up` counts it: run such a run again rather than score it.
+
 ## Repository layout
 
 ```
@@ -69,7 +88,7 @@ src/vivid2/          Python package
   sim/               scene building for Project AirSim
   stack/             DUT layer interfaces (Perception, Reasoner, Planner, Controller, VLAPolicy, Agent)
   stack/reference/   baseline layers and the reference SearchAgent
-  vlm/               VLM providers: Claude API, OpenAI-compatible local servers, record/replay cache
+  vlm/               VLM providers: Claude, GPT, Gemini, OpenAI-compatible local servers; retries; record/replay cache
   metrics/           offline per-layer metrics over recorded logs
   damage/            the damage task: layouts -> ground truth, what a photo observes, placement rules
   dem.py, terrain_edit.py  real-DEM terrain, and terrain edits for disaster maps (road benches, slides)

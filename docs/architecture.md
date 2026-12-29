@@ -71,6 +71,14 @@
     was taken. Each run's `meta.json` records the machine (`host`) and the
     simulator's address, since a model's speed depends on its hardware or API.
     In closed-loop runs, replayed VLM answers take as long as the original call.
+  - **A model call costs its own wall time in mission time** (`ctx.think`, since
+    `SIM_VERSION` 12). The clock may stand still during a call (a photo, another
+    call waiting out a busy API) or run slower than real time on a weak PC. The
+    mission time still owed is then added before the agent gets its answer.
+    `meta.json` records it by drone under `think`: `calls`, `wall_s`,
+    `mission_s` (passed during the calls), `added_s`, and `clock_rate`, the
+    mission seconds per wall second over the calls nothing paused (1.0 is real
+    time). [Which PC to use](rules.md#compute) follows from this.
 
   Agents pace themselves in mission time with `ctx.sleep()` and
   `ctx.elapsed_s()`. The reference agents take a frame every `frame_period_s`
@@ -189,8 +197,8 @@ A scenario's `fleet.size` (up to 256) puts one drone per launch pad in the scene
     (`tools/probe_fleet.py`, 2026-11-08).
 - **Navigation photos** (fetched running) wait for a batch to finish and hold the next one off,
   so a pause never holds one past Project AirSim's 5 s limit.
-- **Fair thinking.** A pause ledger records when the clock stood still; `ctx.think` charges the
-  pause that overlapped a model call back in mission time.
+- **Fair thinking.** `ctx.think` adds the mission time a model call is still owed, as for one
+  drone. A pause ledger records how much of it other drones' photos and holds caused (`paused_s`).
 - **Every record is tagged** with its `drone`. Frame ids stay unique across the team.
 - **Weather.** Project AirSim gives each drone its own weather actor, whose particle fog
   follows the drone. Its plugin must hide each drone's weather from the other drones'

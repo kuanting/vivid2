@@ -24,6 +24,10 @@ dependencies = [
 sim = ["projectairsim"]
 # output_config (effort + json_schema) and server-side refusal fallbacks; tested on 2.3
 claude = ["anthropic>=2.3"]
+# GPT through the Responses API (strict json_schema, image detail "high"); tested on 3.42
+openai = ["openai>=3.42"]
+# Gemini through google-genai generate_content (response_json_schema, thinking_level); tested on 2.33
+gemini = ["google-genai>=2.33"]
 local-vlm = ["openai>=1.40"]
 # Google Drive downloads of the prebuilt UE plugin zip
 setup = ["gdown>=5"]

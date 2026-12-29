@@ -9,6 +9,9 @@ The prompt asks for the target point on a 0-1000 grid. Some models (Qwen-VL
 in particular) answer in pixels of the image they were sent instead; with
 ``point_format="pixels"`` the reply is rescaled to 0-1000 so grounding is
 scored fairly. The original point is kept as ``point_raw``.
+
+The SDK's retries are off; a busy or restarting server is retried briefly by
+``vivid2.vlm.retry`` with the mission clock held.
 """
 from __future__ import annotations
 
@@ -19,6 +22,10 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from vivid2.stack.base import UsageStats
 from vivid2.vlm.base import ImageInput, VLMError, VLMProvider, encode_jpeg
+from vivid2.vlm.retry import RetryPolicy, call_with_retries
+
+# A local server that is down stays down: give up within a minute rather than ten.
+LOCAL_RETRIES = RetryPolicy(attempts=4, max_wait_s=60.0)
 
 
 def _extract_json(text: str) -> Dict[str, Any]:
@@ -54,7 +61,7 @@ class OpenAICompatVLM(VLMProvider):
 
         if point_format not in ("norm1000", "pixels"):
             raise ValueError("point_format must be 'norm1000' or 'pixels'")
-        self.client = OpenAI(base_url=base_url, api_key=api_key, timeout=timeout_s)
+        self.client = OpenAI(base_url=base_url, api_key=api_key, timeout=timeout_s, max_retries=0)
         self.model = model
         self.max_tokens = max_tokens
         self.max_image_side = max_image_side
@@ -83,11 +90,16 @@ class OpenAICompatVLM(VLMProvider):
         kwargs: Dict[str, Any] = dict(model=self.model, messages=messages, max_tokens=self.max_tokens, temperature=0.0)
         if self.enforce_schema:
             kwargs["response_format"] = {"type": "json_schema", "json_schema": {"name": "assessment", "schema": schema}}
+        return call_with_retries(lambda: self._attempt(kwargs, sent_size), LOCAL_RETRIES)
+
+    def _attempt(self, kwargs: Dict[str, Any], sent_size) -> Tuple[Dict[str, Any], UsageStats]:
+        from vivid2.vlm.openai_provider import api_error
+
         t0 = time.perf_counter()
         try:
             resp = self.client.chat.completions.create(**kwargs)
         except Exception as e:  # server-specific error types vary widely
-            raise VLMError(f"{type(e).__name__}: {e}") from e
+            raise api_error(e) from e
         latency = time.perf_counter() - t0
         if not getattr(resp, "choices", None):
             raise VLMError("empty reply (no choices)")

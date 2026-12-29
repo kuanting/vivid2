@@ -13,6 +13,7 @@ import abc
 import base64
 import hashlib
 import io
+import re
 from typing import Any, Dict, List, Optional, Tuple, Union
 
 import numpy as np
@@ -126,6 +127,26 @@ def vlm_views(image: ImageInput, tiles: str = "1x1", max_side: int = VLM_MAX_SID
 
 class VLMError(RuntimeError):
     pass
+
+
+def price_for(table: Dict[str, Tuple[float, ...]], *models: str) -> Optional[Tuple[float, ...]]:
+    """The first of ``models`` the price table knows: exactly, or as a dated snapshot of a listed
+    model (``gpt-6.2-sol-2026-11-20`` or ``gemini-4-carbon-001`` -> the listed model)."""
+    for m in models:
+        k = price_key(table, m)
+        if k is not None:
+            return table[k]
+    return None
+
+
+def price_key(table: Dict[str, Any], model: str) -> Optional[str]:
+    """The table entry for ``model`` (see ``price_for``), or None."""
+    if not model:
+        return None
+    if model in table:
+        return model
+    return next((k for k in table if model.startswith(k + "-") and re.fullmatch(r"\d[\d-]*", model[len(k) + 1:])),
+                None)
 
 
 class VLMProvider(abc.ABC):

@@ -1,6 +1,7 @@
 """Results must not depend on machine speed: frames are paced by mission (sim) time, VIVID 2's own
 per-frame work happens with the simulator paused, and the agent's thinking takes mission time."""
 import asyncio
+import time
 from types import SimpleNamespace
 
 import numpy as np
@@ -304,3 +305,88 @@ def test_async_requests_may_outlast_the_sockets_300_s(tmp_path):
     assert value[0] == int(ASYNC_RECV_TIMEOUT_S * 1000) and sock.recv_timeout == 300000  # sync requests keep 300 s
     ctx.close()
     sock.close()
+
+
+# -- a model call costs its own wall time in mission time, on any simulator PC ---------------------------
+
+class _RunningWorld:
+    """A simulator whose clock runs at ``rate`` x real time unless paused."""
+
+    def __init__(self, rate=1.0):
+        self.rate, self.ns, self.since = rate, 5_000_000_000, time.monotonic()
+
+    def get_sim_time(self):
+        run = 0.0 if self.since is None else time.monotonic() - self.since
+        return self.ns + int(run * self.rate * 1e9)
+
+    def pause(self):
+        self.ns, self.since = self.get_sim_time(), None
+
+    def resume(self):
+        if self.since is None:
+            self.since = time.monotonic()
+
+
+@pytest.mark.parametrize("rate", [0.5, 1.0])
+def test_a_model_call_costs_its_wall_time_whatever_the_clock_s_speed(blocks_run, tmp_path, rate):
+    ctx, rec = _context(blocks_run, tmp_path, _RunningWorld(rate))
+    m0 = ctx.elapsed_s()
+    assert asyncio.run(ctx.think(lambda: time.sleep(0.4) or "answer")) == "answer"
+    assert ctx.elapsed_s() - m0 == pytest.approx(0.4, abs=0.08)
+    st = ctx._clock.think_record()["Drone1"]
+    assert st["calls"] == 1 and st["clock_rate"] == pytest.approx(rate, abs=0.05)
+    assert st["added_s"] == pytest.approx(0.4 * (1 - rate), abs=0.05)
+    rec.close()
+
+
+def test_a_photo_during_a_background_call_is_not_free_thinking(blocks_run, tmp_path):
+    world = _RunningWorld()
+    ctx, rec = _context(blocks_run, tmp_path, world)
+
+    async def photo():
+        await asyncio.sleep(0.1)
+        ctx._clock.photo_pause(world)
+        await asyncio.sleep(0.3)
+        ctx._clock.photo_resume(world)
+
+    async def main():
+        m0 = ctx.elapsed_s()
+        await asyncio.gather(ctx.think(time.sleep, 0.5), photo())
+        return ctx.elapsed_s() - m0
+
+    assert asyncio.run(main()) == pytest.approx(0.5, abs=0.1)
+    st = ctx._clock.think_record()["Drone1"]
+    assert st["added_s"] == pytest.approx(0.3, abs=0.08) and st["clock_rate"] is None  # no unpaused call
+    rec.close()
+
+
+def test_a_call_is_excused_its_own_hold_but_not_another_call_s(blocks_run, tmp_path):
+    from vivid2.runner import RunClockHold
+    from vivid2.vlm import retry
+
+    world = _RunningWorld()
+    ctx, rec = _context(blocks_run, tmp_path, world)
+    tries, cost = [], {}
+
+    def attempt():
+        tries.append(1)
+        if len(tries) == 1:
+            raise retry.TransientVLMError("API error 429: rate limited")
+        time.sleep(0.1)
+        return {}, UsageStats(latency_s=0.1)
+
+    async def timed(name, fn):
+        m0 = ctx.elapsed_s()
+        await ctx.think(fn)
+        cost[name] = ctx.elapsed_s() - m0
+
+    async def main():  # the search's API is busy for about 0.4 s while the mapper thinks for 0.8 s
+        await asyncio.gather(
+            timed("search", lambda: retry.call_with_retries(attempt, retry.RetryPolicy(first_delay_s=0.4))),
+            timed("mapper", lambda: time.sleep(0.8)))
+
+    with retry.clock_hold(RunClockHold(world, ctx._clock, rec)):
+        asyncio.run(main())
+    rec.close()
+    assert cost["search"] == pytest.approx(0.1, abs=0.08)
+    assert cost["mapper"] == pytest.approx(0.8, abs=0.12)

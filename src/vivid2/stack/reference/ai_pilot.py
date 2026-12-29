@@ -524,10 +524,8 @@ class PilotAgent(SearchAgent):
                 "problems": problems, "repairs": repairs,
                 "latency_s": usage.latency_s, "input_tokens": usage.input_tokens, "output_tokens": usage.output_tokens,
                 "cost_usd": usage.cost_usd, "model": usage.model, "response_s": round(took, 3),
-                "maps": [p for p in maps if p],
+                "maps": [p for p in maps if p], **usage.extras(),
             }
-            if usage.fallback:
-                rec["fallback"] = True
             if plan is not None:
                 rec["action"] = plan["action"]
                 if plan["action"] == "fly":
