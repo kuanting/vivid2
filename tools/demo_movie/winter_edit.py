@@ -148,7 +148,7 @@ def timeline(c: Common) -> List[cp.Item]:
     add("W08", c.profile_pip("W08", 4.0),
         [cp.Caption("Terrain following", "it climbs with the slope · 4× speed", 20)], "dissolve:8")
     add("TL", ds.MapShot(run, c.plate, 120, "timelapse", t0=st.takeoff_rt, t1=st.end_rt),
-        [cp.Caption(f"The whole mission in 5 seconds · {_mmss(st.end_rt - st.takeoff_rt)} of flight",
+        [cp.Caption(f"The whole mission in 4 seconds · {_mmss(st.end_rt - st.takeoff_rt)} of flight",
                     "every photo and every report is logged", 10)], "dissolve:8")
     add("W09", c.feed_pip("W09", "SEARCH CAMERA · the run's real photos"),
         [cp.Caption("White on white", "1920 × 1440 search camera, straight down", 24)])

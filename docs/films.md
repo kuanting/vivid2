@@ -46,6 +46,5 @@ Tateyama, Japan, 2,300 m, after a night of heavy snow. A slab breaks loose and r
 valley. People are stuck in the deep powder as rescuers really find them: one head down beside a
 tree with only the legs and the snowboard showing, one in a hole that cannot be seen from the side,
 one buried to the waist. The hut's rescue team launches a drone. The film shows, on the run's real
-photos, how the AI model finds two of the four, how it loses the snowboarder after seeing the board,
-and the one it never notices; then its map of the debris, checked against the truth. About 2.5
-minutes. Coming to YouTube.
+photos, how the AI model finds three of the four, and how it loses the snowboarder after seeing the
+board; then its map of the debris, checked against the truth. About 2.5 minutes. Coming to YouTube.

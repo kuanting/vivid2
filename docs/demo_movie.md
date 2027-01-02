@@ -172,7 +172,7 @@ map). Unlike "The Golden Hour" they re-enact **Claude flying**: the runs are liv
 stack with `claude-opus-5-5`, flown for the films with one-run campaigns (the defaults in `film.py`'s `FILMS`),
 after closer looks began aiming the search camera at the candidate (so the person is usually in the middle of
 the close-ups):
-- avalanche, in deep powder (`avalanche_winter`): `runs/films_avalanche_v04/...`, flown on 2027-01-02 on
+- avalanche, in deep powder (`avalanche_winter`): `runs/films_avalanche_v04_2/...`, flown on 2027-01-02 on
   `avalanche_sar_07` (the `AvalancheWinter` map) with `--zoom on`. See [below](#white-silence-in-deep-powder);
 - avalanche, first version: `runs/films_v3_avalanche/...`, flown on 2026-12-07 on `avalanche_sar_05`: the injured skier laid
   on the slope (upright, in the 2026-11-27 run `runs/films_v2_avalanche/...`, the arm flung out downhill hung
@@ -247,9 +247,11 @@ How the pieces differ from "The Golden Hour":
 
 ### "White Silence" in deep powder
 
-The film shows the first version of the `AvalancheWinter` map, as flown. The map's slide was reshaped later on
-2027-01-02 ([environments](environments.md#avalanchewinter)), so rendering the shots again would put the run's real photos
-next to different snow: fly a new run first.
+The run (`films_avalanche_v04_2`, three of four people found, overall 70.6) was flown after the map's slide was
+reshaped ([environments](environments.md#avalanchewinter)). The same day's first run (`runs/films_avalanche_v04/...`, two of
+four, overall 58.4) saw the map before that; its cut is `runs/_film/avalanche_winter/avalanche_winter_first_map.mp4`.
+These are two single flights, not a comparison of the two maps. If the map changes again, fly a new run before
+rendering: the run's real photos would stand next to different snow.
 
 `winter_plan.py` (story shots) and `winter_edit.py` (the cut, about 145 s) make the version on the
 `AvalancheWinter` map. What differs from the other disaster films:
@@ -264,8 +266,9 @@ next to different snow: fly a new run first.
 - **The cut follows the run** (`subjects`): the first find with a closer look is told step by step, the other finds
   briefly, then whoever was missed, the one the photos showed best first.
 - **A sighting that slipped away** (`dropped_look`, `dropped`): a closer look at a real person that ended
-  unconfirmed. The AI model saw the snowboarder's tracks, flew in, and wrote "Snowboard sticking upright out of a
-  tree-well hole"; its point was a little too high, so the zoomed photo was centred above the board. The stack sends
+  unconfirmed. The AI model saw a track end at a hole beside a tree, flew in, and wrote "A snowboard sticks upright
+  out of a hole in the snow"; its point was a little too high, so the zoomed photo was centred above the board. The
+  first run lost the snowboarder the same way. The stack sends
   a zoomed close-up as the crop around its middle (`FOCUS_SIZE` in `vivid2/vlm/base.py`), and only the tip of the board was
   in that crop. `SentView` therefore shows the whole photo and the part the AI model was sent: its "not sure" is about
   the part.

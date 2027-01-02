@@ -719,8 +719,9 @@ its own, so the Avalanche map and its saved runs stay as they are.
   debris ends in ragged tongues and a few stray balls of snow, so its outline, and the ground truth's
   area, is about 9% larger than Avalanche's (44,800 m², was 41,000). The terrain operations are `along`, `grain` and `ridges`
   in `vivid2.terrain_edit`.
-- **Run from before the reshaping:** the flight in the film "White Silence" was scored on the first version
-  of this map (commit `1f0ab5e`). Its map data is kept with the run; `vivid2` refuses to rescore it on this one.
+- **Run from before the reshaping:** the first flight for the film "White Silence" (`films_avalanche_v04`) was
+  scored on the first version of this map (commit `1f0ab5e`). Its map data is kept with the run; `vivid2` refuses
+  to rescore it on this one. The film now shows a flight on the map as it is.
 - **Snow holes** (`src/vivid2/snow_holes.py`): a landscape has one height per metre, too coarse for a hole
   a person fits in. So the heightmap is cut away under each hole, and a mesh with points 6 cm apart
   carries the hole, its rim and the snow round it. The mesh has the landscape's curvature and shading,
