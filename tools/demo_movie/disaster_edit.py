@@ -231,6 +231,8 @@ def damage_words(run) -> Dict[str, str]:
             out["gear"] = "no gear found"
         else:
             out["gear"] = f"the {' and the '.join(got)} found, not the {' or the '.join(missed)}"
+        if cl.get("false_alarms"):  # the winter film says it in words; the score panel shows it in every film
+            out["false_gear"] = _n(cl["false_alarms"], "false gear report")
     bu = (dm.get("buried") or {}).get("covered") or {}
     if bu:
         k, n = sum(bool(v) for v in bu.values()), len(bu)  # covered: within BURIED_BUFFER_M (3 m) of the map

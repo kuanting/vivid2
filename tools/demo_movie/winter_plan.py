@@ -2,7 +2,8 @@
 people stuck in the snow as rescuers find them. Planned from a real run of the vlm stack on avalanche_sar_07
 (film.FILMS), with the disaster films' tools (``disaster_plan.py``).
 
-The cut follows the run: whom the AI model found first, whom it found next, and whom it missed (``subjects``).
+The cut follows the run: whom the AI model found first, whom it found next, and whom it missed, if anyone
+(``subjects``).
 """
 from __future__ import annotations
 
@@ -24,6 +25,8 @@ SINK_M = {"Hole1": 0.06}
 
 # whom the film follows first, when found: the people stuck in the snow before the one who got out
 ORDER = ("Rider1", "Hole1", "Trapped1", "Survivor1")
+# the shots of the finds after the first, and of the misses. W14 serves both: a third find leaves nobody to miss
+FIND_SHOTS, MISS_SHOTS = ("W12", "W13", "W14"), ("W14", "W15")
 
 
 class WinterShots(Shots):
@@ -144,7 +147,7 @@ def winter_plan(story: Story) -> Dict[str, Any]:
         t0 = next(e["rt"] for e in story.run.events("goto") if e["rt"] >= f.verify["start"]) + 1.0
         drone_follow(sh, rig, "W11", story, P[sub["main"]]["ned"], t0 + 1.0, f.verify["end"] - 1.0, P[sub["main"]])
     # the next finds: the end of their closer looks, over the drone's shoulder (real time)
-    for sid, tid in zip(("W12", "W13"), sub["others"]):
+    for sid, tid in zip(FIND_SHOTS, sub["others"]):
         v = story.finds[tid].verify
         if v:
             t1 = v["end"] - 1.0
@@ -152,7 +155,7 @@ def winter_plan(story: Story) -> Dict[str, Any]:
                          orbit_deg=35.0)
     # the misses: the closer look that did not confirm them, or behind the drone as it passes 50 m over them and
     # flies on (real time)
-    for sid, tid in zip(("W14", "W15"), sub["missed"]):
+    for sid, tid in zip(MISS_SHOTS, sub["missed"]):
         look = dropped_look(story, tid)
         if look:
             t0 = next(e["rt"] for e in story.run.events("goto") if e["rt"] >= look["start"]) + 2.0

@@ -49,12 +49,13 @@ FILMS = {
     "landslide_before": {"level": "/Game/VIVID2/Maps/LandslideBefore"},
     "avalanche": {"level": "/Game/VIVID2/Maps/Avalanche",
                   "run": "films_v3_avalanche/films_v3_avalanche/vlm-claude-opus-5-5/avalanche_sar_05-2b41dd2d"},
-    # "White Silence" on the deep-powder twin of the map (2027-01-02, films_avalanche_v04_2): avalanche_sar_07, people
-    # stuck in the snow as rescuers find them, optical zoom in the closer looks; three of four found. The same day's
-    # first run (films_avalanche_v04) saw the map before its slide was reshaped. "avalanche" above is the film's
-    # first version, on the Avalanche map
+    # "White Silence" on the deep-powder twin of the map (2027-01-02, films_avalanche_v04_3): avalanche_sar_07, people
+    # stuck in the snow as rescuers find them, optical zoom in the closer looks; all four found. In the same day's
+    # earlier runs the AI model was sent shrunk and cropped photos and lost the snowboarder (films_avalanche_v04_2; and
+    # films_avalanche_v04, on the map before its slide was reshaped). "avalanche" above is the film's first version,
+    # on the Avalanche map
     "avalanche_winter": {"level": "/Game/VIVID2/Maps/AvalancheWinter",
-                         "run": "films_avalanche_v04_2/films_avalanche_v04_2/vlm-claude-opus-5-5-zoom/avalanche_sar_07-cb4081ec"},
+                         "run": "films_avalanche_v04_3/films_avalanche_v04_3/vlm-claude-opus-5-5-zoom/avalanche_sar_07-cb4081ec"},
     # "Under the Canopy": the AI pilot on forest_trail_03 on the clear morning (2026-12-07, films_v3_forest; as
     # forest_sar_v0.3's first run): one of three found. The 2026-12-03 cut re-enacted forest_sar_v0.2's
     # forest_trail_01-b5623034, with the crouching hiker

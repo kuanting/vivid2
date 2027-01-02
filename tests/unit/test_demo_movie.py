@@ -606,20 +606,28 @@ def test_a_dropped_look_is_an_unconfirmed_one_at_the_missed_person():
     assert dropped_look(SimpleNamespace(target=story.target, looks=looks[:2]), "Rider1") is None
 
 
-def test_the_sent_view_lights_only_the_crop_the_ai_model_was_sent(tmp_path):
-    import cv2
-    from demo_movie.winter_edit import SENT_CROP, SentView
-    w, h = 1920, 1440
-    cv2.imwrite(str(tmp_path / "x.png"), np.full((h, w, 3), 200, np.uint8))
-    gt = {"object_id": "Rider1", "bbox": [900, 1150, 1000, 1400], "visible_px": 9000}
-    run = SimpleNamespace(run_dir=tmp_path, frame=lambda k: {"rgb": "x.png", "width": w, "height": h, "gt": [gt]})
-    v = SentView(run, 47, "Rider1", 100, {"description": "a dark object at the edge", "confidence": 0.5})
-    x0, y0, x1, y1 = v.crop
-    assert ((x1 - x0) / v.s, (y1 - y0) / v.s) == pytest.approx(SENT_CROP, abs=2)
-    last = v.frame(99)
-    at = lambda x, y: int(last[int(v.Y0 + y * v.s), int(v.X0 + x * v.s), 0])
-    assert at(w / 2, h / 2) == 200 and at(w / 2, h / 8) < 100  # inside the crop; dimmed above it
-    assert int(v.frame(0)[v.Y0 + 100, v.X0 + 600, 0]) == 200   # the whole photo first
+def test_the_winter_film_says_when_everyone_is_found():
+    from demo_movie.disaster_plan import FRAMES
+    from demo_movie.winter_edit import found_captions
+    from demo_movie.winter_plan import FIND_SHOTS, MISS_SHOTS, ORDER
+    # a shot for every find after the first, and for every miss when one is found; never both uses of a shot at once
+    assert len(FIND_SHOTS) == len(ORDER) - 1 and set(FIND_SHOTS + MISS_SHOTS) <= set(FRAMES["avalanche_winter"])
+    for found in range(1, len(ORDER) + 1):
+        assert not set(FIND_SHOTS[:found - 1]) & set(MISS_SHOTS[:len(ORDER) - found])
+    [one] = found_captions("the skier", 0.62, 120, all_found=False)
+    assert one.title == "The skier is found the same way" and one.sub == "0.6 m off" and one.end is None
+    first, last = found_captions("the skier", 0.62, 105, all_found=True)
+    assert first.end < last.start and "buried out of sight are not" in last.sub
+
+
+def test_the_damage_check_counts_false_gear_reports(monkeypatch):
+    from demo_movie import disaster_edit as de
+    clues = {"clues": 1, "found": 1, "false_alarms": 1, "matched": {"Pack1": {"error_m": 0.1}}}
+    monkeypatch.setattr(de, "damage_metrics", lambda run: {"clues": clues})
+    run = SimpleNamespace(meta={"clues": [{"id": "Pack1", "asset": "/Game/X/Backpack"}]})
+    assert de.damage_words(run) == {"gear": "all the gear found", "false_gear": "1 false gear report"}
+    clues["false_alarms"] = 0
+    assert "false_gear" not in de.damage_words(run)
 
 
 def test_the_position_shot_counts_the_close_ups_the_report_averaged(tmp_path):

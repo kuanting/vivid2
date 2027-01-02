@@ -172,7 +172,7 @@ map). Unlike "The Golden Hour" they re-enact **Claude flying**: the runs are liv
 stack with `claude-opus-5-5`, flown for the films with one-run campaigns (the defaults in `film.py`'s `FILMS`),
 after closer looks began aiming the search camera at the candidate (so the person is usually in the middle of
 the close-ups):
-- avalanche, in deep powder (`avalanche_winter`): `runs/films_avalanche_v04_2/...`, flown on 2027-01-02 on
+- avalanche, in deep powder (`avalanche_winter`): `runs/films_avalanche_v04_3/...`, flown on 2027-01-02 on
   `avalanche_sar_07` (the `AvalancheWinter` map) with `--zoom on`. See [below](#white-silence-in-deep-powder);
 - avalanche, first version: `runs/films_v3_avalanche/...`, flown on 2026-12-07 on `avalanche_sar_05`: the injured skier laid
   on the slope (upright, in the 2026-11-27 run `runs/films_v2_avalanche/...`, the arm flung out downhill hung
@@ -247,13 +247,23 @@ How the pieces differ from "The Golden Hour":
 
 ### "White Silence" in deep powder
 
-The run (`films_avalanche_v04_2`, three of four people found, overall 70.6) was flown after the map's slide was
-reshaped ([environments](environments.md#avalanchewinter)). The same day's first run (`runs/films_avalanche_v04/...`, two of
-four, overall 58.4) saw the map before that; its cut is `runs/_film/avalanche_winter/avalanche_winter_first_map.mp4`.
-These are two single flights, not a comparison of the two maps. If the map changes again, fly a new run before
-rendering: the run's real photos would stand next to different snow.
+Three single flights were made for it on 2027-01-02, all on `avalanche_sar_07`. The film shows the third. The earlier
+cuts are kept in `runs/_film/avalanche_winter/`:
 
-`winter_plan.py` (story shots) and `winter_edit.py` (the cut, about 145 s) make the version on the
+| Run | Map | Photos sent to the AI model | People found | Overall | Cut |
+|---|---|---|---|---|---|
+| `films_avalanche_v04` | before its slide was [reshaped](environments.md#avalanchewinter) | shrunk, close-ups cropped | 2 of 4 | 58.4 | `avalanche_winter_first_map.mp4` |
+| `films_avalanche_v04_2` | as it is now | shrunk, close-ups cropped | 3 of 4 | 70.6 | `avalanche_winter_cropped_photos.mp4` |
+| `films_avalanche_v04_3` | as it is now | whole, as taken | 4 of 4 | 83.7 | `avalanche_winter.mp4` |
+
+In the first two runs the AI model saw the snowboard and flew in, but did not confirm a person. Its points in the cropped
+close-ups were mostly 90 to 250 pixels too high (12 of 14), so the zoomed photo was centred above the board. In the
+whole close-ups of the third run all eight were within 30 pixels in height. These are single flights, not
+a measured comparison. What is sent, and why: [architecture](architecture.md).
+
+If the map changes again, fly a new run before rendering: the run's real photos would stand next to different snow.
+
+`winter_plan.py` (story shots) and `winter_edit.py` (the cut, about 135 s) make the version on the
 `AvalancheWinter` map. What differs from the other disaster films:
 
 - **The people are stuck as skiers are found in deep snow**: head down beside a spruce with only the legs and the
@@ -265,21 +275,18 @@ rendering: the run's real photos would stand next to different snow.
   because the tip of a boot broke the surface and looked like a black dot from above.
 - **The cut follows the run** (`subjects`): the first find with a closer look is told step by step, the other finds
   briefly, then whoever was missed, the one the photos showed best first.
-- **A sighting that slipped away** (`dropped_look`, `dropped`): a closer look at a real person that ended
-  unconfirmed. The AI model saw a track end at a hole beside a tree, flew in, and wrote "A snowboard sticks upright
-  out of a hole in the snow"; its point was a little too high, so the zoomed photo was centred above the board. The
-  first run lost the snowboarder the same way. In this run the stack still sent
-  a close-up as the 960 × 720 crop around its middle, and only the tip of the board was
-  in that crop. `SentView` therefore shows the whole photo and the part the AI model was sent: its "not sure" is about
-  the part. Since later that day the stack sends the whole photo ([architecture](architecture.md)), so a film of a newer
-  run must show the photo without `SentView`.
+- **When everyone is found**, the last find says so, and that the two people buried out of sight are not among them
+  (`found_captions`). The film still shows what went wrong: how little of the debris the AI model
+  mapped, and a false gear report (it took the trapped skier's jacket for gear).
+- **A sighting that slipped away** (`dropped_look`, `dropped`), for a run that has one: a closer look at a real person
+  that ended unconfirmed, with the AI model's words on each photo.
 
 ```powershell
 python tools/demo_movie/film.py editor --level /Game/VIVID2/Maps/AvalancheWinter
 python tools/demo_movie/capture_gimbal.py --scenario scenarios/avalanche/avalanche_sar_07.jsonc --target Rider1 --out runs/_film/avalanche_winter/gimbal
 python tools/demo_movie/film.py plan --name avalanche_winter   # --probe: only the shots of the people
 python tools/demo_movie/film.py ue-build --name avalanche_winter
-python tools/demo_movie/film.py ue-render --name avalanche_winter --preset final --shots W01 W02 ... W15
+python tools/demo_movie/film.py ue-render --name avalanche_winter --preset final --shots W01 W02 ... W14
 python tools/demo_movie/film.py ue-render --name avalanche_winter --preset final --shots MAP --res 3840 2160
 python tools/demo_movie/film.py compose --name avalanche_winter --preset final
 ```

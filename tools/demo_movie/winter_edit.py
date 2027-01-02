@@ -1,24 +1,22 @@
 """The cut of "White Silence" on the AvalancheWinter map (``--name avalanche_winter``; story shots from
 ``winter_plan.py``). Like the other disaster cuts (``disaster_edit.py``), every number, word and point on screen
 is the run's own. Act III follows the run: the first person found step by step, the others found, then the
-people the AI model missed: a sighting its closer look did not confirm, with the part of each photo it was sent
-(``SentView``), or its words on the survey photo that showed them best.
+people the AI model missed, if any: a sighting its closer look did not confirm, or its words on the survey photo
+that showed them best.
 """
 from __future__ import annotations
 
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List
 
-import cv2
 import numpy as np
 
 from demo_movie import compose as cp
 from demo_movie import data_shots as ds
 from demo_movie import disaster_shots as dz
-from demo_movie import typo as ty
 from demo_movie.disaster_edit import (Common, _mmss, _n, _words_miss, best_found_frame, cap, damage_words, decision,
                                       end_card, found_clue, look_range, look_zoom, agent_label)
 from demo_movie.run_data import gt_box
-from demo_movie.winter_plan import dropped_look, subjects
+from demo_movie.winter_plan import FIND_SHOTS, MISS_SHOTS, dropped_look, subjects
 
 # the people, as the film names them
 PEOPLE = {
@@ -32,53 +30,6 @@ PEOPLE = {
                   "is": "the skier is", "ring": "survivor", "shows": "a skier waving"},
 }
 NUMBER = {1: "One", 2: "Two", 3: "Three", 4: "Four"}
-# What the stack sent of a close-up in the film's run: the middle of the photo. Since later on 2027-01-02 it sends the
-# whole photo, so a film of a newer run must not use SentView (``dropped``).
-SENT_CROP = (960, 720)
-
-
-class SentView:
-    """A close-up as the camera took it, then the part of it the AI model was sent, and its answer.
-
-    In the film's run the stack sent a close-up as a full-resolution crop around the spot the camera is aimed at,
-    the middle of the photo (``SENT_CROP``), so its words are about the crop, not the whole photo."""
-
-    X0, Y0, PW, PH = 620, 40, 1280, 960
-
-    def __init__(self, run, frame_id: int, target: str, n: int, words: Dict[str, Any]):
-        self.n, self.words = n, words
-        rec = run.frame(frame_id)
-        img = cv2.imread(str(run.run_dir / rec["rgb"]))
-        h, w = img.shape[:2]
-        self.s = self.PW / w
-        self.img = cv2.resize(img, (self.PW, self.PH), interpolation=cv2.INTER_AREA)
-        cw, ch = SENT_CROP
-        self.crop = [int(round(v * self.s)) for v in ((w - cw) / 2, (h - ch) / 2, (w + cw) / 2, (h + ch) / 2)]
-        g = next(g for g in rec["gt"] if g["object_id"] == target)
-        k = self.s * w / rec["width"]
-        self.box, self.px = [v * k for v in gt_box(g)], g["visible_px"]
-
-    def frame(self, i: int) -> np.ndarray:
-        n, (x0, y0, x1, y1) = self.n, self.crop
-        out = np.full((ty.H, ty.W, 3), (16, 16, 18), np.uint8)
-        a = ty.ease((i - 0.18 * n) / (0.12 * n))
-        photo = (self.img.astype(np.float32) * (1.0 - 0.62 * a)).astype(np.uint8)
-        photo[y0:y1, x0:x1] = self.img[y0:y1, x0:x1]
-        out[self.Y0:self.Y0 + self.PH, self.X0:self.X0 + self.PW] = photo
-        bx = [self.box[0] + self.X0 - 8, self.box[1] + self.Y0 - 8, self.box[2] + self.X0 + 8, self.box[3] + self.Y0 + 8]
-        ty.label_box(out, bx, "", color=(90, 230, 110), alpha=ty.ease((i - 0.04 * n) / (0.08 * n)))
-        if a > 0:
-            ty.label_box(out, (x0 + self.X0, y0 + self.Y0, x1 + self.X0, y1 + self.Y0), "the view sent to the AI model", alpha=a)
-        aw = ty.ease((i - 0.34 * n) / (0.08 * n))
-        if aw > 0:
-            desc = self.words["description"]
-            body = dz._wrap(desc[:int(len(desc) * min(1.0, max(0.0, (i - 0.38 * n) / (0.34 * n))))], 29)
-            ty.text(out, (48, 110), "AI ASSESSMENT", 24, "semibold", color=ty.ACCENT, alpha=aw)
-            ty.text(out, (48, 160), body, 32, "regular", alpha=aw, spacing=10)
-            if i >= 0.74 * n:
-                ty.text(out, (48, 190 + 44 * (dz._wrap(desc, 29).count("\n") + 1)),
-                        f"not sure · confidence {self.words['confidence']:.2f}", 30, "semibold", color=(60, 200, 255), alpha=aw)
-        return out
 
 
 def look_photos(c: Common, look: Dict[str, Any], tid: str) -> List[int]:
@@ -89,23 +40,21 @@ def look_photos(c: Common, look: Dict[str, Any], tid: str) -> List[int]:
 
 
 def dropped(c: Common, sid: str, tid: str, look: Dict[str, Any]) -> cp.Item:
-    """A sighting that slipped away: the survey photo, the flight in, the wide close-up, and the zoomed close-up
-    as the AI model was sent it."""
+    """A sighting that slipped away: the survey photo, the flight in, the wide close-up and the zoomed one."""
     st, who = c.story, PEOPLE[tid]
     wide, close = look_photos(c, look, tid)[:2]
     parts = [c.zoom(look["frame_id"], tid, 150, words=decision(st, look["frame_id"]), zoom_to=3.2),
              c.seq(sid, label=f"the closer look at {who['who']}"),
              c.zoom(wide, tid, 180, words=decision(st, wide), zoom_to=3.0),
-             SentView(c.run, close, tid, 180, decision(st, close))]
+             c.zoom(close, tid, 150, words=decision(st, close), zoom_to=2.0)]
     d = 12
     at = [0]
     for p in parts[:-1]:
         at.append(at[-1] + p.n - d)
-    caps = [cp.Caption("One sighting slips away", "from 50 m up: tracks that end at a tree", 8, at[1] - 4),
+    caps = [cp.Caption("One sighting slips away", f"from 50 m up: {who['sight']}", 8, at[1] - 4),
             cp.Caption("The drone flies in", "", at[1] + 12, at[2] - 4),
-            cp.Caption("A snowboard stands in the snow", f"{c.who} marks a point just above it", at[2] + 12, at[3] - 4),
-            cp.Caption("The next view is centred on that point", "only the tip of the board is in it · not confirmed, not reported",
-                       at[3] + 14)]
+            cp.Caption(f"{cap(c.who)} looks at {who['shows']}", "", at[2] + 12, at[3] - 4),
+            cp.Caption("Not confirmed, not reported", "the benchmark counts the miss", at[3] + 14)]
     return cp.Item(f"MISS_{tid}", cp.Concat(parts, dissolve=d), caps, "dissolve:8")
 
 
@@ -114,6 +63,16 @@ def find_words(c: Common, tid: str):
     f = c.story.finds[tid]
     close = (best_found_frame(c.story, tid, f.verify["start"], f.report_rt + 1) if f.verify else None) or f.frame_id
     return f.survey_frame, close, decision(c.story, close)
+
+
+def found_captions(who: str, error_m: float, cut: int, all_found: bool) -> List[cp.Caption]:
+    """The captions of a find after the first. ``cut``: the frame where its close-up starts. When nobody is missed,
+    the last one says so, and that the two under the snow are not among them."""
+    lead = cp.Caption(f"{cap(who)} is found the same way", f"{error_m:.1f} m off", 14, cut - 6 if all_found and cut else None)
+    if not all_found:
+        return [lead]
+    return [lead, cp.Caption("Everyone a camera can see is found", "the two buried out of sight are not: rescuers need the debris map",
+                             cut + 24)]
 
 
 def timeline(c: Common) -> List[cp.Item]:
@@ -190,16 +149,17 @@ def timeline(c: Common) -> List[cp.Item]:
         [cp.Caption("4 · Point + depth → a position", "sent to the rescue team", 110)], "dissolve:8", grade=False)
     add("PIN", c.report_pin(main, f"FOUND · {who['label']} · T+{_mmss(f.report_rt - st.takeoff_rt)}"),
         [cp.Caption("5 · Reported", f"{f.error_m:.1f} m from where {who['is']}", 6)], "dissolve:8")
-    for sid, tid in zip(("W12", "W13"), sub["others"]):
+    for sid, tid in zip(FIND_SHOTS, sub["others"]):
         _, fl, w = find_words(c, tid)
-        zoom = c.zoom(fl, tid, 110, words=w, zoom_to=3.0)
+        all_found = not sub["missed"] and tid == sub["others"][-1]
+        zoom = c.zoom(fl, tid, 150 if all_found else 110, words=w, zoom_to=3.0)
         parts = [c.seq(sid, label=f"{PEOPLE[tid]['who']} found"), zoom] if sid in c.shots else [zoom]
         add(f"FOUND_{tid}", cp.Concat(parts, dissolve=12) if len(parts) > 1 else zoom,
-            [cp.Caption(f"{cap(PEOPLE[tid]['who'])} is found the same way", f"{st.finds[tid].error_m:.1f} m off", 14)], "dissolve:8")
+            found_captions(PEOPLE[tid]["who"], st.finds[tid].error_m, c.F.get(sid, 0), all_found), "dissolve:8")
 
     # whom it missed, in its own words
     k = len(sub["missed"])
-    for i, (sid, tid) in enumerate(zip(("W14", "W15"), sub["missed"])):
+    for i, (sid, tid) in enumerate(zip(MISS_SHOTS, sub["missed"])):
         look = dropped_look(st, tid)
         if look and sid in c.shots and len(look_photos(c, look, tid)) > 1:
             items.append(dropped(c, sid, tid, look))
@@ -224,7 +184,7 @@ def timeline(c: Common) -> List[cp.Item]:
     buried = {"Buried1": "buried 1.4 m deep", "Buried2": "buried 1.8 m deep"}
     dw = damage_words(run)
     add("DCHECK", dz.DamageCheck(run, c.plate, 210, buried),
-        [cp.Caption("Checked against the truth", " · ".join(dw[x] for x in ("debris", "gear", "buried") if x in dw), 120)],
+        [cp.Caption("Checked against the truth", " · ".join(dw[x] for x in ("debris", "gear", "false_gear", "buried") if x in dw), 120)],
         "dissolve:8", grade=False)
     gear = found_clue(run, ("Pack1", "Skis1"))
     if gear:
