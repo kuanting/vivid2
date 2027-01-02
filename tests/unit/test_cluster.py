@@ -8,6 +8,7 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 
+from conftest import lfs_file
 from vivid2 import team_runtime as tr
 from vivid2.sim import cluster as cl
 
@@ -119,6 +120,7 @@ def test_a_team_scene_splits():
     from vivid2.sim.scene_builder import build_scene
     from vivid2.terrain import load_for_run
 
+    lfs_file(ROOT / "sim_config/maps/ForestSAR/terrain_dtm.npz")
     camp = Campaign.load(str(ROOT / "campaigns" / "forest_team_v0.1.jsonc"))
     run = next(r for r in camp.runs() if r.fleet_size == 4)
     terrain, _ = load_for_run(camp.sim_config_dir, run.spec)

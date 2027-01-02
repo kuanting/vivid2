@@ -5,6 +5,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 
+from conftest import lfs_file
 from vivid2.scenario import Scenario
 from vivid2.sim.scene_builder import UNREAD_SENSOR_TYPES, lean_robot, puppet_robot
 from vivid2.terrain import load_for_run
@@ -17,6 +18,7 @@ SCENARIO = "scenarios/forest_sar/forest_hiker_01.jsonc"
 
 @pytest.fixture
 def forest(root):
+    lfs_file(root / "sim_config/maps/ForestSAR/terrain_dtm.npz")  # the scenes stand on ForestSAR's terrain
     run = Scenario.load(root / SCENARIO).expand(seeds=[0])[0]
     sim_cfg = str(root / "sim_config")
     terrain, _ = load_for_run(sim_cfg, run.spec)
