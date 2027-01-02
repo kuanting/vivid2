@@ -157,7 +157,7 @@ class Common:
         if not rep or not w or not w.get("pixel"):
             return cp.Fn(n, lambda i: ty.card([("(no point to locate)", 40, "regular")]))
         f = self.story.finds.get(tid)
-        k = len(verify_points(self.story, f.verify)) if f is not None and f.verify else 1
+        k = averaged(self.story, f.verify) if f is not None and f.verify else 1
         return dz.ReportedPosition(self.run, self.plate, rep, tid, w["pixel"], n, who=self.who, name=name, averaged=k)
 
     def miss(self, tid: str, n: int, zoom_to: float = 3.5):
@@ -233,8 +233,8 @@ def damage_words(run) -> Dict[str, str]:
             out["gear"] = f"the {' and the '.join(got)} found, not the {' or the '.join(missed)}"
     bu = (dm.get("buried") or {}).get("covered") or {}
     if bu:
-        k, n = sum(bool(v) for v in bu.values()), len(bu)
-        out["buried"] = (f"{_count(k, n)} buried {'victim' if k == 1 else 'victims'} inside the map"
+        k, n = sum(bool(v) for v in bu.values()), len(bu)  # covered: within BURIED_BUFFER_M (3 m) of the map
+        out["buried"] = (f"{_count(k, n)} buried {'victim' if k == 1 else 'victims'} in or next to the map"
                          if k else "the buried victims outside the map")
     return out
 
@@ -260,12 +260,20 @@ def look_range(v: Optional[Dict[str, Any]]) -> Optional[float]:
     return float(np.linalg.norm(np.asarray(e["look_at"], float) - np.asarray(e["candidate"], float)))
 
 
+def averaged(story: Story, look: Dict[str, Any]) -> int:
+    """How many close-ups' positions a closer look's report is the mean of: the votes the stack logged at its end
+    (a close-up the AI said yes to can be left out: too unsure, or a point too far from the spot zoomed on)."""
+    end = next((e for e in story.run.events("verify_end") if abs(e["rt"] - (look["end"] or -1e9)) < 0.01), {})
+    return end.get("votes") or len(verify_points(story, look))
+
+
 def verify_points(story: Story, look: Dict[str, Any]) -> List[Tuple[int, List[float]]]:
     """The closer look's photos the AI said yes to, with its points: [(frame id, pixel)] (not the search photo
     that started the look)."""
     out = []
+    first = look.get("frame_id", (look.get("event") or {}).get("frame_id"))  # Find.verify keeps it in its event only
     for f in story.run.frames("Payload"):
-        if f["frame_id"] != look.get("frame_id") and look["start"] <= f["rt"] <= (look["end"] or f["rt"]):
+        if f["frame_id"] != first and look["start"] <= f["rt"] <= (look["end"] or f["rt"]):
             w = decision(story, f["frame_id"])
             if w and w.get("found") and w.get("pixel"):
                 out.append((f["frame_id"], list(w["pixel"])))
@@ -558,4 +566,7 @@ def avalanche(c: Common) -> List[cp.Item]:
 def timeline(film: str, story: Story, plan: Dict[str, Any], render_root: Path, film_dir: Path,
              before_root: Optional[Path] = None) -> List[cp.Item]:
     c = Common(film, story, plan, render_root, film_dir, before_root)
+    if film == "avalanche_winter":
+        from demo_movie.winter_edit import timeline as winter
+        return winter(c)
     return {"landslide": landslide, "avalanche": avalanche}[film](c)

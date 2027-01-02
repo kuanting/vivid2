@@ -111,6 +111,7 @@ def lower_third(img: np.ndarray, title: str, sub: str = "", alpha: float = 1.0, 
     if alpha <= 0 or not title:
         return
     tw, th = text_size(title, 46, "semibold")
+    th = max(th, text_size("Ag", 46, "semibold")[1])  # the same line height with and without g, p, y
     sw, sh = text_size(sub, 30, "regular") if sub else (0, 0)
     w = max(tw, sw) + 64
     h = th + (sh + 14 if sub else 0) + 40

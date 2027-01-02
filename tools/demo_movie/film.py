@@ -1,6 +1,6 @@
-"""The demo movies ("The Golden Hour"; the disaster films "landslide" and "avalanche"; "Under the Canopy",
-"forest", the AI pilot on ForestTaiwan): one command per production step (docs/demo_movie.md). Pick a film
-with --name (default golden_hour).
+"""The demo movies ("The Golden Hour"; the disaster films "landslide", "avalanche" and "avalanche_winter";
+"Under the Canopy", "forest", the AI pilot on ForestTaiwan): one command per production step
+(docs/demo_movie.md). Pick a film with --name (default golden_hour).
 
     python tools/demo_movie/film.py editor                      # start the editor for filming
     python tools/demo_movie/film.py probe                       # P0: what the editor side has
@@ -49,13 +49,18 @@ FILMS = {
     "landslide_before": {"level": "/Game/VIVID2/Maps/LandslideBefore"},
     "avalanche": {"level": "/Game/VIVID2/Maps/Avalanche",
                   "run": "films_v3_avalanche/films_v3_avalanche/vlm-claude-opus-5-5/avalanche_sar_05-2b41dd2d"},
+    # "White Silence" on the deep-powder twin of the map (2027-01-02, films_avalanche_v04): avalanche_sar_07, people
+    # stuck in the snow as rescuers find them, optical zoom in the closer looks. "avalanche" above is its first
+    # version, on the Avalanche map
+    "avalanche_winter": {"level": "/Game/VIVID2/Maps/AvalancheWinter",
+                         "run": "films_avalanche_v04/films_avalanche_v04/vlm-claude-opus-5-5-zoom/avalanche_sar_07-cb4081ec"},
     # "Under the Canopy": the AI pilot on forest_trail_03 on the clear morning (2026-12-07, films_v3_forest; as
     # forest_sar_v0.3's first run): one of three found. The 2026-12-03 cut re-enacted forest_sar_v0.2's
     # forest_trail_01-b5623034, with the crouching hiker
     "forest": {"level": "/Game/VIVID2/Maps/ForestTaiwan",
                "run": "films_v3_forest/films_v3_forest/ai_pilot-claude-opus-5-5/forest_trail_03-93ee9c9f"},
 }
-DISASTERS = ("landslide", "avalanche")
+DISASTERS = ("landslide", "avalanche", "avalanche_winter")
 
 HIKER_BPS = ["/Game/VIVID2/Targets/VIVID2_Hiker_RedJacket_LyingSide", "/Game/VIVID2/Targets/VIVID2_Hiker_YellowJacket_Waving"]
 DRONE_MESHES = ["/Drone/Quadrotor1", "/Drone/PropellerRed", "/Drone/PropellerWhite"]
@@ -141,7 +146,11 @@ def plan_disaster(a) -> None:
               f"closer look {'yes' if f.verify else 'no'} (from frame {f.survey_frame}, best close-up {f.closeup_frame})")
     for v in story.looks:
         print(f"  closer look {v['start']:.1f}-{(v['end'] or 0):.1f} s from frame {v['frame_id']}: {v['found'] or 'nobody'}")
-    plans = dp.landslide_plans(story) if a.name == "landslide" else (dp.avalanche_plan(story),)
+    if a.name == "avalanche_winter":
+        from demo_movie import winter_plan as wp
+        plans = (wp.people_probe(story) if a.probe else wp.winter_plan(story),)
+    else:
+        plans = dp.landslide_plans(story) if a.name == "landslide" else (dp.avalanche_plan(story),)
     for plan in plans:
         plan["run_dir"] = str(Path(run).resolve())
         write_plan(plan)
@@ -286,7 +295,7 @@ def main(argv=None) -> None:
     s = sub.add_parser("editor", help="start the Unreal editor with MCP + Python remote execution")
     s.add_argument("--level", default="/Game/VIVID2/Maps/ForestFire",
                    help="map to open (landslide: /Game/VIVID2/Maps/Landslide; avalanche: /Game/VIVID2/Maps/Avalanche; "
-                        "forest: /Game/VIVID2/Maps/ForestTaiwan)")
+                        "avalanche_winter: /Game/VIVID2/Maps/AvalancheWinter; forest: /Game/VIVID2/Maps/ForestTaiwan)")
     s.set_defaults(fn=cmd_editor)
     s = sub.add_parser("probe", help="P0: check the editor has what the film needs")
     s.set_defaults(fn=cmd_probe)
@@ -298,7 +307,8 @@ def main(argv=None) -> None:
     s.add_argument("--name", default="golden_hour", choices=[k for k in FILMS if k != "landslide_before"])
     s.add_argument("--run", help="run directory (default: the film's run, see FILMS)")
     s.add_argument("--probe", action="store_true",
-                   help="forest: a test shot of candidate cameras around each person (plan forest_probe)")
+                   help="forest: a test shot of candidate cameras around each person (plan forest_probe); "
+                        "avalanche_winter: only the shots of the people in the snow (plan avalanche_winter_probe)")
     s.set_defaults(fn=cmd_plan)
     s = sub.add_parser("compose", help="data shots + edit + encode (placeholders for unrendered shots)")
     s.add_argument("--name", default="golden_hour")

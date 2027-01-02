@@ -167,11 +167,14 @@ films were recomposed for scoring version 2 on 2026-12-03 (overall 94.1, 76.0 an
 ## The disaster films: "The Road Is Cut" and "White Silence"
 
 Two more two-minute films, one per disaster scene, made with the same tools (`--name landslide`,
-`--name avalanche`). Unlike "The Golden Hour" they re-enact **Claude flying**: the runs are live benchmark runs
-of the `vlm` stack with `claude-opus-5-5`, flown for the films with one-run campaigns (the defaults in
-`film.py`'s `FILMS`), after closer looks began aiming the search camera at the candidate (so the person is in
-the middle of the close-ups):
-- avalanche: `runs/films_v3_avalanche/...`, flown on 2026-12-07 on `avalanche_sar_05`: the injured skier laid
+`--name avalanche_winter`; `--name avalanche` is the first version of "White Silence", on the `Avalanche`
+map). Unlike "The Golden Hour" they re-enact **Claude flying**: the runs are live benchmark runs of the `vlm`
+stack with `claude-opus-5-5`, flown for the films with one-run campaigns (the defaults in `film.py`'s `FILMS`),
+after closer looks began aiming the search camera at the candidate (so the person is usually in the middle of
+the close-ups):
+- avalanche, in deep powder (`avalanche_winter`): `runs/films_avalanche_v04/...`, flown on 2027-01-02 on
+  `avalanche_sar_07` (the `AvalancheWinter` map) with `--zoom on`. See [below](#white-silence-in-deep-powder);
+- avalanche, first version: `runs/films_v3_avalanche/...`, flown on 2026-12-07 on `avalanche_sar_05`: the injured skier laid
   on the slope (upright, in the 2026-11-27 run `runs/films_v2_avalanche/...`, the arm flung out downhill hung
   over the snow and he looked as if he floated; that cut is `runs/_film/avalanche/avalanche_v3_floating.mp4`),
   and the Snow Sports pack's skis;
@@ -241,6 +244,39 @@ How the pieces differ from "The Golden Hour":
 | `disaster_plan.py` | story shots of both films. Cameras that must see a subject search for a clear bearing with ground behind it (`pick_eye`: no sky or map edge behind the subject, which the 1 km maps show past their edge). Closer looks ride behind and above the drone, aimed between it and the person (`drone_follow`). Flight shots are anchored on places, not run times (`pass_time`: closer looks shift a survey's clock from run to run, the lanes stay); the take-off starts at the real lift-off; the landing closes the flight if the drone flew home (`finish`). Runs with a link to the rescue team end where the survey ends, and the cut goes from the damage map to the scores. |
 | `disaster_shots.py` | single-drone photo feed, height profile, call map, the AI model's damage map and its check against the truth, reported position (one close-up, or two: `TwoPointPosition`), belonging zoom, before/after wipe, 7-layer scorecard, a ring on a point in a render |
 | `disaster_edit.py` | the two cuts (about 125 and 130 s); captions about the damage check, the gear and the finds come from the run's scores |
+
+### "White Silence" in deep powder
+
+`winter_plan.py` (story shots) and `winter_edit.py` (the cut, about 145 s) make the version on the
+`AvalancheWinter` map. What differs from the other disaster films:
+
+- **The people are stuck as skiers are found in deep snow**: head down beside a spruce with only the legs and the
+  snowboard showing, in a hole that nothing shows from the side, buried to the waist. The only ones who wave are
+  the one in the hole and the one who got out.
+- **The cameras expose for snow** (`SNOW_EXPOSURE`, +1 EV), as the drone's own cameras do on this map
+  (`scene.exposure_ev`). Without it the automatic exposure turns white snow grey.
+- **One person is moved, by 6 cm** (`SINK_M`): the one in the hole stands deeper in the loose snow than in the run,
+  because the tip of a boot broke the surface and looked like a black dot from above.
+- **The cut follows the run** (`subjects`): the first find with a closer look is told step by step, the other finds
+  briefly, then whoever was missed, the one the photos showed best first.
+- **A sighting that slipped away** (`dropped_look`, `dropped`): a closer look at a real person that ended
+  unconfirmed. The AI model saw the snowboarder's tracks, flew in, and wrote "Snowboard sticking upright out of a
+  tree-well hole"; its point was a little too high, so the zoomed photo was centred above the board. The stack sends
+  a zoomed close-up as the crop around its middle (`FOCUS_SIZE` in `vivid2/vlm/base.py`), and only the tip of the board was
+  in that crop. `SentView` therefore shows the whole photo and the part the AI model was sent: its "not sure" is about
+  the part.
+
+```powershell
+python tools/demo_movie/film.py editor --level /Game/VIVID2/Maps/AvalancheWinter
+python tools/demo_movie/capture_gimbal.py --scenario scenarios/avalanche/avalanche_sar_07.jsonc --target Rider1 --out runs/_film/avalanche_winter/gimbal
+python tools/demo_movie/film.py plan --name avalanche_winter   # --probe: only the shots of the people
+python tools/demo_movie/film.py ue-build --name avalanche_winter
+python tools/demo_movie/film.py ue-render --name avalanche_winter --preset final --shots W01 W02 ... W15
+python tools/demo_movie/film.py ue-render --name avalanche_winter --preset final --shots MAP --res 3840 2160
+python tools/demo_movie/film.py compose --name avalanche_winter --preset final
+```
+
+### The map plate and the live captures
 
 The map plate is rendered at 3840 × 2160 from 450 m above the highest ground and reprojected through the
 run's terrain model into a north-up orthographic map (`OrthoPlate`). A single low pinhole view of a 200 m slope

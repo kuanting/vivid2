@@ -19,7 +19,7 @@ finds, how fast, and how safely.
 |:---:|:---:|
 | **Under the Canopy**: an AI model flies the search itself, planning on a map of its own photos | **The Golden Hour**: four drones search a burning forest for two injured hikers |
 | [![The Road Is Cut](docs/assets/films/landslide.jpg)](https://kuanting.github.io/vivid2/films/) | [![White Silence](docs/assets/films/avalanche.jpg)](https://kuanting.github.io/vivid2/films/) |
-| **The Road Is Cut**: find the people and map the damage after a landslide | **White Silence**: find the skiers an avalanche has buried |
+| **The Road Is Cut**: find the people and map the damage after a landslide | **White Silence**: find the skiers stuck in deep snow after an avalanche |
 
 ## Leaderboards
 

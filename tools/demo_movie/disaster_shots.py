@@ -412,7 +412,7 @@ class DamageCheck(DamageMap):
         bu = dm.get("buried")
         if bu:
             k = sum(1 for v in bu["covered"].values() if v)
-            rows.append(("buried people", f"{k} of {bu['buried']} under the mapped debris", k == bu["buried"]))
+            rows.append(("buried people", f"{k} of {bu['buried']} in or next to the mapped debris", k == bu["buried"]))
         a = ty.ease((i - 0.45 * n) / (0.12 * n))
         if a <= 0:
             return
@@ -479,7 +479,10 @@ class ReportedPosition:
         mpp = self.plate.view.m_per_px(self.plate.gd(self.truth[0], self.truth[1]))
         ph, pw = self.plate.base.shape[:2]
         zoom = (zw * mpp) / 60.0 / max(zw / pw, zh / ph)  # ty.cover's zoom is relative to filling the crop
-        return ty.cover(self.plate.base, zw, zh, center=(x, y), zoom=zoom), ty.cover_map(W, H, zw, zh, (x, y), zoom)
+        crop = ty.cover(self.plate.base, zw, zh, center=(x, y), zoom=zoom)
+        if crop.mean() > 150:  # snow: darker, for the marks and words on it
+            crop = (crop.astype(np.float32) * (100.0 / crop.mean())).astype(np.uint8)
+        return crop, ty.cover_map(W, H, zw, zh, (x, y), zoom)
 
     def frame(self, i: int) -> np.ndarray:
         n = self.n
@@ -851,9 +854,11 @@ class Ring:
         if a > 0 and uv is not None:
             u, v = int(round(uv[0])), int(round(uv[1]))
             over = img.copy()
+            cv2.circle(over, (u, v), 34, (40, 36, 34), 7, cv2.LINE_AA)  # a dark edge, to show on snow too
             cv2.circle(over, (u, v), 34, (255, 255, 255), 3, cv2.LINE_AA)
             cv2.addWeighted(over, a, img, 1 - a, 0, img)
             tw = ty.text_size(self.label, 26, "semibold")[0]
             lx = u + 46 if u + 46 + tw < W - 40 else u - 46 - tw
+            ty.panel(img, lx - 10, v - 22, lx + tw + 10, v + 20, alpha=0.45 * a, radius=8)
             ty.text(img, (lx, v - 16), self.label, 26, "semibold", alpha=a)
         return img

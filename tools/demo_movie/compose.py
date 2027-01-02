@@ -119,6 +119,7 @@ class Caption:
     sub: str = ""
     start: int = 12
     end: Optional[int] = None   # default: segment end - 6
+    y: int = 900                # the title's height in the frame (top left when its subject is at the bottom)
 
 
 @dataclass
@@ -169,7 +170,7 @@ def render(items: Sequence[Item], out, on_progress: Optional[Callable[[int, int]
             for c in it.captions:
                 end = c.end if c.end is not None else it.n - 6
                 if c.start <= i < end:
-                    ty.lower_third(img, c.title, c.sub, alpha=ty.fade(i - c.start, end - c.start, 10, 10))
+                    ty.lower_third(img, c.title, c.sub, alpha=ty.fade(i - c.start, end - c.start, 10, 10), y=c.y)
             if it.grade:
                 img = ty.vignette(img, 0.22)
             out.write(img)

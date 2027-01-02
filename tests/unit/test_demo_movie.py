@@ -365,11 +365,11 @@ def test_forest_film_reads_the_ai_models_own_words():
 
 def test_films_name_no_model_and_damage_words():
     from types import SimpleNamespace
-    from demo_movie import disaster_edit, disaster_shots, edit, forest_edit, forest_plan, forest_shots
+    from demo_movie import disaster_edit, disaster_shots, edit, forest_edit, forest_plan, forest_shots, winter_edit
     from demo_movie.disaster_edit import damage_words, found_clue
     # VIVID 2 compares AI models: the films call the one that flew "the AI model", never by name
     assert disaster_edit.AI == "the AI model" and disaster_edit.cap(disaster_edit.AI) == "The AI model"
-    for mod in (disaster_edit, disaster_shots, edit, forest_edit, forest_plan, forest_shots):
+    for mod in (disaster_edit, disaster_shots, edit, forest_edit, forest_plan, forest_shots, winter_edit):
         code = [l.split("#")[0] for l in Path(mod.__file__).read_text(encoding="utf-8").splitlines()]
         strings = [l for l in code if '"' in l and '"""' not in l]
         assert not [l for l in strings if "Claude" in l or "CLAUDE'S" in l or "Opus" in l]
@@ -379,7 +379,7 @@ def test_films_name_no_model_and_damage_words():
                                        "clues": {"clues": 2, "matched": {"Skis1": {"error_m": 0.5}}},
                                        "buried": {"covered": {"Buried1": False, "Buried2": True}}}}})
     assert damage_words(run) == {"debris": "half the debris mapped", "gear": "the skis found, not the backpack",
-                                 "buried": "one buried victim inside the map"}
+                                 "buried": "one buried victim in or next to the map"}
     assert found_clue(run, ("Pack1", "Skis1")) == "Skis1"
 
 
@@ -572,6 +572,87 @@ def test_the_empty_look_is_a_sighting_of_nobody_not_a_person_placed_wrong():
     story.looks = looks[:2]
     sub = landslide_subjects(story)
     assert sub["empty"]["frame_id"] == 20 and sub["empty_seen"] == ["Driver1"]
+
+
+def test_the_winter_film_follows_whom_the_run_found_and_missed():
+    from demo_movie.winter_edit import PEOPLE
+    from demo_movie.winter_plan import ORDER, best_pass, subjects
+    from vivid2.scenario import load_jsonc
+
+    def photo(rt, **px):
+        return {"rt": rt, "gt": [{"object_id": k, "visible_px": v} for k, v in px.items()]}
+
+    photos = [photo(10, Rider1=512), photo(12, Rider1=300, Trapped1=0), photo(30, Hole1=900), photo(50, Survivor1=400)]
+    run = SimpleNamespace(meta={"targets": [{"id": t} for t in ORDER]}, frames=lambda cam=None: photos)
+    find = lambda verify: SimpleNamespace(verify=verify)
+    story = SimpleNamespace(run=run, looks=[{"start": 29.0, "end": 31.0}],
+                            finds={"Survivor1": find({"start": 51}), "Trapped1": find(None)})
+    # the first find is one with a closer look; of those missed, the one the photos showed best comes first
+    assert subjects(story) == {"main": "Survivor1", "others": ["Trapped1"], "missed": ["Hole1", "Rider1"]}
+    assert best_pass(story, "Rider1") == 10
+    with pytest.raises(ValueError):  # seen only during a closer look: no pass of the survey to film
+        best_pass(story, "Hole1")
+    # everyone in the scenario has words in the cut
+    spec = load_jsonc(ROOT / "scenarios" / "avalanche" / "avalanche_sar_07.jsonc")
+    assert {t["id"] for t in spec["targets"]} == set(PEOPLE) == set(ORDER)
+
+
+def test_a_dropped_look_is_an_unconfirmed_one_at_the_missed_person():
+    from demo_movie.winter_plan import dropped_look
+    look = lambda n, e, **k: {"candidate": [n, e, -30], "start": 1.0, "end": 2.0, "found": None, "confirmed": False, **k}
+    looks = [look(50, 0), look(1, 1, found="Hole1", confirmed=True), look(3, 4)]
+    story = SimpleNamespace(target=lambda tid: {"ned": [0, 0, -30]}, looks=looks)
+    assert dropped_look(story, "Rider1") is looks[2]  # not the far one, nor the one that found somebody
+    assert dropped_look(SimpleNamespace(target=story.target, looks=looks[:2]), "Rider1") is None
+
+
+def test_the_sent_view_lights_only_the_crop_the_ai_model_was_sent(tmp_path):
+    import cv2
+    from demo_movie.winter_edit import SentView
+    from vivid2.vlm.base import FOCUS_SIZE
+    w, h = 1920, 1440
+    cv2.imwrite(str(tmp_path / "x.png"), np.full((h, w, 3), 200, np.uint8))
+    gt = {"object_id": "Rider1", "bbox": [900, 1150, 1000, 1400], "visible_px": 9000}
+    run = SimpleNamespace(run_dir=tmp_path, frame=lambda k: {"rgb": "x.png", "width": w, "height": h, "gt": [gt]})
+    v = SentView(run, 47, "Rider1", 100, {"description": "a dark object at the edge", "confidence": 0.5})
+    x0, y0, x1, y1 = v.crop
+    assert ((x1 - x0) / v.s, (y1 - y0) / v.s) == pytest.approx(FOCUS_SIZE, abs=2)
+    last = v.frame(99)
+    at = lambda x, y: int(last[int(v.Y0 + y * v.s), int(v.X0 + x * v.s), 0])
+    assert at(w / 2, h / 2) == 200 and at(w / 2, h / 8) < 100  # inside the crop; dimmed above it
+    assert int(v.frame(0)[v.Y0 + 100, v.X0 + 600, 0]) == 200   # the whole photo first
+
+
+def test_the_position_shot_counts_the_close_ups_the_report_averaged(tmp_path):
+    from demo_movie.disaster_edit import averaged, verify_points
+    from demo_movie.story import build_story
+    d = _single_drone_run(tmp_path)
+    t0, s = 5_000_000_000, 10**9
+    shot = lambda fid, t: {"t": t0 + int(t * s), "frame_id": fid, "camera": "Payload", "rgb": "x.jpg", "gt": []}
+    said = lambda fid: {"frame_id": fid, "output": {"target_found": True, "confidence": 0.9, "pixel": [1, 2], "description": "a person"}}
+    (d / "frames.jsonl").write_text("\n".join(json.dumps(shot(*x)) for x in ((4, 1.0), (5, 1.5), (6, 1.8), (7, 2.0))))
+    (d / "decisions.jsonl").write_text("\n".join(json.dumps(said(k)) for k in (4, 5, 6, 7)))
+    look = build_story(load_run(d), people=None).finds["Trapped1"].verify
+    # photo 4 is the search photo that started the look, not a close-up (the shot counted it as one)
+    story = build_story(load_run(d), people=None)
+    assert [k for k, _ in verify_points(story, look)] == [5, 6, 7] and averaged(story, look) == 3
+    # the stack's own count wins: it averages only the close-ups that passed
+    ev = [json.loads(l) for l in (d / "events.jsonl").read_text().splitlines()]
+    ev[2]["votes"] = 2
+    (d / "events.jsonl").write_text("\n".join(json.dumps(e) for e in ev))
+    story = build_story(load_run(d), people=None)
+    assert averaged(story, story.finds["Trapped1"].verify) == 2
+
+
+def test_the_winter_film_exposes_for_snow():
+    from demo_movie.disaster_plan import FRAMES
+    from demo_movie.winter_plan import SNOW_EXPOSURE, WinterShots
+    from vivid2.scenario import load_jsonc
+    sh = WinterShots("avalanche_winter", {})
+    sh.add("W02", {"frames": [0], "loc": [[0, 0, 0]], "rot": [[0, 0, 0]]}, focal=30.0)
+    assert sh.cams[0]["exposure"] == SNOW_EXPOSURE and sh.shots[0]["frames"] == FRAMES["avalanche_winter"]["W02"]
+    spec = load_jsonc(ROOT / "scenarios" / "avalanche" / "avalanche_sar_07.jsonc")
+    assert SNOW_EXPOSURE["bias"] == spec["scene"]["exposure_ev"]  # as the drone's own cameras
 
 
 @pytest.mark.parametrize("target", [(1110, 253), (1910, 10), (10, 1430), (960, 720), (40, 700)])

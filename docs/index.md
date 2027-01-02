@@ -32,7 +32,7 @@ the [Leaderboard](leaderboard.md).
 | **WildFire**: search and rescue in a forest fire | `ForestFire`: the same site after a forest fire, with a burning front | Hikers trapped near the fire, its no-fly area off limits; from v0.3, map the fire too | `wildfire_v0.2`, `_v0.3` |
 | **Landslide**: a slide across a mountain road at the same site | `Landslide`, with a before-the-slide twin `LandslideBefore` | Find the people and map the damage | `landslide_v0.2` |
 | **Avalanche**: a slab avalanche in the Raichosawa valley, Tateyama, Japan | `Avalanche` | Find buried ski tourers, map the debris, report gear | `avalanche_v0.2` |
-| | `AvalancheWinter`: the same slope in midwinter, under deep powder | Find people stuck in the snow: head down in tree wells, in holes, half buried | `avalanche_v0.4` (not flown by the AI models yet) |
+| | `AvalancheWinter`: the same slope in midwinter, under deep powder | Find people stuck in the snow: head down in tree wells, in holes, half buried | `avalanche_v0.4` (no leaderboard runs yet) |
 | **TestYard** and **Blocks** | `TestYard`, `Blocks` | Smoke tests and proxy targets | `smoke`, `blocks_v0.1` |
 
 Each environment can have several maps (Unreal levels), and more will join; a map keeps its level
