@@ -105,3 +105,22 @@ def test_placements_are_checked_against_the_ground_truth(damage_spec, damage_sim
     assert len(probs) == 1 and "B01" in probs[0]  # B01 is intact
     roof = [dict(targets[0], snap="surface")]
     assert any("no surface model" in p for p in check_damage_gt(damage_spec, task, roof, 0.0, None, terrain))
+
+
+def test_someone_in_a_pit_stands_on_its_floor(damage_spec, damage_sim_config):
+    """The terrain model has the snow without its holes, so a pit's floor is authored as its depth below it."""
+    terrain = TerrainModel.flat(0.0)
+    run = _run(damage_spec)
+    task = DamageTask.for_run(damage_spec, damage_sim_config, terrain, run.resolved_clues(terrain),
+                              run.resolved_buried(terrain))
+    who = run.resolved_targets(terrain)[0]
+    n, e = who["ned"][:2]
+    task.gt.doc = {**copy.deepcopy(task.gt.doc), "snow_holes": [{"id": "Pit", "kind": "pit", "ne": [n, e], "radius_m": 1.3, "depth_m": 2.2}]}
+
+    def problems(dn, down):
+        return check_damage_gt(damage_spec, task, [dict(who, ned=[n + dn, e, down])], 0.0, None, terrain)
+
+    assert problems(0.0, 2.2) == []
+    assert any("its floor is 2.2 m down" in p for p in problems(0.0, 0.0))  # hanging in the air over the hole
+    assert any("in its wall" in p for p in problems(1.0, 2.2))
+    assert any("partly buried" in p for p in problems(5.0, 2.2))  # no hole there

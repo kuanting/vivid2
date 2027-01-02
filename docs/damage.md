@@ -109,7 +109,7 @@ All on the area of interest's 2 m cells:
 | `size` | per class, 1 − \|reported − true\| / true, at least 0: the area the class's reports cover in the area of interest, observed or not (an outline may close across ground the drone did not see), against its true area there; the mean over classes. Half or twice the true size scores 0.5 or 0 |
 | `roads` | F1 of "blocked" over the segments whose midpoint is in the area of interest |
 | `buildings` | ½ F1(damaged: partial or collapsed) + ½ F1(collapsed), over the buildings whose centre is in it |
-| `clues` | F1; a report matches the nearest unclaimed clue within `clue_tolerance_m` (a repeat report of a found clue is not a false alarm) |
+| `clues` | F1; a report matches the nearest unclaimed clue within `clue_tolerance_m` (a repeat report of a found clue is not a false alarm; nor is a report of the board or skis a stuck person still has on, `worn_gear`) |
 | `fires` | F1 as for clues, within `fire_tolerance_m` of a fire's centre, over the fires in the area of interest; a report of a fire outside it (one on its edge, say) is neither a hit nor a false alarm |
 | `buried` | the share of buried victims within 3 m of a reported area cell, or in a building reported partial or collapsed |
 

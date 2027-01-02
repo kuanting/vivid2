@@ -1,0 +1,44 @@
+// AvalancheWinter map (campaign avalanche_v0.4): the same avalanche and snow holes as avalanche_sar_07 (see
+// there), on the afternoon before, in light snowfall and haze with the sun from the other side, with other
+// people in the other holes:
+//   Skier2     head down in the well beside a spruce at the north edge of the area, both skis still on
+//   Hole2      fell through the snow in the south-west; stands 2.3 m down, waving with both arms (from above only)
+//   Trapped2   buried to the waist near the top of the debris, slumped forward on the snow, one arm out
+//   Lying2     collapsed face down near the toe of the debris
+// Skier2's skis are still on ("worn_gear"): reporting them as a clue is neither a find nor a false alarm.
+{
+  "id": "avalanche_sar_08",
+  "mission": "avalanche_sar",
+  "description": "Midwinter slab avalanche and snow holes in light snowfall: a skier head down in a tree well, one standing in a hole in the snow, one in black buried to the waist near the top of the debris, one lying near its toe; two buried victims; map the debris and the gear on it.",
+  "scene": {"base": "scene_avalanche_winter.jsonc", "robot_config": "robot_vivid_quad.jsonc", "camera": "Payload", "map": "AvalancheWinter",
+            "exposure_ev": 1.0},
+  "dut_start": {"ned": [175, -425, -1], "yaw_deg": 135},
+  "search_area": {"polygon_ne": [[190, -440], [190, -60], [-130, -60], [-130, -440]], "altitude_m": 50,
+                  "altitude_ref": "terrain", "ground_down_m": 0},
+  "targets": [
+    {"id": "Skier2", "asset": "VIVID2_Hiker_RedJacket_StuckSkis", "ned": [166, -318, 0], "yaw_deg": 262, "jitter_m": 0, "worn_gear": true,
+     "description": "skier stuck head down in the snow beside a tree: only the lower legs and two crossed orange skis show"},
+    {"id": "Hole2", "asset": "VIVID2_Hiker_YellowJacket_Waving", "ned": [-96, -412, 2.3], "yaw_deg": 90, "jitter_m": 0,
+     "description": "person in a yellow jacket standing at the bottom of a hole in the snow, 2.3 m down, waving with both arms"},
+    {"id": "Trapped2", "asset": "VIVID2_Hiker_BlackJacket_StuckSlumped", "ned": [105, -235, 0], "yaw_deg": 270, "jitter_m": 0, "align": "ground",
+     "description": "person in a black jacket buried to the waist near the top of the debris, slumped forward on the snow, not moving"},
+    {"id": "Lying2", "asset": "VIVID2_Hiker_RedJacket_Unconscious", "ned": [30, -370, 0], "yaw_deg": 120, "jitter_m": 1.5, "align": "ground",
+     "description": "person in a red jacket collapsed face down near the toe of the debris, not moving"}
+  ],
+  "clues": [
+    {"id": "Board1", "asset": "VIVID2_Clue_Board_Blue", "ned": [-15, -250, 0], "yaw_deg": 75, "kind": "other", "align": "ground",
+     "description": "a blue snowboard on the debris"},
+    {"id": "Pack2", "asset": "VIVID2_Clue_Backpack_Orange", "ned": [45, -370, 0], "yaw_deg": 310, "kind": "backpack", "align": "ground",
+     "description": "an orange touring backpack near the toe of the debris"}
+  ],
+  "damage": {
+    "products": ["areas", "clues"],
+    "buried": [{"id": "Buried3", "ned": [75, -265, 1.5], "description": "buried 1.5 m deep in the northern part of the debris"},
+               {"id": "Buried4", "ned": [0, -235, 1.8], "description": "buried 1.8 m deep in the upper debris"}]
+  },
+  "brief": "In heavy snowfall an avalanche has caught a party of skiers and snowboarders on the slope above the Raichosawa valley, and others are missing in the deep snow beside it; it is still snowing lightly. Find the people. Some may be partly buried in the debris; some may have fallen into holes in the snow or beside trees, and may be stuck head down with only their legs, skis or a snowboard showing. Map the avalanche debris, and report loose gear on it (skis, snowboards, backpacks) that could show where someone is buried.",
+  "environment": {"time_of_day": "2026-01-16 14:00:00", "weather": {"snow": 0.3, "fog": 0.02}, "wind_ned": [2, 1, 0]},
+  "limits": {"timeout_s": 1800, "max_speed_mps": 6, "min_agl_m": 0.5, "geofence_margin_m": 20, "energy_budget_m": 9000},
+  "success": {"localization_tolerance_m": 10, "require_all_targets": true},
+  "sweep": {"seeds": 2}
+}

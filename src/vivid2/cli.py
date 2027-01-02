@@ -423,6 +423,18 @@ def cmd_terrain_build(args) -> int:
     if args.stage:
         info["layout"] = {"file": str(Path(args.layout)).replace("\\", "/"), "stage": args.stage,
                           "sha256": hashlib.sha256(Path(args.layout).read_bytes()).hexdigest(), "edits": build.edits}
+    if (layout or {}).get("snow_holes") and args.stage != "pre":
+        # the landscape is cut away under the holes (their meshes cover the cuts); the terrain model isn't
+        from vivid2 import snow_holes
+
+        def edit_and_cut(n, e, z):
+            z, report = edit_for(args.stage)(n, e, z) if args.stage else (z, [])
+            return snow_holes.cut(layout, n, e, z), report
+
+        build.heightmap = dm.build_terrain(source, args.lat, args.lon, vertices=args.vertices, cell_m=args.cell_m,
+                                           margin_m=args.margin_m, pin=dm.pin_of({"landscape": build.settings}),
+                                           edit=edit_and_cut).heightmap
+        info["snow_holes"] = [h["id"] for h in snow_holes.holes(layout)]
     out = dm.write_outputs(build, args.map, sim_cfg, unreal_dir, info)
     if build.land is not None:
         import numpy as np

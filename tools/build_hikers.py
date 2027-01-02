@@ -79,7 +79,8 @@ MANNY_SKELETON = f"{LIE}/Sprawling_Out_on_the_Floor_Skeleton"  # the skeleton VI
 MORBID = "/Game/MorbidMotions_Pack/Animations"  # Morbid Motions (Ursa.Animation): Manny clips and poses
 OWN_FBX = Path(__file__).resolve().parents[1] / "unreal" / "VIVID2Env" / "SourceData" / "Hikers"
 # tools/wave_clips_blender.py, tools/injured_pose_blender.py
-OWN_CLIPS = ["VIVID2_Wave_OneArm", "VIVID2_Wave_TwoArms", "VIVID2_Unconscious"]
+OWN_CLIPS = ["VIVID2_Wave_OneArm", "VIVID2_Wave_TwoArms", "VIVID2_Unconscious",
+             "VIVID2_Stuck_Board", "VIVID2_Stuck_Skis", "VIVID2_Stuck_Slumped"]
 
 ASSETS = "editor_toolset.toolsets.asset.AssetTools"
 OBJ = "editor_toolset.toolsets.object.ObjectTools"
@@ -143,6 +144,11 @@ POSES: Dict[str, Dict[str, Any]] = {
     "LyingHurt": dict(anim=f"{MORBID}/anim_22", t=2.0, offset={"man": (-12, -9), "woman": (-12, -9)}),
     # sitting on the ground, propped on both hands, legs out (Morbid Motions anim_03_B, a near-still loop)
     "Sitting": dict(anim=f"{MORBID}/anim_03_B", t=2.0, offset={"man": (2, -40), "woman": (2, -40)}),
+    # stuck in deep snow (tools/stuck_poses_blender.py), the origin at the snow surface: head down with a board or
+    # skis on (the gear: tools/build_avalanche_winter.py --steps people), and buried to the waist, slumped forward
+    "StuckBoard": dict(anim=f"{ANIMS}/VIVID2_Stuck_Board_Anim", t=0.0, offset={"man": (0, 0), "woman": (0, 0)}, only_winter=True),
+    "StuckSkis": dict(anim=f"{ANIMS}/VIVID2_Stuck_Skis_Anim", t=0.0, offset={"man": (0, 0), "woman": (0, 0)}, only_winter=True),
+    "StuckSlumped": dict(anim=f"{ANIMS}/VIVID2_Stuck_Slumped_Anim", t=0.0, offset={"man": (0, 0), "woman": (0, 0)}, only_winter=True),
 }
 
 # Scanned people: the scan's skeletal mesh, the body whose pose offsets and clip variant they use, and
@@ -482,7 +488,8 @@ def main(argv=None) -> int:
     if not args.blueprints_only:
         build_tint_material(mcp)
     wanted: List[Tuple[str, str]] = [(o, p) for o in OUTFITS for p in poses
-                                     if not args.only or f"{o}_{p}" in args.only]
+                                     if (not args.only or f"{o}_{p}" in args.only)
+                                     and not POSES[p].get("only_winter")]  # these need their gear
     if args.blueprints_only:
         mats = {o: {part: f"{HIKER_MATS}/MI_VIVID2_Hiker_{o}_{part}" for part in ("Jacket", "Pants")}
                 for o in sorted({o for o, _ in wanted})}

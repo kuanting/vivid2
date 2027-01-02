@@ -107,3 +107,22 @@ def test_campaign_glob(root):
     assert {s.id for s in c.scenarios} == {"blocks_hiker_01", "blocks_hiker_02"}
     assert c.sim_config_dir.endswith("sim_config")
     assert len(c.runs()) == 3 + 8
+
+
+def test_exposure_compensation_brightens_every_auto_exposing_camera(root):
+    """scene.exposure_ev adds to each camera's own bias; without it the robot config is flown as it is."""
+    import copy
+
+    from vivid2.sim.scene_builder import build_scene, robot_config
+
+    def biases(ev):
+        run = copy.deepcopy(Scenario.load(root / "scenarios/avalanche/avalanche_sar_07.jsonc").expand()[0])
+        run.spec["scene"].pop("exposure_ev")
+        if ev is not None:
+            run.spec["scene"]["exposure_ev"] = ev
+        scene = build_scene(run, str(root / "sim_config"), run.resolved_targets())
+        return [c["auto-exposure-bias"] for s in robot_config(scene)["sensors"] for c in s.get("capture-settings", [])
+                if "auto-exposure-bias" in c]
+
+    plain = biases(None)
+    assert plain and biases(1.0) == pytest.approx([b + 1.0 for b in plain]) and biases(0) == plain

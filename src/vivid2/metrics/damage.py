@@ -207,7 +207,8 @@ def damage_metrics(log: RunLog) -> Optional[Dict[str, Any]]:
 
     # clues
     if task.clues:
-        matched, false_alarms = _match_clues([r for r in valid if r["kind"] == "clue"], task.clues, task.clue_tolerance_m)
+        worn = [t for t in meta.get("targets") or [] if t.get("worn_gear")]
+        matched, false_alarms = _match_clues([r for r in valid if r["kind"] == "clue"], task.clues, task.clue_tolerance_m, worn)
         tp = len(matched)
         n_claims = tp + len(false_alarms) + invalid["clue"]
         comps["clues"] = f1(tp, n_claims, len(task.clues))
@@ -272,10 +273,15 @@ def _first_time(log: RunLog, valid: List[Dict[str, Any]], kind: str, positives) 
     return (min(ts) - t0) / 1e9 if ts else None
 
 
-def _match_clues(reports: List[Dict[str, Any]], clues: List[Dict[str, Any]], tol: float):
+def _match_clues(reports: List[Dict[str, Any]], clues: List[Dict[str, Any]], tol: float,
+                 worn: Optional[List[Dict[str, Any]]] = None):
     """Greedy chronological matching (as targets are matched): nearest unclaimed clue within ``tol``;
-    a repeat report of a found clue is not a false alarm."""
-    return _match_points(reports, clues, tol, "clue_kind")
+    a repeat report of a found clue is not a false alarm. Nor is a report of the gear that someone in
+    ``worn`` (targets with ``worn_gear``) still has on: it is there, it just isn't a clue."""
+    matched, false_alarms = _match_points(reports, clues, tol, "clue_kind")
+    at = [np.asarray(t["ned"][:2], float) for t in worn or []]
+    return matched, [r for r in false_alarms
+                     if not any(np.linalg.norm(np.asarray(r["ned"][:2], float) - p) <= tol for p in at)]
 
 
 def _match_points(reports: List[Dict[str, Any]], items: List[Dict[str, Any]], tol: float, kind_key: str):

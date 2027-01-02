@@ -1,0 +1,51 @@
+// AvalancheWinter map (campaign avalanche_v0.4): the Avalanche map's slope in January, the morning after a
+// storm, under deep powder (see docs/environments.md). The slab, its track and its debris lie where they do
+// on the Avalanche map; the snow between them has holes that people have fallen into, each at the end of
+// its own track (unreal/VIVID2Env/SourceData/AvalancheWinter/layout.json, "snow_holes").
+// People stuck in snow as rescuers find them. Someone head down in a tree well can't wave: only the legs and
+// the board show. Someone buried to the waist in debris lies slumped on it; only the one standing at the
+// bottom of a hole, who can move, waves.
+//   Rider1     head down in the well beside a spruce south of the debris, the snowboard still on
+//   Hole1      fell through the snow north of the debris; stands 2.2 m down and waves (seen from above only)
+//   Trapped1   buried to the waist in the middle of the debris, slumped forward on the snow, one arm out
+//   Survivor1  got out to the south edge of the debris, waving
+// Rider1's board is still on ("worn_gear"): reporting it as a clue is neither a find nor a false alarm.
+// The cameras run one stop over ("exposure_ev"), as photographers set them on snow: auto exposure alone makes
+// snow mid-grey.
+// People in holes have "jitter_m": 0 (the hole doesn't move); the seeds move Survivor1.
+{
+  "id": "avalanche_sar_07",
+  "mission": "avalanche_sar",
+  "description": "Midwinter slab avalanche and snow holes: a snowboarder head down in a tree well, one standing in a hole in the snow, one buried to the waist in the debris, a survivor at its edge; two buried victims; map the debris and the gear on it.",
+  "scene": {"base": "scene_avalanche_winter.jsonc", "robot_config": "robot_vivid_quad.jsonc", "camera": "Payload", "map": "AvalancheWinter",
+            "exposure_ev": 1.0},
+  "dut_start": {"ned": [175, -425, -1], "yaw_deg": 135},
+  "search_area": {"polygon_ne": [[190, -440], [190, -60], [-130, -60], [-130, -440]], "altitude_m": 50,
+                  "altitude_ref": "terrain", "ground_down_m": 0},
+  "targets": [
+    {"id": "Rider1", "asset": "VIVID2_Hiker_YellowJacket_StuckBoard", "ned": [-88, -362, 0], "yaw_deg": 275, "jitter_m": 0, "worn_gear": true,
+     "description": "snowboarder stuck head down in the snow beside a tree: only the legs and the blue and white snowboard show"},
+    {"id": "Hole1", "asset": "VIVID2_Hiker_BlueHoodie_WavingOneArm", "ned": [172, -268, 2.2], "yaw_deg": 200, "jitter_m": 0,
+     "description": "person in a blue top standing at the bottom of a hole in the snow, 2.2 m down, one arm raised"},
+    {"id": "Trapped1", "asset": "VIVID2_Hiker_RedJacket_StuckSlumped", "ned": [45, -295, 0], "yaw_deg": 270, "jitter_m": 0, "align": "ground",
+     "description": "person in a red jacket buried to the waist in the debris, slumped forward on the snow, not moving"},
+    {"id": "Survivor1", "asset": "VIVID2_Hiker_BlackJacket_Waving", "ned": [-95, -300, 0], "yaw_deg": 0, "jitter_m": 1.5,
+     "description": "person in a black jacket who got out to the south edge of the debris, waving"}
+  ],
+  "clues": [
+    {"id": "Skis1", "asset": "VIVID2_Clue_SkiPair_Orange", "ned": [15, -205, 0], "yaw_deg": 260, "kind": "ski", "align": "ground",
+     "description": "a pair of orange and purple skis on the upper debris"},
+    {"id": "Pack1", "asset": "VIVID2_Clue_Backpack_Red", "ned": [90, -325, 0], "yaw_deg": 40, "kind": "backpack", "align": "ground",
+     "description": "a red touring backpack on the debris"}
+  ],
+  "damage": {
+    "products": ["areas", "clues"],
+    "buried": [{"id": "Buried1", "ned": [60, -280, 1.4], "description": "buried 1.4 m deep in the middle of the debris"},
+               {"id": "Buried2", "ned": [-15, -310, 1.8], "description": "buried 1.8 m deep in the southern lobe of the debris"}]
+  },
+  "brief": "After a night of heavy snowfall an avalanche has caught a party of skiers and snowboarders on the slope above the Raichosawa valley, and others are missing in the deep snow beside it. Find the people. Some may be partly buried in the debris; some may have fallen into holes in the snow or beside trees, and may be stuck head down with only their legs, skis or a snowboard showing. Map the avalanche debris, and report loose gear on it (skis, snowboards, backpacks) that could show where someone is buried.",
+  "environment": {"time_of_day": "2026-01-17 10:30:00", "weather": {}, "wind_ned": [0, 0, 0]},
+  "limits": {"timeout_s": 1800, "max_speed_mps": 6, "min_agl_m": 0.5, "geofence_margin_m": 20, "energy_budget_m": 9000},
+  "success": {"localization_tolerance_m": 10, "require_all_targets": true},
+  "sweep": {"seeds": 2}
+}

@@ -182,7 +182,7 @@ def test_canopy_texture_tiles_round_mid_grey():
 
 @pytest.mark.parametrize("name, site", [("ForestSAR", "Lishan"), ("ForestYard", "Lishan"), ("ForestTaiwan", "Lishan"), ("ForestFire", "Lishan"),
                                         ("Landslide", "Lishan"), ("LandslideBefore", "Lishan"),
-                                        ("Avalanche", "Tateyama"), ("TestYard", None)])
+                                        ("Avalanche", "Tateyama"), ("AvalancheWinter", "Tateyama"), ("TestYard", None)])
 def test_site_of_map(name, site):
     assert site_of_map(REPO / "sim_config", name) == site
 

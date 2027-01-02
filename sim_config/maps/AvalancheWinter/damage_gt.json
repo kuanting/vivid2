@@ -1,0 +1,98 @@
+{
+ "version": 1,
+ "map": "AvalancheWinter",
+ "snow_holes": [
+  {
+   "id": "WellSW",
+   "kind": "tree_well",
+   "ne": [
+    -88.0,
+    -362.0
+   ],
+   "radius_m": 1.4,
+   "depth_m": 0.75
+  },
+  {
+   "id": "WellN",
+   "kind": "tree_well",
+   "ne": [
+    166.0,
+    -318.0
+   ],
+   "radius_m": 1.4,
+   "depth_m": 0.75
+  },
+  {
+   "id": "PitS",
+   "kind": "pit",
+   "ne": [
+    -96.0,
+    -412.0
+   ],
+   "radius_m": 1.3,
+   "depth_m": 2.3
+  },
+  {
+   "id": "PitN",
+   "kind": "pit",
+   "ne": [
+    172.0,
+    -268.0
+   ],
+   "radius_m": 1.3,
+   "depth_m": 2.2
+  },
+  {
+   "id": "SlumpMid",
+   "kind": "slump",
+   "ne": [
+    45.0,
+    -295.0
+   ],
+   "radius_m": 0.95,
+   "depth_m": 0.45
+  },
+  {
+   "id": "SlumpTop",
+   "kind": "slump",
+   "ne": [
+    105.0,
+    -235.0
+   ],
+   "radius_m": 0.95,
+   "depth_m": 0.45
+  }
+ ],
+ "area_classes": {
+  "debris": {
+   "bit": 0,
+   "about": "avalanche debris: lumpy, broken snow and ice blocks the avalanche deposited on top of the snow cover",
+   "blocks_roads": false
+  }
+ },
+ "roads": [],
+ "buildings": [],
+ "blockers": [],
+ "water": null,
+ "grades": [
+  "none",
+  "partial",
+  "collapsed"
+ ],
+ "layout": {
+  "file": "unreal/VIVID2Env/SourceData/AvalancheWinter/layout.json",
+  "sha256": "5c7e6f520c316f58e368c5630668b6e37951ee820160c3bfda86d6a0115efa61"
+ },
+ "terrain": {
+  "post_sha256": "f26976ff1c7e4c23c100ee6f18a4384c678b254d126cd9ce5dcc51313f904b77",
+  "pre_sha256": "e0968f0d89e7510a615869d46af9f4935774b17a0fe63f8d6c198fede2447bcb"
+ },
+ "raster": {
+  "file": "damage_gt.npz",
+  "sha256": "5d635525f8e00f61c89f6d4aaf42234c38fb31d6b2fbdfc12111f63495bd1364"
+ },
+ "surface": {
+  "file": "surface_dsm.npz",
+  "sha256": "b8fa1d76decde37e05769a22ce820c229e1f832342476b632538a723f049eab7"
+ }
+}

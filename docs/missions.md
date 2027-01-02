@@ -9,7 +9,7 @@ scenario names in `scene.map`, and more maps will join each environment:
 | **ForestSAR** | `forest_sar` | `ForestTaiwan` (a Taiwan mountain forest with a trail; `forest_sar_v0.2` on), `ForestSAR` (the first map, a birch forest; `forest_sar_v0.1` and the team scenarios) and its canopy variants `ForestSAR_Open` and `ForestSAR_Dense` |
 | **WildFire** | `wildfire_sar` | `ForestFire` (ForestSAR's terrain after a forest fire, with a burning front) |
 | **Landslide** | `landslide_sar` | `Landslide` (and `LandslideBefore`, the same slope before the slide) |
-| **Avalanche** | `avalanche_sar` | `Avalanche` |
+| **Avalanche** | `avalanche_sar` | `Avalanche`, `AvalancheWinter` |
 
 A map keeps its level name once runs use it (a run records the map it flew), so a map's name
 can be narrower than its environment's.
@@ -271,7 +271,7 @@ damage task, its rules and its score are in [damage.md](damage.md).
 | Mission | Map | Damage products | Status |
 |---|---|---|---|
 | `landslide_sar` | `Landslide` (ForestSAR's slope with a road; `LandslideBefore` is the map before the slide) | debris areas, blocked roads, buried buildings, clues | **Started**: `scenarios/landslide/landslide_sar_01.jsonc` (noon) and `_02` (dusk, fog), campaign `landslide_v0.1`; harder `_03` (morning) and `_04` (haze): people buried to the chest in muted colours, decoys, buried victims near the debris edge, campaign `landslide_v0.2`; `_05` and `_06`: `_01` and `_02` with the drivers in everyday clothes (scanned people), campaign `landslide_v0.3`; also the test map TestYard (`testyard_damage_01`) |
-| `avalanche_sar` | `Avalanche` (the Raichosawa valley, Tateyama, Japanese Northern Alps) | debris areas, clues (skis, a snowboard, backpacks) | **Started**: `scenarios/avalanche/avalanche_sar_01.jsonc` (clear) and `_02` (light snowfall), campaign `avalanche_v0.1`; `_03` and `_04` (the same with the injured people collapsed face down), campaign `avalanche_v0.2`; `_05` and `_06` (those people laid on the slope; the Snow Sports pack's skis and snowboard), campaign `avalanche_v0.3` |
+| `avalanche_sar` | `Avalanche` (the Raichosawa valley, Tateyama, Japanese Northern Alps); `AvalancheWinter` (the same slope under deep powder) | debris areas, clues (skis, a snowboard, backpacks) | **Started**: `scenarios/avalanche/avalanche_sar_01.jsonc` (clear) and `_02` (light snowfall), campaign `avalanche_v0.1`; `_03` and `_04` (the same with the injured people collapsed face down), campaign `avalanche_v0.2`; `_05` and `_06` (those people laid on the slope; the Snow Sports pack's skis and snowboard), campaign `avalanche_v0.3`; `_07` and `_08` on AvalancheWinter (people head down in tree wells, in holes in the snow and slumped in the debris), campaign `avalanche_v0.4` |
 | `earthquake_sar` | CoastQuake (a Hualien coast town) | building grades, blocked roads | Planned |
 | `tsunami_sar` | CoastTsunami (the same town, flooded) | flood extent, blocked roads, building grades | Planned |
 

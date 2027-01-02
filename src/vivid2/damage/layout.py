@@ -262,7 +262,11 @@ def build_damage(layout: Dict[str, Any], post: Optional[TerrainModel] = None, pr
         if b is None or b["grade"] != g:
             problems.append(f"building {bid}: grade {b and b['grade']} != expected {g}")
 
-    doc = {"version": 1, "map": layout.get("map", ""), "area_classes": area_doc, "roads": roads,
+    from vivid2 import snow_holes
+
+    holes = [{k: h[k] for k in ("id", "kind", "ne", "radius_m", "depth_m")} for h in snow_holes.holes(layout)]
+    doc = {"version": 1, "map": layout.get("map", ""), **({"snow_holes": holes} if holes else {}),
+           "area_classes": area_doc, "roads": roads,
            "buildings": buildings, "blockers": blockers,
            "water": {"level_down_m": round(level_down, 3), "polygon_ne": water["polygon_ne"]} if water else None,
            "grades": list(GRADES)}

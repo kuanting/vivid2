@@ -1,0 +1,26 @@
+// VIVID 2 base scene for the AvalancheWinter map in unreal/VIVID2Env: the Avalanche map's slope in
+// midwinter (tools/build_avalanche_winter.py). Same home point and height datum as scene_avalanche.jsonc;
+// terrain: vivid2 terrain build --map AvalancheWinter --like Avalanche --layout
+// unreal/VIVID2Env/SourceData/AvalancheWinter/layout.json --stage post.
+{
+  "id": "VIVID2AvalancheWinter",
+  "actors": [
+    {
+      "type": "robot",
+      "name": "Drone1",
+      // Map centre, 1 m above the ground (ground at the origin is Unreal Z 194.2 m, on the avalanche
+      // track). Runs override this with dut_start snapped to the terrain model.
+      "origin": {"xyz": "0.0 0.0 -195.2", "rpy-deg": "0 0 0"},
+      "robot-config": "robot_vivid_quad.jsonc"
+    }
+  ],
+  "clock": {
+    "type": "steppable",
+    "step-ns": 3000000,
+    "real-time-update-rate": 3000000,
+    "pause-on-start": false
+  },
+  "home-geo-point": {"latitude": 36.586, "longitude": 137.6102, "altitude": 2271.0},
+  "segmentation": {"initialize-ids": true, "ignore-existing": false, "use-owner-name": true},
+  "scene-type": "UnrealNative"
+}

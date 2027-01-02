@@ -1,0 +1,643 @@
+{
+ "map": "AvalancheWinter",
+ "about": "The Avalanche map's slope in midwinter, after a storm (tools/build_avalanche_winter.py): the same valley, slab, track and debris outline, under deep, wind-drifted powder, with snow-laden trees on the valley floor and holes in the snow that people have fallen into. The trees are a scene choice, not the real site's (which is above the tree line).",
+ "frame": "NED metres from the Unreal origin (north = Unreal X, east = Unreal Y); terrain from Copernicus GLO-30 at 36.5860 N, 137.6102 E.",
+ "mask": {
+  "size_px": 2048,
+  "extent_m": 1008.0
+ },
+ "regions": {
+  "release": {
+   "polygon_ne": [
+    [
+     50,
+     55
+    ],
+    [
+     55,
+     105
+    ],
+    [
+     45,
+     140
+    ],
+    [
+     15,
+     155
+    ],
+    [
+     -20,
+     168
+    ],
+    [
+     -55,
+     175
+    ],
+    [
+     -80,
+     158
+    ],
+    [
+     -88,
+     110
+    ],
+    [
+     -85,
+     55
+    ]
+   ],
+   "edge": {
+    "noise_m": 2.0,
+    "noise_scale_m": 6.0,
+    "soft_m": 1.0,
+    "seed": 11
+   }
+  },
+  "track": {
+   "polygon_ne": [
+    [
+     50,
+     62
+    ],
+    [
+     75,
+     -20
+    ],
+    [
+     95,
+     -100
+    ],
+    [
+     100,
+     -165
+    ],
+    [
+     -35,
+     -175
+    ],
+    [
+     -55,
+     -100
+    ],
+    [
+     -75,
+     -20
+    ],
+    [
+     -82,
+     62
+    ]
+   ],
+   "edge": {
+    "noise_m": 4.0,
+    "noise_scale_m": 14.0,
+    "soft_m": 4.0,
+    "seed": 12
+   }
+  },
+  "deposit": {
+   "polygon_ne": [
+    [
+     100,
+     -160
+    ],
+    [
+     135,
+     -215
+    ],
+    [
+     150,
+     -285
+    ],
+    [
+     130,
+     -350
+    ],
+    [
+     85,
+     -390
+    ],
+    [
+     20,
+     -395
+    ],
+    [
+     -40,
+     -370
+    ],
+    [
+     -70,
+     -310
+    ],
+    [
+     -65,
+     -240
+    ],
+    [
+     -35,
+     -180
+    ]
+   ],
+   "edge": {
+    "noise_m": 5.0,
+    "noise_scale_m": 10.0,
+    "soft_m": 2.0,
+    "seed": 13
+   }
+  },
+  "snowpack": {
+   "polygon_ne": [
+    [
+     -464,
+     -464
+    ],
+    [
+     464,
+     -464
+    ],
+    [
+     464,
+     464
+    ],
+    [
+     -464,
+     464
+    ]
+   ]
+  },
+  "pad": {
+   "polygon_ne": [
+    [
+     170,
+     -430
+    ],
+    [
+     180,
+     -430
+    ],
+    [
+     180,
+     -420
+    ],
+    [
+     170,
+     -420
+    ]
+   ]
+  }
+ },
+ "area_classes": {
+  "debris": {
+   "regions": [
+    "deposit"
+   ],
+   "blocks_roads": false,
+   "about": "avalanche debris: lumpy, broken snow and ice blocks the avalanche deposited on top of the snow cover"
+  }
+ },
+ "terrain": {
+  "like": "Avalanche",
+  "pre": [
+   {
+    "op": "raise",
+    "region": "snowpack",
+    "amount_m": 1.2,
+    "taper_m": 40,
+    "noise_m": 0.38,
+    "noise_scale_m": 11,
+    "seed": 41
+   },
+   {
+    "op": "raise",
+    "region": "snowpack",
+    "amount_m": 0.0,
+    "taper_m": 40,
+    "noise_m": 0.1,
+    "noise_scale_m": 2.6,
+    "seed": 42
+   },
+   {
+    "op": "flatten",
+    "region": "pad",
+    "level": "median",
+    "blend_m": 8
+   }
+  ],
+  "post": [
+   {
+    "op": "lower",
+    "region": "release",
+    "amount_m": 2.0,
+    "taper_m": 1.5,
+    "noise_m": 0.15,
+    "noise_scale_m": 8,
+    "seed": 11
+   },
+   {
+    "op": "lower",
+    "region": "track",
+    "amount_m": 0.8,
+    "taper_m": 10,
+    "noise_m": 0.15,
+    "noise_scale_m": 4,
+    "seed": 12
+   },
+   {
+    "op": "raise",
+    "region": "deposit",
+    "amount_m": 2.0,
+    "taper_m": 6,
+    "noise_m": 0.7,
+    "noise_scale_m": 4.0,
+    "seed": 13
+   },
+   {
+    "op": "raise",
+    "region": "deposit",
+    "amount_m": 0.0,
+    "taper_m": 3,
+    "noise_m": 0.42,
+    "noise_scale_m": 1.4,
+    "seed": 14
+   },
+   {
+    "op": "smooth",
+    "points_ne": [
+     [
+      45,
+      -295
+     ],
+     [
+      105,
+      -235
+     ],
+     [
+      30,
+      -370
+     ],
+     [
+      -30,
+      -340
+     ],
+     [
+      15,
+      -205
+     ],
+     [
+      90,
+      -325
+     ],
+     [
+      -15,
+      -250
+     ],
+     [
+      45,
+      -370
+     ]
+    ],
+    "radius_m": 3.0,
+    "blend_m": 3.5,
+    "sigma_m": 5.0
+   }
+  ]
+ },
+ "snow_holes": {
+  "about": "Holes in the snow where scenarios put people (vivid2.snow_holes). depth_m is below the snow surface at the centre. The landscape is cut away under each one and a fine mesh carries the hole; the terrain model keeps the snow surface without the holes. kind: tree_well (beside a trunk), pit (a deep hole with steep walls: fallen through the snow over a hollow), slump (broken snow packed round someone half buried in the debris).",
+  "holes": [
+   {
+    "id": "WellSW",
+    "kind": "tree_well",
+    "ne": [
+     -88.0,
+     -362.0
+    ],
+    "radius_m": 1.4,
+    "depth_m": 0.75,
+    "seed": 51,
+    "approach_deg": 95,
+    "tree": {
+     "offset_m": [
+      2.3,
+      -1.4
+     ],
+     "height_m": 7.0
+    }
+   },
+   {
+    "id": "WellN",
+    "kind": "tree_well",
+    "ne": [
+     166.0,
+     -318.0
+    ],
+    "radius_m": 1.4,
+    "depth_m": 0.75,
+    "seed": 52,
+    "approach_deg": 82,
+    "tree": {
+     "offset_m": [
+      2.1,
+      -1.6
+     ],
+     "height_m": 6.5
+    }
+   },
+   {
+    "id": "PitS",
+    "kind": "pit",
+    "ne": [
+     -96.0,
+     -412.0
+    ],
+    "radius_m": 1.3,
+    "depth_m": 2.3,
+    "seed": 53
+   },
+   {
+    "id": "PitN",
+    "kind": "pit",
+    "ne": [
+     172.0,
+     -268.0
+    ],
+    "radius_m": 1.3,
+    "depth_m": 2.2,
+    "seed": 54
+   },
+   {
+    "id": "SlumpMid",
+    "kind": "slump",
+    "ne": [
+     45.0,
+     -295.0
+    ],
+    "radius_m": 0.95,
+    "depth_m": 0.45,
+    "seed": 55
+   },
+   {
+    "id": "SlumpTop",
+    "kind": "slump",
+    "ne": [
+     105.0,
+     -235.0
+    ],
+    "radius_m": 0.95,
+    "depth_m": 0.45,
+    "seed": 56
+   }
+  ]
+ },
+ "trees": {
+  "about": "clumps of snow-laden trees on gentle ground off the avalanche path",
+  "seed": 61,
+  "count": 650,
+  "max_slope_deg": 22,
+  "keep_clear_m": 9.0,
+  "height_m": [
+   3.0,
+   11.0
+  ],
+  "track_clear_m": 3.0,
+  "pad_clear_m": 22.0
+ },
+ "scatter": {
+  "about": "snow blocks scattered on the debris by tools/build_avalanche.py (step debris); nothing is placed within keep_clear_m of these spots, which the avalanche scenarios use for people and clues on the debris",
+  "keep_clear_ne": [
+   [
+    45,
+    -295
+   ],
+   [
+    -30,
+    -340
+   ],
+   [
+    15,
+    -205
+   ],
+   [
+    90,
+    -325
+   ],
+   [
+    105,
+    -235
+   ],
+   [
+    30,
+    -370
+   ],
+   [
+    -45,
+    -265
+   ],
+   [
+    -15,
+    -250
+   ],
+   [
+    120,
+    -280
+   ],
+   [
+    45,
+    -370
+   ],
+   [
+    165,
+    -250
+   ],
+   [
+    120,
+    -130
+   ],
+   [
+    -95,
+    -300
+   ]
+  ],
+  "keep_clear_m": 4.0,
+  "seed": 71,
+  "features": []
+ },
+ "tracks": {
+  "about": "the party's skin track (uptrack) from the valley floor, zigzagging up the slope north of the avalanche path to the top of the slab; the avalanche wiped it out where it ran (ground mask, tools/build_avalanche.py)",
+  "width_m": 1.0,
+  "polylines_ne": [
+   [
+    [
+     178,
+     -420
+    ],
+    [
+     168,
+     -360
+    ],
+    [
+     158,
+     -290
+    ],
+    [
+     150,
+     -220
+    ],
+    [
+     142,
+     -160
+    ],
+    [
+     150,
+     -110
+    ],
+    [
+     100,
+     -80
+    ],
+    [
+     140,
+     -40
+    ],
+    [
+     88,
+     -5
+    ],
+    [
+     122,
+     30
+    ],
+    [
+     70,
+     62
+    ],
+    [
+     100,
+     95
+    ],
+    [
+     52,
+     120
+    ],
+    [
+     40,
+     150
+    ]
+   ]
+  ]
+ },
+ "rider_tracks": {
+  "about": "fresh tracks that end at the holes: where each person came from (tree wells: a board or skis down the flank; pits: a skier crossing the flat)",
+  "width_m": 0.55,
+  "polylines_ne": [
+   [
+    [
+     -122,
+     -196
+    ],
+    [
+     -112,
+     -222
+    ],
+    [
+     -118,
+     -250
+    ],
+    [
+     -104,
+     -276
+    ],
+    [
+     -108,
+     -304
+    ],
+    [
+     -92,
+     -328
+    ],
+    [
+     -91,
+     -350
+    ],
+    [
+     -88.1,
+     -361
+    ]
+   ],
+   [
+    [
+     186,
+     -182
+    ],
+    [
+     176,
+     -206
+    ],
+    [
+     184,
+     -232
+    ],
+    [
+     172,
+     -256
+    ],
+    [
+     178,
+     -284
+    ],
+    [
+     167,
+     -303
+    ],
+    [
+     166.1,
+     -317
+    ]
+   ],
+   [
+    [
+     -118,
+     -330
+    ],
+    [
+     -104,
+     -352
+    ],
+    [
+     -108,
+     -378
+    ],
+    [
+     -97,
+     -398
+    ],
+    [
+     -96,
+     -411
+    ]
+   ],
+   [
+    [
+     190,
+     -206
+    ],
+    [
+     182,
+     -226
+    ],
+    [
+     186,
+     -246
+    ],
+    [
+     174,
+     -258
+    ],
+    [
+     172.1,
+     -267
+    ]
+   ]
+  ]
+ }
+}

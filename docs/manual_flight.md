@@ -127,7 +127,7 @@ a map's start or 25 m of a scenario's, and the console says how far it moved.
 |---|---|---|---|
 | `ForestSAR`, `ForestSAR_Open`, `ForestSAR_Dense`, `ForestYard`, `ForestTaiwan`, `ForestFire` | the launch clearing (0, 0) | about 2,240 m | 80 % of sea level |
 | `LandslideBefore`, `Landslide` | the same launch clearing (0, 0) | about 2,240 m | 80 % |
-| `Avalanche` | the valley floor near (175, −425), moved to flat ground at (168, −441) | about 2,300 m | 80 % |
+| `Avalanche`, `AvalancheWinter` | the valley floor near (175, −425), moved to flat ground at (168, −441) | about 2,300 m | 80 % |
 | `TestYard` | (0, −10) | about 2,000 m | 82 % |
 
 On Landslide and Avalanche, a scenario's clues (debris, a backpack) are placed on the damaged

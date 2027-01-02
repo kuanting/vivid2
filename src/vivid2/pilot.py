@@ -84,12 +84,15 @@ MAP_BASES = {
     "LandslideBefore": "scene_forest_sar.jsonc",
     "Landslide": "scene_forest_sar.jsonc",
     "Avalanche": "scene_avalanche.jsonc",
+    "AvalancheWinter": "scene_avalanche_winter.jsonc",
     "TestYard": "scene_testyard.jsonc",
 }
 # Where `vivid2 fly --map` starts looking for a launch spot (NE, m): the launch clearing at the
-# origin, except on the avalanche map (its origin is on the avalanche track, 38 deg; the scenarios
+# origin, except on the avalanche maps (their origin is on the avalanche track, 38 deg; the scenarios
 # start on the valley floor) and the test yard (its scenarios' pad, clear of the houses).
-MAP_STARTS = {"Avalanche": (175.0, -425.0), "TestYard": (0.0, -10.0)}
+MAP_STARTS = {"Avalanche": (175.0, -425.0), "AvalancheWinter": (175.0, -425.0), "TestYard": (0.0, -10.0)}
+# Exposure compensation (stops) on maps of snow, as their scenarios set it (scene.exposure_ev).
+MAP_EXPOSURE_EV = {"AvalancheWinter": 1.0}
 
 # A launch spot: the ground across a LAUNCH_SQUARE_M square under the drone varies by at most
 # MAX_LAUNCH_RELIEF_M (about 5.7 deg), and, where the map has a surface model, nothing (a rock,
@@ -239,7 +242,7 @@ def map_run(map_name: str) -> Run:
     spec = {
         "id": f"fly_{map_name}",
         "scene": {"base": MAP_BASES[map_name], "robot_config": "robot_vivid_quad.jsonc", "camera": "Payload",
-                  "map": map_name},
+                  "map": map_name, **({"exposure_ev": MAP_EXPOSURE_EV[map_name]} if map_name in MAP_EXPOSURE_EV else {})},
         "dut_start": {"ned": [n, e, -1.0], "yaw_deg": 0.0},
         "search_area": {"ground_down_m": 0.0},
         "targets": [],

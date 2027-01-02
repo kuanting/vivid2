@@ -1,0 +1,9 @@
+// Avalanche S&R and damage mapping in midwinter, v0.4: avalanche_sar_07 and _08 on the new AvalancheWinter map
+// (the Avalanche map's slope under deep powder), with people stuck in the snow as rescuers find them: head
+// down in a tree well with a board or skis on, standing at the bottom of a hole, and buried to the waist,
+// slumped on the debris. v0.1 to v0.3 stay unchanged on the Avalanche map, so their saved runs stay valid.
+{
+  "name": "avalanche_v0.4",
+  "sim_config_dir": "../sim_config",
+  "scenarios": ["../scenarios/avalanche/avalanche_sar_07.jsonc", "../scenarios/avalanche/avalanche_sar_08.jsonc"]
+}

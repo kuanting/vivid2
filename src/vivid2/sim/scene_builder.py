@@ -39,6 +39,9 @@ def build_scene(run: Run, sim_config_dir: str, targets: List[Dict[str, Any]],
     scene = load_jsonc(os.path.join(sim_config_dir, sc["base"]))
     robot = copy.deepcopy(robot) if robot is not None else load_jsonc(os.path.join(sim_config_dir, sc["robot_config"]))
 
+    if sc.get("exposure_ev"):
+        compensate_exposure(robot, float(sc["exposure_ev"]))
+
     drone_name = sc.get("drone_name", "Drone1")
     actor = next((a for a in scene["actors"] if a["type"] == "robot" and a["name"] == drone_name), None)
     if actor is None:
@@ -136,6 +139,14 @@ def puppet_robot(robot: Dict[str, Any]) -> Dict[str, Any]:
     for joint in robot.get("joints", []):
         joint["type"] = "fixed"
     return robot
+
+
+def compensate_exposure(robot: Dict[str, Any], ev: float) -> None:
+    """Add ``ev`` stops to every auto-exposing image of a robot config (in place): ``scene.exposure_ev``."""
+    for sensor in robot.get("sensors", []):
+        for cap in sensor.get("capture-settings", []):
+            if "auto-exposure-bias" in cap:
+                cap["auto-exposure-bias"] = float(cap["auto-exposure-bias"]) + ev
 
 
 def robot_config(robot_or_scene: Dict[str, Any], drone_name: str = "Drone1") -> Dict[str, Any]:

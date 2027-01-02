@@ -177,6 +177,13 @@ def apply_edits(layout: Dict[str, Any], stage: str, N: np.ndarray, E: np.ndarray
                 lv = float(level)
             w = _smoothstep(1.0 + sd / max(float(op.get("blend_m", 10.0)), 1e-6))
             z = z + w * (lv - z)
+        elif kind == "smooth":  # calmer ground around some points (where people and things lie)
+            import cv2
+
+            calm = cv2.GaussianBlur(z, (0, 0), float(op.get("sigma_m", 4.0)) / cell, borderType=cv2.BORDER_REPLICATE)
+            r, blend = float(op["radius_m"]), max(float(op.get("blend_m", 3.0)), 1e-6)
+            d = np.min([np.hypot(N - n0, E - e0) for n0, e0 in op["points_ne"]], axis=0)
+            z = z + _smoothstep(1.0 - (d - r) / blend) * (calm - z)
         else:
             raise ValueError(f"unknown terrain operation {kind!r}")
         dz = z - before

@@ -14,9 +14,12 @@ import numpy as np
 from vivid2.damage import COMPONENTS, DAMAGE_MISSIONS, GRADE_LEVEL
 from vivid2.damage.geometry import distance_to_polygon
 from vivid2.geo import points_in_polygon
+from vivid2.snow_holes import hole_at
 
 SUNK_M = 0.2               # a target authored this far below the ground is partly buried
-SUNK_DEBRIS_RADIUS_M = 1.0  # ... and must lie this close to debris, flood or rubble
+SUNK_DEBRIS_RADIUS_M = 1.0  # ... and must lie this close to debris, flood or rubble, or stand in a snow hole
+HOLE_FLOOR_SHARE = 0.5     # someone in a snow hole: this much of its radius is floor to stand on ...
+HOLE_DEPTH_TOL_M = 0.25    # ... and they may be authored this far from its depth
 BURIED_AREA_RADIUS_M = 2.0  # a buried victim lies this close to a damage area cell ...
 ROOF_FLAT_M = 0.3          # a surface-snapped target's jitter disc must be this flat ...
 ROOF_ABOVE_GROUND_M = 0.5  # ... and this far above the ground (a roof, or water)
@@ -133,7 +136,14 @@ def check_damage_gt(spec: Dict[str, Any], task, targets: List[Dict[str, Any]], a
             continue
         ground = float(terrain.down_at(t["ned"][0], t["ned"][1])) if terrain is not None else authored_ground_down_m
         sunk = float(t["ned"][2]) - ground  # NED down: below the ground is positive
-        if sunk > SUNK_M and not near_damage(t["ned"][0], t["ned"][1], SUNK_DEBRIS_RADIUS_M):
+        hole = hole_at(gt.doc.get("snow_holes") or [], t["ned"][0], t["ned"][1])
+        if hole is not None and hole["kind"] == "pit":  # the terrain model has no holes: stand them on its floor
+            off = float(np.hypot(t["ned"][0] - hole["ne"][0], t["ned"][1] - hole["ne"][1]))
+            if abs(sunk - float(hole["depth_m"])) > HOLE_DEPTH_TOL_M:
+                problems.append(f"{t['id']}: in snow hole {hole['id']} but {sunk:.1f} m down; its floor is {hole['depth_m']:g} m down")
+            if off > HOLE_FLOOR_SHARE * float(hole["radius_m"]):
+                problems.append(f"{t['id']}: {off:.1f} m from the middle of snow hole {hole['id']}, in its wall (jitter_m must be 0)")
+        elif sunk > SUNK_M and not near_damage(t["ned"][0], t["ned"][1], SUNK_DEBRIS_RADIUS_M):
             problems.append(f"{t['id']}: partly buried ({sunk:.1f} m) but not on debris, flood or rubble")
     for b in buried or task.buried:
         n, e = b["ned"][0], b["ned"][1]

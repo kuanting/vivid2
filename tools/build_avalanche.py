@@ -72,6 +72,19 @@ TRACE_TOP_CM = 60000.0
 GROUND_TOL_M = 0.003
 
 
+
+def use_map(name: str) -> None:
+    """Point this module at another map built the same way (tools/build_avalanche_winter.py)."""
+    global NAME, LAYOUT, SOURCE, LEVEL, GROUND_MAT, GROUND_TEX, GROUND_TEX2
+    NAME = name
+    SOURCE = ROOT / f"unreal/VIVID2Env/SourceData/{name}"
+    LAYOUT = SOURCE / "layout.json"
+    LEVEL = f"{MAP_DIR}/{name}"
+    GROUND_MAT = f"/Game/VIVID2/Materials/M_VIVID2_Landscape_{name}"
+    GROUND_TEX = f"/Game/VIVID2/Textures/T_VIVID2_{name}_GroundMask"
+    GROUND_TEX2 = f"/Game/VIVID2/Textures/T_VIVID2_{name}_GroundMask2"
+
+
 def obj(path: str):
     name = path.rsplit("/", 1)[-1]
     return {"refPath": path if "." in name else f"{path}.{name}"}
@@ -104,7 +117,8 @@ def _named(m: Mcp, prefix: str):
     return [a for a in _actors(m) if a["refPath"].rsplit(".", 1)[-1].startswith(prefix)]
 
 
-def _open(m: Mcp, level: str = LEVEL) -> None:
+def _open(m: Mcp, level: str = "") -> None:
+    level = level or LEVEL  # not a default argument: use_map changes LEVEL
     current = m.tool(SCENE, "get_current_level", {})
     if current != level:
         # load_level drops the open level's unsaved changes without asking (e.g. a heightmap import)
@@ -113,9 +127,10 @@ def _open(m: Mcp, level: str = LEVEL) -> None:
         m.tool(SCENE, "load_level", {"level_path": level})
 
 
-def _save_settled(m: Mcp, level: str = LEVEL, tries: int = 6) -> None:
+def _save_settled(m: Mcp, level: str = "", tries: int = 6) -> None:
     """Save the level until it stays saved: the landscape keeps updating for a while after its
     material changes and marks the level dirty again."""
+    level = level or LEVEL
     for _ in range(tries):
         m.tool(A, "save_assets", {"asset_paths": [level]})
         time.sleep(10)

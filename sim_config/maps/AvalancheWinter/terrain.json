@@ -1,0 +1,199 @@
+{
+  "map": "AvalancheWinter",
+  "heightmap": "../../../unreal/VIVID2Env/SourceData/AvalancheWinter/heightmap.png",
+  "heightmap_sha256": "bfacded3e1bec1213a117e6b030254098b06a6522f250c6be9250ff7c355acc1",
+  "terrain_dtm_sha256": "f26976ff1c7e4c23c100ee6f18a4384c678b254d126cd9ce5dcc51313f904b77",
+  "landscape": {
+    "resolution": [
+      1009,
+      1009
+    ],
+    "section_size_quads": 63,
+    "sections_per_component": 2,
+    "components": [
+      8,
+      8
+    ],
+    "scale": [
+      100.0,
+      100.0,
+      88
+    ],
+    "landscape_centre_cm": [
+      0.0,
+      0.0,
+      23419
+    ],
+    "landscape_corner_cm": [
+      -50400.0,
+      -50400.0,
+      23419
+    ],
+    "home_geo_point": {
+      "latitude": 36.586,
+      "longitude": 137.6102,
+      "altitude": 2271.0
+    },
+    "ground_ue_z_m": {
+      "min": 10.601,
+      "max": 457.779,
+      "origin": 194.171
+    },
+    "height_step_cm": 0.6875,
+    "headroom_m": {
+      "below": 1.691,
+      "above": 1.684
+    }
+  },
+  "dem": {
+    "name": "Copernicus GLO-30 DSM",
+    "file": "Copernicus_DSM_COG_10_N36_00_E137_00_DEM.tif",
+    "url": "https://copernicus-dem-30m.s3.amazonaws.com/Copernicus_DSM_COG_10_N36_00_E137_00_DEM/Copernicus_DSM_COG_10_N36_00_E137_00_DEM.tif",
+    "attribution": "Produced using Copernicus WorldDEM-30 (c) DLR e.V. 2010-2014 and (c) Airbus Defence and Space GmbH 2014-2018 provided under COPERNICUS by the European Union and ESA; all rights reserved.",
+    "sha256": "693d475a7b32641d09c8eb85b3620276e48669bc9e29693a3dcb12769f380550",
+    "like": "Avalanche",
+    "layout": {
+      "file": "unreal/VIVID2Env/SourceData/AvalancheWinter/layout.json",
+      "stage": "post",
+      "sha256": "5c7e6f520c316f58e368c5630668b6e37951ee820160c3bfda86d6a0115efa61",
+      "edits": [
+        {
+          "op": "raise",
+          "changed_vertices": 857788,
+          "cut_m3": 21.0,
+          "fill_m3": 932066.5,
+          "bbox_ne": [
+            [
+              -463.0,
+              -463.0
+            ],
+            [
+              463.0,
+              463.0
+            ]
+          ]
+        },
+        {
+          "op": "raise",
+          "changed_vertices": 800123,
+          "cut_m3": 31482.1,
+          "fill_m3": 31384.6,
+          "bbox_ne": [
+            [
+              -461.0,
+              -461.0
+            ],
+            [
+              461.0,
+              461.0
+            ]
+          ]
+        },
+        {
+          "op": "flatten",
+          "changed_vertices": 604,
+          "cut_m3": 129.4,
+          "fill_m3": 160.1,
+          "bbox_ne": [
+            [
+              163.0,
+              -437.0
+            ],
+            [
+              188.0,
+              -412.0
+            ]
+          ]
+        },
+        {
+          "op": "lower",
+          "changed_vertices": 14402,
+          "cut_m3": 27551.3,
+          "fill_m3": 0.0,
+          "bbox_ne": [
+            [
+              -90.0,
+              53.0
+            ],
+            [
+              56.0,
+              173.0
+            ]
+          ]
+        },
+        {
+          "op": "lower",
+          "changed_vertices": 33586,
+          "cut_m3": 24104.1,
+          "fill_m3": 0.0,
+          "bbox_ne": [
+            [
+              -87.0,
+              -179.0
+            ],
+            [
+              104.0,
+              72.0
+            ]
+          ]
+        },
+        {
+          "op": "raise",
+          "changed_vertices": 40934,
+          "cut_m3": 31.0,
+          "fill_m3": 76165.4,
+          "bbox_ne": [
+            [
+              -73.0,
+              -399.0
+            ],
+            [
+              141.0,
+              -157.0
+            ]
+          ]
+        },
+        {
+          "op": "raise",
+          "changed_vertices": 40446,
+          "cut_m3": 6797.5,
+          "fill_m3": 6468.5,
+          "bbox_ne": [
+            [
+              -73.0,
+              -398.0
+            ],
+            [
+              141.0,
+              -157.0
+            ]
+          ]
+        },
+        {
+          "op": "smooth",
+          "changed_vertices": 946,
+          "cut_m3": 110.5,
+          "fill_m3": 98.4,
+          "bbox_ne": [
+            [
+              -36.0,
+              -376.0
+            ],
+            [
+              111.0,
+              -199.0
+            ]
+          ]
+        }
+      ]
+    },
+    "snow_holes": [
+      "WellSW",
+      "WellN",
+      "PitS",
+      "PitN",
+      "SlumpMid",
+      "SlumpTop"
+    ]
+  }
+}

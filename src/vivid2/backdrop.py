@@ -62,6 +62,7 @@ SITES: Dict[str, Dict[str, Any]] = {
     "Tateyama": {"map": "Avalanche", "eye_z_m": 650.0, "palette": "tateyama", "seed": 3658},
 }
 SITE_OF_MAP = {v["map"]: k for k, v in SITES.items()}
+SITE_OF_MAP["AvalancheWinter"] = "Tateyama"  # Avalanche's terrain under deeper snow, tapering to it at the edges
 
 
 def smoothstep(a: float, b: float, x: np.ndarray) -> np.ndarray:

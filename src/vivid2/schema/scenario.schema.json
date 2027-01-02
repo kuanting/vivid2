@@ -19,6 +19,8 @@
         "drone_name": {"type": "string", "default": "Drone1"},
         "camera": {"type": "string", "default": "Payload"},
         "map": {"type": "string", "description": "Unreal map the scenario needs (e.g. BlocksMap, ForestSAR); runs are grouped by map"},
+        "exposure_ev": {"type": "number", "minimum": -3, "maximum": 3, "default": 0,
+                        "description": "exposure compensation (stops) for every camera with auto exposure, as set by hand on a real camera: +1 on snow, which auto exposure alone renders grey"},
         "map_check": {
           "type": "object",
           "additionalProperties": false,
@@ -115,7 +117,9 @@
                    "description": "set on the bare ground (default), or on the map's surface model: roofs and water (vivid2 damage build)"},
           "align": {"enum": ["upright", "ground"], "default": "upright",
                     "description": "upright (default): only turned by yaw_deg; ground: also tilted to the slope under it, for someone lying down"},
-          "jitter_m": {"type": "number", "minimum": 0, "description": "this target's horizontal jitter, instead of target_jitter_m"}
+          "jitter_m": {"type": "number", "minimum": 0, "description": "this target's horizontal jitter, instead of target_jitter_m"},
+          "worn_gear": {"type": "boolean", "default": false,
+                        "description": "gear a clue report could name is still on this person (skis, a snowboard): such a report there is neither a find nor a false alarm"}
         }
       }
     },

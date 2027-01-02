@@ -3,6 +3,6 @@
   "every_build": ["TestYard"],
   "groups": {
     "forest": ["ForestSAR", "ForestSAR_Open", "ForestSAR_Dense", "ForestYard", "ForestTaiwan", "ForestFire", "LandslideBefore", "Landslide"],
-    "avalanche": ["Avalanche"]
+    "avalanche": ["Avalanche", "AvalancheWinter"]
   }
 }

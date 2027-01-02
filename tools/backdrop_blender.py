@@ -27,7 +27,7 @@ import numpy as np
 from mathutils import Euler
 
 
-def build_mesh(name: str, verts: np.ndarray, faces: np.ndarray, colour: np.ndarray):
+def build_mesh(name: str, verts: np.ndarray, faces: np.ndarray, colour: np.ndarray, uv=None, slot: str = "Backdrop"):
     v = np.array(verts, np.float64)
     v[:, 1] *= -1.0  # Unreal east -> Blender -y
     me = bpy.data.meshes.new(name)
@@ -40,7 +40,12 @@ def build_mesh(name: str, verts: np.ndarray, faces: np.ndarray, colour: np.ndarr
     col = me.color_attributes.new("Col", "FLOAT_COLOR", "POINT")
     col.data.foreach_set("color", np.asarray(colour, np.float32).ravel())
     me.color_attributes.active_color = col
-    mat = bpy.data.materials.new("Backdrop")
+    if uv is not None:  # per vertex (snow hole patches: their normal maps need a tangent frame)
+        layer = me.uv_layers.new(name="UVMap")
+        loop_v = np.empty(len(me.loops), np.int64)
+        me.loops.foreach_get("vertex_index", loop_v)
+        layer.data.foreach_set("uv", np.asarray(uv, np.float32)[loop_v].ravel())
+    mat = bpy.data.materials.new(slot)
     me.materials.append(mat)
     ob = bpy.data.objects.new(name, me)
     bpy.context.collection.objects.link(ob)
@@ -145,7 +150,8 @@ def main(argv) -> None:
     sc.unit_settings.system, sc.unit_settings.scale_length = "METRIC", 1.0
     z = np.load(args.mesh)
     name = os.path.splitext(os.path.basename(args.out))[0]
-    ob, mat = build_mesh(name, z["verts"], z["faces"], z["colour"])
+    ob, mat = build_mesh(name, z["verts"], z["faces"], z["colour"], z["uv"] if "uv" in z else None,
+                         str(z["slot"]) if "slot" in z else "Backdrop")
     print(f"{name}: {len(ob.data.vertices)} vertices, {len(ob.data.polygons)} triangles")
     os.makedirs(os.path.dirname(args.out), exist_ok=True)
     export(ob, args.out)

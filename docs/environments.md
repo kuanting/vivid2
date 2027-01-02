@@ -25,7 +25,7 @@ name of that environment's first map. The headings below say both.
    UE projects first. The repo's `.mcp.json` registers it as `unreal-mcp` for
    Claude Code sessions started in the VIVID2 folder.
 3. Create maps under `/Game/VIVID2/Maps/`: `ForestSAR` (and its variants), `ForestTaiwan`, `ForestFire`,
-   `Landslide`, `Avalanche`.
+   `Landslide`, `Avalanche`, `AvalancheWinter`.
    In each map, set World Settings → GameMode Override to `ProjectAirSimGameMode`.
 4. Place a marker actor named `BP_VIVID2Map_<map>` (for example
    `BP_VIVID2Map_ForestSAR`, any empty blueprint). The runner's preflight check
@@ -57,8 +57,10 @@ the packs themselves are ignored by git.
 | Morbid Motions: Animations and Poses (Fab, Ursa.Animation) | `Content/MorbidMotions_Pack/` | Hiker poses: lying hurt on the side (`anim_22`), sitting on the ground (`anim_03_B`) | Unreal format only (Manny skeleton in the pack's `Demo/Characters/Mannequins`) |
 | Velocity Cars Pack (Fab) | `Content/Velocity_Cars_Pack/` | The cars in LandslideBefore and Landslide | Only its static blueprints (`Blueprints/Static_Blueprints/BP_Static_Velocity_*`) are placed, so builds carry their meshes and materials, not the drivable cars' skeletal meshes |
 | Airport (asset pack) | `Content/Airport/` | The hovering helicopters of scenarios with `aircraft` (`/Game/VIVID2/Aircraft/VIVID2_Helicopter_*`): its two helicopters' meshes, material instances and textures, and its master materials | Only those parts are needed (about 60 MB). The blueprints are not committed: `tools/build_helicopters.py` builds them in the editor after the pack is installed |
+| Snow Landscape Builder (Fab) | `Content/SnowLandscapeBuilder/` | AvalancheWinter's snow-laden spruces and hemlocks, and its powder's wind ripples and drifts (normal maps) | `tools/build_avalanche_winter.py --steps meshes` makes local copies without Nanite and wind |
+| Snow Set 1 (Fab) | `Content/Snow_set_1/` | AvalancheWinter's piles of broken snow on the debris (two of its scanned mounds) | Copied in the same step, with collision added (the pack's have none) |
 | Poly Haven scans (CC0) | `Content/PolyHaven/Landslide/` | Landslide's debris and scar: Brown Mud 02, Brown Mud 03, Dirt Aerial 02, Dirt Aerial 03 | No account needed: `tools/build_landslide.py --steps textures` downloads the 2K JPGs (into `Saved/cc0`) and imports them |
-| Megascans snow surfaces (Fab, free) | `Content/Megascans/AvalancheSnow/` | Avalanche's ground and snow blocks: Fresh Windswept Snow, Snow Cliff, Trampled Snow, Snowy Road (Fresh Snow is imported but unused) | Download the 8K JPG zips into `unreal/fab/` (kept out of git); `tools/build_avalanche.py --steps textures` imports their colour and normal maps at 2048 px |
+| Megascans snow surfaces (Fab, free) | `Content/Megascans/AvalancheSnow/` | Avalanche's ground and snow blocks: Fresh Windswept Snow, Snow Cliff, Trampled Snow, Snowy Road. Fresh Snow is the powder of AvalancheWinter, whose slab bed and debris use Snow Cliff and Trampled Snow | Download the 8K JPG zips into `unreal/fab/` (kept out of git); `tools/build_avalanche.py --steps textures` imports their colour and normal maps at 2048 px |
 
 ## Targets (hikers)
 
@@ -118,6 +120,9 @@ get the current one.
   | `Unconscious` | `VIVID2_Unconscious` at 0 s (VIVID 2) | collapsed face down, limp: head turned on the ground, right arm flung out, left arm along the body palm up, right leg drawn up |
   | `LyingHurt` | `anim_22` at 2 s (Morbid Motions) | lying hurt on the side, knees drawn up, an arm held to the body |
   | `Sitting` | `anim_03_B` at 2 s (Morbid Motions) | sitting on the ground, propped on both hands, legs out |
+  | `StuckBoard` | `VIVID2_Stuck_Board` at 0 s (VIVID 2) | head down in the snow, the legs and the snowboard on them sticking out |
+  | `StuckSkis` | `VIVID2_Stuck_Skis` at 0 s (VIVID 2) | head down in the snow, the legs sticking out with two crossed skis on |
+  | `StuckSlumped` | `VIVID2_Stuck_Slumped` at 0 s (VIVID 2) | buried to the waist, slumped forward on the snow, one arm out; not waving |
 
   `LyingSide` and `Waving` are new in v0.2, `WavingOneArm` in v0.3, `Unconscious`
   on 2026-11-27 (the avalanche's injured people in `avalanche_v0.2`: the pack's
@@ -137,6 +142,12 @@ get the current one.
   committed in `unreal/VIVID2Env/SourceData/Hikers/`; `tools/build_hikers.py`
   imports it into `/Game/VIVID2/Targets/Anims/`. They replace the Body Wave
   Animation Pack's `Both_Arm_Wave`, a dance move that looked like dancing.
+- **Poses of people stuck in snow** (2027-01-02, for AvalancheWinter): `tools/stuck_poses_blender.py`
+  makes them the same way. They only work in a hole in the snow: the snow line is at the blueprint's
+  origin. The board, or the skis and boots, are the Snow Sports pack's, parts of the person's
+  blueprint (`--steps people` of `tools/build_avalanche_winter.py`), so segmentation counts them as the
+  person. Only these outfits are built: `StuckBoard` in `YellowJacket` and `BlueHoodie`, `StuckSkis` in
+  `RedJacket` and `GreyJacket`, `StuckSlumped` in `RedJacket` and `BlackJacket`.
 - **Unconscious pose:** `tools/injured_pose_blender.py` (Blender, headless)
   starts from the Lie Down pack's face-down clip at 5 s, whose body lies flat
   with the right contact, and re-poses what makes it look like sleep: the head
@@ -682,6 +693,47 @@ pre-event DEM comes from the same layout (`--stage post` also writes `pre_event_
   are the Snow Sports pack's, laid on the slope too.
   The debris and the lower track fall 140 m, so they fly a terrain-following survey.
 
+### AvalancheWinter
+
+The Avalanche map's slope in January, the morning after a storm: the same real valley, slab, track and
+debris outline, under deep powder, with holes in the snow that people have fallen into. It is a level of
+its own, so the Avalanche map and its saved runs stay as they are.
+
+- **Why people are stuck the way they are:** deep snow traps people beside trees (a *tree well*: the
+  branches keep the snow round the trunk loose and hollow) and where a thin layer covers a gap. Someone
+  who goes into a tree well head first hangs upside down: only the legs, the board or the skis show, and
+  they can't wave. An avalanche does bury people to the waist or chest, but the snow sets hard round
+  them. So nobody here stands upright in smooth snow waving: whoever is half buried lies slumped on
+  broken debris, and only those at the bottom of a hole, with their arms free, wave.
+- **Source:** `SourceData/AvalancheWinter/layout.json`: Avalanche's layout with `snow_holes` (two tree
+  wells, two pits, two slumps in the debris), the riders' tracks that lead to them (`rider_tracks`), and
+  calmer ground under people and gear (terrain operation `smooth`). Terrain:
+  `vivid2 terrain build --map AvalancheWinter --like Avalanche --layout ... --stage post`; the ground
+  truth: `vivid2 damage build --map AvalancheWinter`. Scene: `sim_config/scene_avalanche_winter.jsonc`.
+- **Snow holes** (`src/vivid2/snow_holes.py`): a landscape has one height per metre, too coarse for a hole
+  a person fits in. So the heightmap is cut away under each hole, and a mesh with points 6 cm apart
+  carries the hole, its rim and the snow round it. The mesh has the landscape's curvature and shading,
+  so the join doesn't show: a visible outline would give the person away. Real holes in snow are pale
+  blue, not black, as the walls reflect most of the light. The renderer misses that, so each point of the
+  mesh stores the share of daylight it gets from the walls (`bounced_light`), and the material adds it,
+  scaled by the sun.
+  The terrain model (`terrain_dtm.npz`) has the snow *without* the holes, as a drone's map would.
+  Someone at the bottom of a pit is authored at the pit's depth (`ned` down 2.2), and the placement
+  check knows the holes (`snow_holes` in `damage_gt.json`): a person in a pit must stand on its floor.
+- **Level:** `tools/build_avalanche_winter.py`, in steps (see its docstring). The heightmap is imported by
+  script, and every vertex is read back and compared with the file. The snow is as bright as fresh snow
+  (albedo 0.85; the spring map's is about 0.64). About 480 piles and 12,200 blocks of broken snow lie on
+  the debris. The 650 snow-laden trees are a choice for the scenario: the real site is above the tree line.
+- **Camera exposure:** automatic exposure makes snow mid-grey, as on a real camera. The scenarios set
+  `"exposure_ev": 1.0`, one stop brighter, as photographers do on snow. It applies to every camera of
+  the drone.
+- **Scenarios:** `scenarios/avalanche/avalanche_sar_07.jsonc` (clear morning) and `_08` (afternoon, light
+  snowfall), campaign `campaigns/avalanche_v0.4.jsonc`. Four people each: one head down in a tree well
+  (snowboard, or skis, still on), one at the bottom of a hole, one slumped in the debris, and one on the
+  surface; two buried out of sight, two pieces of gear.
+  The rider's own board or skis are `"worn_gear"`: reporting them as a clue is neither a find nor a
+  false alarm.
+
 ## Backdrop: the distant terrain round the maps
 
 Every map's landscape stops at its 1 km edge (±504 m). Past it, a camera tilted towards the horizon
@@ -693,7 +745,7 @@ contains, and "VIVID2" contains "D2".
 | Site | Mesh in `/Game/VIVID2/Backdrop` | Levels |
 |---|---|---|
 | Lishan (24.2436 N, 121.2467 E) | `SM_VIVID2_Backdrop_Lishan` | ForestSAR, ForestSAR_Open, ForestSAR_Dense, ForestYard, ForestTaiwan, ForestFire, LandslideBefore, Landslide |
-| Tateyama (36.5860 N, 137.6102 E) | `SM_VIVID2_Backdrop_Tateyama` | Avalanche |
+| Tateyama (36.5860 N, 137.6102 E) | `SM_VIVID2_Backdrop_Tateyama` | Avalanche, AvalancheWinter |
 
 TestYard has none.
 
