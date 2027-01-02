@@ -16,7 +16,7 @@ from typing import Any, Dict, List, Optional, Tuple
 from demo_movie.run_data import FilmRun
 from demo_movie.story import CHEN, LIN, Story
 
-EST_COST_PER_CALL = 0.03  # USD, generous for one 1568 px image + JSON answer at low effort
+EST_COST_PER_CALL = 0.03  # USD, generous for one 1920 x 1440 image + JSON answer at low effort
 
 
 def pick_frames(story: Story) -> List[Tuple[str, int]]:

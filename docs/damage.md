@@ -150,7 +150,7 @@ wildfire's (`wildfire_sar_damage.md`) areas and fires; `size` needs none, it com
 - **Which photos.** A straight-down search photo from at least 60 % of the survey height whose
   footprint is at least half new ground (ground no earlier mapped photo showed), up to 80 per run.
   On the landslide that is about 21 photos, so each patch of ground is seen once or twice.
-- **What is sent.** Two images of the photo, each at most 1568 px: the photo as taken, and the
+- **What is sent.** Two images of the photo at its full size (1568 px until 2027-01-02): the photo as taken, and the
   photo with a 12 × 9 grid of labelled cells (A1 at the top left), the task's road segments drawn
   along their centrelines and its buildings outlined, each with its id. One structured reply
   answers every product asked for: the cells each area class covers at least half of, each

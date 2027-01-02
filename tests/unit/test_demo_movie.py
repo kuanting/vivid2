@@ -608,15 +608,14 @@ def test_a_dropped_look_is_an_unconfirmed_one_at_the_missed_person():
 
 def test_the_sent_view_lights_only_the_crop_the_ai_model_was_sent(tmp_path):
     import cv2
-    from demo_movie.winter_edit import SentView
-    from vivid2.vlm.base import FOCUS_SIZE
+    from demo_movie.winter_edit import SENT_CROP, SentView
     w, h = 1920, 1440
     cv2.imwrite(str(tmp_path / "x.png"), np.full((h, w, 3), 200, np.uint8))
     gt = {"object_id": "Rider1", "bbox": [900, 1150, 1000, 1400], "visible_px": 9000}
     run = SimpleNamespace(run_dir=tmp_path, frame=lambda k: {"rgb": "x.png", "width": w, "height": h, "gt": [gt]})
     v = SentView(run, 47, "Rider1", 100, {"description": "a dark object at the edge", "confidence": 0.5})
     x0, y0, x1, y1 = v.crop
-    assert ((x1 - x0) / v.s, (y1 - y0) / v.s) == pytest.approx(FOCUS_SIZE, abs=2)
+    assert ((x1 - x0) / v.s, (y1 - y0) / v.s) == pytest.approx(SENT_CROP, abs=2)
     last = v.frame(99)
     at = lambda x, y: int(last[int(v.Y0 + y * v.s), int(v.X0 + x * v.s), 0])
     assert at(w / 2, h / 2) == 200 and at(w / 2, h / 8) < 100  # inside the crop; dimmed above it

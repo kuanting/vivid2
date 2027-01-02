@@ -32,25 +32,27 @@ PEOPLE = {
                   "is": "the skier is", "ring": "survivor", "shows": "a skier waving"},
 }
 NUMBER = {1: "One", 2: "Two", 3: "Three", 4: "Four"}
+# What the stack sent of a close-up in the film's run: the middle of the photo. Since later on 2027-01-02 it sends the
+# whole photo, so a film of a newer run must not use SentView (``dropped``).
+SENT_CROP = (960, 720)
 
 
 class SentView:
     """A close-up as the camera took it, then the part of it the AI model was sent, and its answer.
 
-    The stack sends a close-up as a full-resolution crop around the spot the camera is aimed at, the middle of
-    the photo (``vivid2.vlm.base.FOCUS_SIZE``), so its words are about the crop, not the whole photo."""
+    In the film's run the stack sent a close-up as a full-resolution crop around the spot the camera is aimed at,
+    the middle of the photo (``SENT_CROP``), so its words are about the crop, not the whole photo."""
 
     X0, Y0, PW, PH = 620, 40, 1280, 960
 
     def __init__(self, run, frame_id: int, target: str, n: int, words: Dict[str, Any]):
-        from vivid2.vlm.base import FOCUS_SIZE
         self.n, self.words = n, words
         rec = run.frame(frame_id)
         img = cv2.imread(str(run.run_dir / rec["rgb"]))
         h, w = img.shape[:2]
         self.s = self.PW / w
         self.img = cv2.resize(img, (self.PW, self.PH), interpolation=cv2.INTER_AREA)
-        cw, ch = FOCUS_SIZE
+        cw, ch = SENT_CROP
         self.crop = [int(round(v * self.s)) for v in ((w - cw) / 2, (h - ch) / 2, (w + cw) / 2, (h + ch) / 2)]
         g = next(g for g in rec["gt"] if g["object_id"] == target)
         k = self.s * w / rec["width"]

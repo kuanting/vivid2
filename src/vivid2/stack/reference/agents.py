@@ -586,8 +586,8 @@ class SearchAgent(LowFlightMixin, Agent):
     2. descends along that line to about VERIFY_CLEARANCE_M above the highest
        obstacle around the candidate and under the look point, read from the
        depth image, and never below LOOK_MIN_AGL_M;
-    3. takes up to ``verify_frames`` close-ups, the VLM looking at a full-resolution
-       crop around the candidate, and reports the target only if a majority confirm
+    3. takes up to ``verify_frames`` close-ups, the VLM looking at each whole photo and
+       told where in it the candidate should be, and reports the target only if a majority confirm
        it at ``min_confidence`` (a single noisy "yes" is not enough), located as the
        mean of the confirming close-ups; with ``zoom_view_m``, the close-ups after the
        first are taken with the search camera's optical zoom, aimed at what the first

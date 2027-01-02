@@ -268,10 +268,11 @@ rendering: the run's real photos would stand next to different snow.
 - **A sighting that slipped away** (`dropped_look`, `dropped`): a closer look at a real person that ended
   unconfirmed. The AI model saw a track end at a hole beside a tree, flew in, and wrote "A snowboard sticks upright
   out of a hole in the snow"; its point was a little too high, so the zoomed photo was centred above the board. The
-  first run lost the snowboarder the same way. The stack sends
-  a zoomed close-up as the crop around its middle (`FOCUS_SIZE` in `vivid2/vlm/base.py`), and only the tip of the board was
+  first run lost the snowboarder the same way. In this run the stack still sent
+  a close-up as the 960 × 720 crop around its middle, and only the tip of the board was
   in that crop. `SentView` therefore shows the whole photo and the part the AI model was sent: its "not sure" is about
-  the part.
+  the part. Since later that day the stack sends the whole photo ([architecture](architecture.md)), so a film of a newer
+  run must show the photo without `SentView`.
 
 ```powershell
 python tools/demo_movie/film.py editor --level /Game/VIVID2/Maps/AvalancheWinter

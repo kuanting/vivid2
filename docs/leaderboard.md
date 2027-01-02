@@ -25,6 +25,12 @@ is not ranked.
     Realistic stereo and LiDAR depth will come in a future campaign version; these boards use the
     ideal camera.
 
+!!! note "Photos at full size since 2027-01-02"
+    The AI pilot and VLM rows on these boards were flown when photos were shrunk to 1568 px and
+    close-ups were cropped. Models now get every photo whole, as the camera took it
+    ([Getting started](getting_started.md#comparing-vlms-on-identical-frames)), so new runs can't be
+    compared directly with these rows. Detector and oracle rows are not affected.
+
 The [reference stacks](stacks.md) explain what each stack does. The boards are generated from the
 saved runs by `tools/leaderboard.py`, which also writes the shorter tables in the README.
 

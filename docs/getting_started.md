@@ -40,10 +40,17 @@ one row per run. The leaderboards on this site are built from the same results b
 Each run saves the frames its agent fetched (`--frame-bank rgb`, the default)
 as JPEGs at camera resolution (the payload camera is 1920 × 1440: about 4.8 cm
 per pixel from 55 m, so a lying hiker is roughly 38 × 9 px). What a VLM is sent
-is derived from those bytes deterministically:
-- by default, the whole frame at most 1568 px per side;
-- with `--vlm-tiles 2x2`, four 960 × 720 tiles at full detail, at about four
-  times the cost.
+comes from those bytes, always in the same way:
+- by default, the whole photo as the camera took it, 1920 × 1440, close-ups and
+  zoomed photos included. Nothing is cropped or shrunk. Claude 4.7 and later
+  models read it at that size (3,588 image tokens); older ones shrink it
+  themselves. A local model server needs a context window with room for it;
+- with `--vlm-tiles 2x2`, each search photo as four 960 × 720 tiles, one question
+  each. It is meant for models that shrink a 1920 × 1440 photo.
+
+Until 2027-01-02 photos were shrunk to 1568 px, and close-ups were cropped to
+960 × 720 pixels around the sighting. Runs since then have `photo_max_side` in
+their agent settings; don't compare the two directly.
 
 Live and offline runs therefore send identical bytes. To compare models fairly,
 record the frames once with the `survey` agent, then evaluate every model

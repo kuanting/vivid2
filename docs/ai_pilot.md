@@ -130,8 +130,8 @@ afterwards: what the model was shown, what it answered and why, and what the dro
   frame it judged (`frame_id`, in the run's frame bank), the whole prompt sent (`prompt`), the
   model's whole reply (`reply`), its choice and `reason`, the response time, tokens and cost.
   `view` is where the image sent sits in the frame (`[x0, y0, width, height, sx, sy]`: frame
-  pixel = x0 + u × sx). A close-up's crop is saved as `agent_files/pilot_views/look_NN_<frame>.jpg`
-  (`image`).
+  pixel = x0 + u × sx); it is the whole frame. Until 2027-01-02 a close-up was sent as a crop, saved
+  as `agent_files/pilot_views/look_NN_<frame>.jpg` (`image`).
 - **Events:** `route_set`, `verify_start` / `verify_end` (with the look number, decision and
   choice), `rejoin_start` / `rejoin_end` (with the metres skipped), `pilot_report`,
   `pilot_ignored`, `plan_limit` and `mission_end` (who ended it, and the share of the area on

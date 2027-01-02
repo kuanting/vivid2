@@ -128,8 +128,8 @@ def _add_vlm_args(s) -> None:
                    help="local VLMs: how the model writes the target point (Qwen-VL tends to use pixels)")
     s.add_argument("--vlm-cache", help="JSONL cache of VLM answers")
     s.add_argument("--vlm-tiles", default=None,
-                   help="send each frame as a grid of full-detail tiles, e.g. 2x2 (default 1x1: the whole frame, "
-                        "at most 1568 px per side); tiles cost proportionally more per frame")
+                   help="send each search photo as a grid of tiles, one question each, e.g. 2x2 (default 1x1: the "
+                        "whole photo at the camera's size); for models that shrink a 1920x1440 photo")
     s.add_argument("--vlm-cache-mode", choices=["record", "replay"],
                    help="record (default): call the model and save answers; replay: answer from the cache only")
 

@@ -37,7 +37,7 @@ from vivid2.stack.reference.damage_vlm import MAX_CALLS, MapperPhoto, VLMDamageM
 from vivid2.terrain import TerrainModel
 from vivid2.vlm.base import VLMError, VLMProvider
 
-TOKENS_PER_IMAGE = 2500   # a 1568 x 1176 JPEG (width x height / 750)
+TOKENS_PER_IMAGE = 3588   # a 1920 x 1440 JPEG (one per 28 x 28 px)
 PROMPT_TOKENS = 1000
 OUTPUT_TOKENS = 1500      # the reply and the model's thinking at low effort
 

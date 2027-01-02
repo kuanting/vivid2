@@ -23,11 +23,18 @@ def test_small_frames_are_sent_unchanged():
     assert v.jpeg == data and (v.width, v.height) == (960, 720) and v.to_frame(10, 20) == (10, 20)
 
 
-def test_large_frames_are_downscaled_and_points_map_back():
-    [v] = vlm_views(_jpeg(1920, 1440))
+def test_the_search_cameras_photos_are_sent_as_taken():
+    data = _jpeg(1920, 1440)
+    [v] = vlm_views(data)
+    assert v.jpeg == data and (v.width, v.height) == (1920, 1440) and v.to_frame(1700, 100) == (1700, 100)
+    assert 1920 <= VLM_MAX_SIDE and -(-1920 // 28) * -(-1440 // 28) <= 4784  # a model's own limits leave it alone
+
+
+def test_larger_frames_are_downscaled_and_points_map_back():
+    [v] = vlm_views(_jpeg(3840, 2880))
     assert max(v.width, v.height) == VLM_MAX_SIDE
     u, w = v.to_frame(v.width, v.height)
-    assert u == pytest.approx(1920) and w == pytest.approx(1440)
+    assert u == pytest.approx(3840) and w == pytest.approx(2880)
 
 
 def test_tiles_cover_the_frame_at_full_detail():
@@ -94,28 +101,27 @@ def test_merge_prefers_the_most_confident_find():
     assert a.pixel == (2, 2) and a.raw["tiles_found"] == [1, 2]
 
 
-def test_focus_sends_a_full_resolution_crop_around_the_candidate(blocks_run):
-    views = vlm_views(_jpeg(1920, 1440), focus=(1700, 100))
-    [v] = views
-    assert (v.width, v.height) == (960, 720) and (v.x0, v.y0) == (960, 0)   # clipped to the frame
-    assert v.sx == v.sy == 1.0 and v.to_frame(740, 100) == (1700, 100)
-    [small] = vlm_views(_jpeg(960, 720), focus=(100, 100))                 # already full detail: unchanged
-    assert (small.width, small.height) == (960, 720)
-
+@pytest.mark.parametrize("gimbal", [None, {"tilt_deg": -60.0, "pan_deg": 0.0, "fov_deg": 25.0}])
+@pytest.mark.parametrize("tiles", ["1x1", "2x2"])
+def test_a_close_up_is_sent_whole_zoomed_or_not(blocks_run, gimbal, tiles):
+    """Like a real camera's: every photo has the same size. Until 2027-01-02 only its middle (960x720) was sent, so a
+    snowboard the zoomed photo showed whole was cut to its tip."""
     class Seen(VLMProvider):
         model = "seen"
 
         def query(self, images, prompt, schema, system=None):
-            self.prompt, self.shape = prompt, decode_jpeg(images[0]).shape
+            self.calls = getattr(self, "calls", 0) + 1
+            self.prompt, self.sent = prompt, images[0]
             return ({"target_found": True, "confidence": 0.9, "point": [500, 500], "description": "x", "hazards": [],
                      "next_action": "continue"}, UsageStats(model="seen"))
 
-    vlm = Seen()
+    vlm, m = Seen(), mission_spec(blocks_run)
     frame = _frame(_jpeg(1920, 1440))
-    frame.focus = (960, 720)
-    a, _ = VLMReasoner(vlm).assess(frame, [], mission_spec(blocks_run))
-    assert vlm.shape == (720, 960, 3) and "digital zoom" in vlm.prompt
-    assert a.pixel == pytest.approx((480 + 480, 360 + 360))
-    frame.focus = None
-    VLMReasoner(vlm).assess(frame, [], mission_spec(blocks_run))
-    assert max(vlm.shape[:2]) == VLM_MAX_SIDE and "digital zoom" not in vlm.prompt
+    frame.focus, frame.gimbal = (1440, 360), gimbal
+    a, _ = VLMReasoner(vlm, tiles=tiles).assess(frame, [], m)
+    assert vlm.sent == frame.jpeg and vlm.calls == 1          # the photo as taken, one question
+    assert a.pixel == pytest.approx((960, 720))               # [500, 500] is the middle of the whole photo
+    assert "flown closer" in vlm.prompt and "around [750, 250]" in vlm.prompt
+    frame.focus = None                                        # a search photo says nothing of the kind
+    VLMReasoner(vlm).assess(frame, [], m)
+    assert vlm.sent == frame.jpeg and "flown closer" not in vlm.prompt

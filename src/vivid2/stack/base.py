@@ -55,7 +55,7 @@ class Frame:
     gt: List[GTAnnotation] = field(default_factory=list)
     jpeg: Optional[bytes] = None  # the frame as encoded once by the runner, at camera resolution
     # Set by an agent taking a closer look: the pixel of the candidate it came to inspect. A
-    # reasoner may then look at a full-resolution crop around it (a digital zoom).
+    # reasoner may tell its model where in the photo that is; the photo itself is sent whole.
     focus: Optional[Tuple[float, float]] = None
     camera: str = "Payload"  # the camera that took it: the search camera, or a navigation camera ("Front")
     # The search camera's gimbal when it took the photo, if not straight down at full field of view:

@@ -35,9 +35,9 @@ from vivid2.stack.reference.controllers import DESCENT_MPS
 from vivid2.stack.reference.lowflight import DipSettings
 from vivid2.stack.reference.photo_map import MAP_CELL_M, PhotoMap
 from vivid2.stack.reference.planners import follow_terrain
-from vivid2.stack.reference.reasoners import camera_note, load_prompt, parse_assessment
+from vivid2.stack.reference.reasoners import camera_note, closeup_note, load_prompt, parse_assessment
 from vivid2.terrain import TerrainModel
-from vivid2.vlm.base import VLMError, VLMProvider, encode_jpeg_bytes, vlm_views
+from vivid2.vlm.base import VLM_MAX_SIDE, VLMError, VLMProvider, encode_jpeg_bytes, vlm_views
 
 PHOTO_ACTIONS = ("continue", "inspect", "report", "replan", "end_mission")
 CLOSEUP_DECISIONS = ("report", "dismiss", "look_again")
@@ -185,11 +185,9 @@ class PilotReasoner:
 
         ``block`` is the pilot's text (choices and status), with ``{known}`` where the spots already
         reported or dismissed that fall inside the image are listed. What was sent is the prompt, the
-        model's whole reply, the image's place in the frame (``view``: x0, y0, width, height, sx, sy;
-        frame pixel = x0 + u * sx) and, when the image is a crop, its JPEG bytes."""
-        focus = getattr(frame, "focus", None)
-        view = vlm_views(frame.jpeg if frame.jpeg is not None else frame.rgb, "1x1", focus=focus)[0]
-        focused = focus is not None and bool(view.x0 or view.y0 or view.width < frame.width)
+        model's whole reply and the image's place in the frame (``view``: x0, y0, width, height, sx, sy;
+        frame pixel = x0 + u * sx)."""
+        view = vlm_views(frame.jpeg if frame.jpeg is not None else frame.rgb, "1x1")[0]
         spots = []
         for label, ned in known:
             p = world_to_pixel(ned, frame.cam_pos, frame.cam_q, frame.width, frame.height, frame.fov_deg)
@@ -200,14 +198,11 @@ class PilotReasoner:
                 spots.append(f"{label} near point [{1000 * u / view.width:.0f}, {1000 * v / view.height:.0f}]")
         known_text = ("\nAlready handled, inside this image: " + "; ".join(spots) + ".") if spots else ""
         prompt = self.judgement_prompt(mission, height_m) + block.replace("{known}", known_text) + camera_note(frame)
-        if focused:
-            prompt += ("\n\nThe drone has descended over a possible sighting for a closer look. This image is a "
-                       "full-resolution crop of the camera frame centred on that spot (a digital zoom).")
+        prompt += closeup_note(frame)
         sent: Dict[str, Any] = {
             "prompt": prompt, "reply": None,
             "view": [round(float(view.x0), 1), round(float(view.y0), 1), int(view.width), int(view.height),
                      round(float(view.sx), 4), round(float(view.sy), 4)],
-            "jpeg": view.jpeg if focused else None,
         }
         try:
             out, usage = self.provider.query([view.jpeg], prompt, CLOSEUP_SCHEMA if closeup else PHOTO_SCHEMA,
@@ -269,6 +264,7 @@ class PilotAgent(SearchAgent):
                      "clearance_m": VERIFY_CLEARANCE_M, "measure_from_m": MEASURE_AGL_M, "inside_area": True,
                      "unmeasured_floor_m": MEASURE_AGL_M},
             "geolocate": GEOLOCATE,
+            "photo_max_side": VLM_MAX_SIDE,
             "prompts": self.reasoner.prompt_sha(),
             **({"damage_mapper": self.mapper.describe()} if self.mapper is not None else {}),
             "params": {"provider": provider.fingerprint() if hasattr(provider, "fingerprint") else None},
@@ -677,13 +673,10 @@ class PilotAgent(SearchAgent):
         rec = decision_record(frame, a, usage)
         keys = ("decision", "after", "reason") if closeup is not None else ("action", "reason")
         rec["output"].update({k: choice.get(k) for k in keys})
-        # Everything needed to study the step later: the prompt, the whole reply, and the image sent
-        # (the frame is in the frame bank; a close-up's crop is saved beside it).
+        # Everything needed to study the step later: the prompt and the whole reply (the image sent is the
+        # whole frame, which is in the frame bank).
         rec.update({"phase": phase, "response_s": round(took, 3), "prompt": sent["prompt"], "reply": sent["reply"],
                     "view": sent["view"]})
-        if sent["jpeg"] is not None:
-            look = f"look_{self._looks:02d}_" if closeup is not None else ""
-            rec["image"] = ctx.save_file(f"pilot_views/{look}{frame.frame_id}.jpg", sent["jpeg"])
         ctx.log("decisions", rec)
         self._assess_s = took if not getattr(self, "_assess_s", 0.0) else 0.8 * self._assess_s + 0.2 * took
         return a, choice

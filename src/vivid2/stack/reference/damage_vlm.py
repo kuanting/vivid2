@@ -42,7 +42,7 @@ from vivid2.stack.base import (AreaReport, BuildingReport, ClueReport, DamageMap
                                RoadReport, UsageStats)
 from vivid2.stack.reference.agents import is_default_view
 from vivid2.terrain import TerrainModel
-from vivid2.vlm.base import VLMError, VLMProvider, decode_jpeg, encode_jpeg_bytes, vlm_views
+from vivid2.vlm.base import VLM_MAX_SIDE, VLMError, VLMProvider, decode_jpeg, encode_jpeg_bytes, vlm_views
 
 GRID = (12, 9)               # columns x rows of the labelled grid (square cells on a 4:3 photo)
 LATTICE_PX = 8               # one ground sample every this many photo pixels, each way
@@ -289,7 +289,7 @@ class VLMDamageMapper(DamageMapper):
         return {"name": self.name, "model": getattr(self.provider, "model", None), "grid": f"{self.grid[0]}x{self.grid[1]}",
                 "new_ground_share": self.new_ground_share, "max_calls": self.max_calls,
                 "max_in_flight": self.max_in_flight, "areas": "grid_cell_votes", "roads": "majority",
-                "buildings": "majority"}
+                "buildings": "majority", "photo_max_side": VLM_MAX_SIDE}
 
     # -- set-up from what the stack is told ------------------------------------------------------
     def _setup(self, mission: MissionSpec) -> None:

@@ -705,6 +705,9 @@ its own, so the Avalanche map and its saved runs stay as they are.
   they can't wave. An avalanche does bury people to the waist or chest, but the snow sets hard round
   them. So nobody here stands upright in smooth snow waving: whoever is half buried lies slumped on
   broken debris, and only those at the bottom of a hole, with their arms free, wave.
+- **People head down are meant to be hard to find:** there is little to see, and only from the right
+  place. Missing them is a fair result for today's AI, so the benchmark gives no extra help. A smarter
+  stack can aim and zoom the search camera itself (`ctx.point_camera`).
 - **Source:** `SourceData/AvalancheWinter/layout.json`: Avalanche's layout with `snow_holes` (two tree
   wells, two pits, two slumps in the debris), the riders' tracks that lead to them (`rider_tracks`), and
   calmer ground under people and gear (terrain operation `smooth`). Terrain:

@@ -3,9 +3,10 @@
 Images are BGR uint8 arrays or already-encoded JPEG bytes. The runner encodes
 each camera frame once at camera resolution (``FRAME_JPEG_MAX_SIDE``) and saves
 those bytes in the frame bank. ``vlm_views`` derives what a model is sent from
-them: the whole frame (at most ``VLM_MAX_SIDE``) or a grid of tiles. The
-derivation is deterministic, so a live run and an offline evaluation of the
-same frame send identical bytes.
+them: the whole photo as the camera took it (every photo has the same size; a
+zoom only narrows its field of view), or a grid of tiles. The derivation is
+deterministic, so a live run and an offline evaluation of the same frame send
+identical bytes.
 """
 from __future__ import annotations
 
@@ -23,7 +24,9 @@ from vivid2.stack.base import UsageStats
 JPEG_QUALITY = 85
 JPEG_MAX_SIDE = 1024        # providers: largest side when they are given a raw array
 FRAME_JPEG_MAX_SIDE = 4096  # frame bank: frames are saved at camera resolution
-VLM_MAX_SIDE = 1568         # largest image side worth sending (Claude resizes anything bigger)
+# Largest image side sent: what Claude 4.7 and later models read without shrinking it (and 4784 visual tokens, one
+# per 28 x 28 px; a 1920 x 1440 photo is 3588). Until 2027-01-02 it was 1568, the limit of the models before them.
+VLM_MAX_SIDE = 2576
 
 ImageInput = Union[np.ndarray, bytes]
 
@@ -85,29 +88,16 @@ def parse_tiles(tiles: str) -> Tuple[int, int]:
     return cols, rows
 
 
-FOCUS_SIZE = (960, 720)  # full-resolution crop sent when a frame has a focus point
-
-
-def vlm_views(image: ImageInput, tiles: str = "1x1", max_side: int = VLM_MAX_SIDE,
-              focus: Optional[Tuple[float, float]] = None, focus_size: Tuple[int, int] = FOCUS_SIZE) -> List[View]:
-    """What a VLM is sent for one frame: the whole frame, a grid of tiles at full detail, or
-    (with ``focus``) one full-resolution crop centred on that pixel.
+def vlm_views(image: ImageInput, tiles: str = "1x1", max_side: int = VLM_MAX_SIDE) -> List[View]:
+    """What a VLM is sent for one frame: the whole frame, or a grid of tiles at full detail.
 
     Deterministic, so a live run and an offline evaluation of the same banked
-    JPEG send identical bytes. A frame that already fits (e.g. 960x720) is sent
-    as the banked bytes unchanged.
+    JPEG send identical bytes. A frame that fits (the 1920x1440 search camera's
+    do) is sent as the banked bytes unchanged.
     """
     cols, rows = parse_tiles(tiles)
     data = image_bytes(image, FRAME_JPEG_MAX_SIDE)
     w, h = Image.open(io.BytesIO(data)).size
-    if focus is not None and (w > focus_size[0] or h > focus_size[1]):
-        cw, ch = min(w, focus_size[0]), min(h, focus_size[1])
-        x0 = int(np.clip(round(focus[0] - cw / 2), 0, w - cw))
-        y0 = int(np.clip(round(focus[1] - ch / 2), 0, h - ch))
-        crop = decode_jpeg(data)[y0:y0 + ch, x0:x0 + cw]
-        jpeg = encode_jpeg_bytes(crop, max_side)
-        vw, vh = Image.open(io.BytesIO(jpeg)).size
-        return [View(jpeg, vw, vh, float(x0), float(y0), cw / vw, ch / vh)]
     if cols == rows == 1 and max(w, h) <= max_side:
         return [View(data, w, h)]
     full = decode_jpeg(data)

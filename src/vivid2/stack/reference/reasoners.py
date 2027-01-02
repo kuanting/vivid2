@@ -9,7 +9,7 @@ import numpy as np
 
 from vivid2.cameras import tilt_from_nadir_deg
 from vivid2.stack.base import Assessment, Detection, Frame, MissionSpec, Reasoner, UsageStats
-from vivid2.vlm.base import View, VLMError, VLMProvider, parse_tiles, vlm_views
+from vivid2.vlm.base import VLM_MAX_SIDE, View, VLMError, VLMProvider, parse_tiles, vlm_views
 
 ASSESSMENT_SCHEMA: Dict[str, Any] = {
     "type": "object",
@@ -39,16 +39,16 @@ class VLMReasoner(Reasoner):
 
     name = "vlm_reasoner"
 
-    def __init__(self, provider: VLMProvider, system: str = None, tiles: str = "1x1", zoom: bool = True):
+    def __init__(self, provider: VLMProvider, system: str = None, tiles: str = "1x1"):
         parse_tiles(tiles)
         self.provider = provider
         self.system = system
         self.tiles = tiles
-        self.zoom = zoom  # look at a full-resolution crop when the agent marks a focus (closer look)
+        self.photo_max_side = VLM_MAX_SIDE  # photos are sent whole, at this size at most (recorded with the run)
         self._templates: Dict[str, str] = {}
 
     def _prompt(self, view: View, n_views: int, index: int, detections: List[Detection], mission: MissionSpec,
-                focused: bool = False, note: str = "") -> str:
+                note: str = "") -> str:
         tpl = self._templates.setdefault(mission.mission, load_prompt(mission.mission))
         lines = []
         for d in detections:  # detector boxes are in frame pixels; give them in this view's 0-1000 coordinates
@@ -62,19 +62,16 @@ class VLMReasoner(Reasoner):
         det_block = ("An onboard detector proposed these candidates (may be wrong):\n" + "\n".join(lines) + "\n"
                      if lines else "")
         prompt = tpl.format(altitude_m=mission.altitude_m, brief=mission.brief, detections_block=det_block) + note
-        if focused:
-            prompt += ("\n\nThe drone has descended over a possible sighting for a closer look. This image is a "
-                       "full-resolution crop of the camera frame centred on that spot (a digital zoom).")
-        elif n_views > 1:
+        if n_views > 1:
             prompt += (f"\n\nThis image is tile {index + 1} of {n_views} of one camera frame (a {self.tiles} grid, "
                        "shown at full camera resolution). Answer for this tile only; a person may be cut off at its edge.")
         return prompt
 
     def _ask(self, view: View, n_views: int, index: int, detections, mission,
-             focused: bool = False, note: str = "") -> Tuple[Assessment, UsageStats]:
+             note: str = "") -> Tuple[Assessment, UsageStats]:
         try:
             out, usage = self.provider.query([view.jpeg],
-                                             self._prompt(view, n_views, index, detections, mission, focused, note),
+                                             self._prompt(view, n_views, index, detections, mission, note),
                                              ASSESSMENT_SCHEMA, self.system)
         except VLMError as e:
             return Assessment(False, 0.0, raw={"error": str(e)}), UsageStats(model=self.provider.model)
@@ -88,12 +85,12 @@ class VLMReasoner(Reasoner):
         return a, usage
 
     def assess(self, frame: Frame, detections: List[Detection], mission: MissionSpec) -> Tuple[Assessment, UsageStats]:
-        focus = getattr(frame, "focus", None) if self.zoom else None
-        views = vlm_views(frame.jpeg if frame.jpeg is not None else frame.rgb, self.tiles, focus=focus)
-        focused = focus is not None and bool(views[0].x0 or views[0].y0 or views[0].width < frame.width)
-        note = camera_note(frame)
+        # a close-up is one photo and one question, also when search photos are tiled
+        tiles = self.tiles if frame.focus is None else "1x1"
+        views = vlm_views(frame.jpeg if frame.jpeg is not None else frame.rgb, tiles)
+        note = camera_note(frame) + closeup_note(frame)
         if len(views) == 1:
-            return self._ask(views[0], 1, 0, detections, mission, focused, note)
+            return self._ask(views[0], 1, 0, detections, mission, note)
         with ThreadPoolExecutor(max_workers=len(views)) as pool:
             answers = list(pool.map(lambda iv: self._ask(iv[1], len(views), iv[0], detections, mission, note=note),
                                     enumerate(views)))
@@ -121,6 +118,15 @@ def camera_note(frame: Frame) -> str:
     zoom = (f" It is zoomed in to a {frame.fov_deg:.0f} degree field of view." if gimbal and
             gimbal.get("fov_deg", frame.fov_deg) < 79.5 else "")
     return f"\n\nThis photo is from {source}, which {view}.{zoom}"
+
+
+def closeup_note(frame: Frame) -> str:
+    """What the prompt adds for a close-up: that it is one, and where in the photo the sighting should be."""
+    if frame.focus is None:
+        return ""
+    u, v = 1000.0 * frame.focus[0] / frame.width, 1000.0 * frame.focus[1] / frame.height
+    return ("\n\nThe drone has flown closer to a possible sighting and taken this photo to check it. Expect the "
+            f"sighting around [{u:.0f}, {v:.0f}] in the image.")
 
 
 def merge_tile_assessments(answers: List[Tuple[Assessment, UsageStats]]) -> Tuple[Assessment, UsageStats]:

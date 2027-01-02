@@ -303,9 +303,9 @@ and `hybrid` agents; `vivid2 run --verify on|off` overrides it), the reference
      2026-12-13 unmeasured ground counted as clear: a look from a photo 81 m above
      a landslide came down to 8 m above the ground and hit the person standing on a
      7 m roof. Runs since then have `"beyond_depth"` in their `verify` settings.
-3. It takes up to three close-ups. For each one the VLM gets a full-resolution
-   960 x 720 crop around the candidate (a digital zoom). It reports only if a
-   majority confirm the target at 0.6 or more, located as the mean of those
+3. It takes up to three close-ups. For each one the VLM gets the whole photo, as
+   the camera took it, and is told where in it to expect the candidate. It reports
+   only if a majority confirm the target at 0.6 or more, located as the mean of those
    close-ups. One noisy "yes" is not enough: in the second Claude run on
    ForestSAR (2026-11-03), a single confirming close-up turned the red-tarp
    decoy into a false alarm.
@@ -319,12 +319,20 @@ and `hybrid` agents; `vivid2 run --verify on|off` overrides it), the reference
    look). From 15–20 m that is 25–30 degrees: about 4 mm a pixel, a person some
    400 px long and a face some 50 px across. That is about four times the detail of an
    unzoomed close-up.
-   - **Optical zoom vs digital zoom.** An optical zoom is a new photo: the simulator
-     renders the scene again at the narrower field of view, at the camera's full
-     1920 × 1440. Like any gimbal move, it costs mission time (0.5 s per e-fold of zoom).
-   - The 960 x 720 crop and any enlargement of a photo are a digital zoom. Digital zoom
-     costs no time, but it only shows the pixels the photo already has.
+   - **It works like a real camera's zoom.** Every photo has the same size, 1920 × 1440;
+     zooming only narrows the field of view (80 to 8 degrees, about 12x). It is a new
+     photo: the simulator renders the scene again, so the detail is real. Like any gimbal
+     move, it costs mission time (0.5 s per e-fold of zoom).
+   - **The VLM sees what the camera saw,** the whole photo. If the camera was aimed badly,
+     the person is at the edge or out of the picture. The stack doesn't make up for that;
+     a smarter one aims and zooms the camera itself (`ctx.point_camera`).
    - Runs with zoom are named `-zoom` and have `"zoom"` in their `verify` settings.
+
+   Until 2027-01-02 a close-up, zoomed or not, was cropped to the 960 x 720 pixels around
+   the candidate before the VLM saw it. That kept small people at full detail when photos
+   were still shrunk to 1568 px. Current models read the whole photo at full size, so the
+   crop only hid what the camera had seen. Runs since then have `"photo_max_side"` in
+   their settings.
 4. It climbs back, returns to the point where it left the path and flies on from
    there, so a closer look skips none of the survey. Dismissed spots are not checked
    again, and after 8 detours it falls back to reporting finds at 0.6 directly.
