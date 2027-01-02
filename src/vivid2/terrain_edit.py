@@ -20,7 +20,8 @@ Operations (regions are the layout's ``regions``, vivid2.damage.regions):
         ground lowered (a slide scar) or raised (a deposit) by amount_m, tapering to 0 over
         taper_m inside the region's (noisy) edge, with optional lumpy noise. Two options for what
         flowed: "along" {"axis_ne": [[n, e], [n, e]], "factors": [[m, k], ...]} scales the amount and
-        the noise by k at m metres along the axis (a deposit that thickens towards its toe), and
+        the noise by k at m metres along the axis (a deposit that thickens towards its toe; "ease_m"
+        rounds the profile's corners, which low sun would show as lines across the slope), and
         "grain" {"axis_ne": ..., "along_m"} stretches the noise along the axis (grooves down a slide path)
     {"op": "ridges", "region": name, "axis_ne": [[n, e], [n, e]], "height_m", "spacing_m", "taper_m" (6),
      "bow_m" (0), "half_width_m" (50), "wander_m" (0), "wander_scale_m" (25), "patchy" (0.5), "along", "seed"}
@@ -160,6 +161,12 @@ def _along(spec, N, E) -> np.ndarray:
     if not spec:
         return np.ones(N.shape)
     k = np.asarray(spec["factors"], float)
+    ease = float(spec.get("ease_m", 0.0))
+    if ease > 0:  # round the corners off: the profile averaged over a bell ease_m wide (standard deviation)
+        m = np.arange(k[0, 0] - 4 * ease, k[-1, 0] + 4 * ease + 1.0)
+        off = np.arange(-3 * ease, 3 * ease + 0.5)
+        w = np.exp(-0.5 * (off / ease) ** 2)
+        k = np.column_stack([m, (np.interp(m[:, None] + off, k[:, 0], k[:, 1]) * w).sum(1) / w.sum()])
     return np.interp(_axis(spec["axis_ne"], N, E)[0], k[:, 0], k[:, 1])
 
 

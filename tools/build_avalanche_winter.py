@@ -172,9 +172,11 @@ def track_image() -> np.ndarray:
 
 
 def flow_image() -> np.ndarray:
-    """What the avalanche scraped into the snow it ran over, on the map's grid ([row = east, col = north]) as BGR:
+    """What the avalanche scraped into the snow it ran over, on the map's grid ([row = east, col = north]) as BGRA:
     R brightness of the streaks (0.5 on average), G and B the grooves' surface normal along north and east
-    (0.5 = flat). One picture of the whole path, so nothing repeats."""
+    (0.5 = flat). One picture of the whole path, so nothing repeats. A: patches smaller than a tile of the snow's
+    grain, which mix two turned copies of it so that neither shows its tiles."""
+    import cv2
     from vivid2.terrain_edit import _grained
 
     px = float(ba.layout()["mask"]["extent_m"]) / FLOW_PX
@@ -184,7 +186,9 @@ def flow_image() -> np.ndarray:
     de, dn = np.gradient(h, px)
     tone = (0.5 * some * grooves(0.9, 11.0, 33) + 0.8 * grooves(5.0, 35.0, 34)).T
     to8 = lambda a: np.clip(np.round(a * 255.0), 0, 255).astype(np.uint8)
-    return np.dstack([to8(0.5 - 0.5 * np.clip(de, -1, 1)), to8(0.5 - 0.5 * np.clip(dn, -1, 1)), to8(0.5 + 0.2 * tone)])
+    patches = cv2.GaussianBlur(np.random.default_rng(36).standard_normal(h.shape).astype(np.float32), (0, 0), 0.9 / px)
+    patches = np.maximum(to8(0.5 + 0.45 * patches / patches.std()), 1)  # an importer may drop colours where alpha is 0
+    return np.dstack([to8(0.5 - 0.5 * np.clip(de, -1, 1)), to8(0.5 - 0.5 * np.clip(dn, -1, 1)), to8(0.5 + 0.2 * tone), patches])
 
 
 def smooth_line(p: np.ndarray, step_m: float = 1.0) -> np.ndarray:
@@ -257,6 +261,28 @@ def step_ground(m: Mcp) -> None:
         t = g.mul(g.op("MaterialExpressionSubtract", other, g.const3(0, 0, 1)), g.const3(strength, strength, 0))
         return g.op("MaterialExpressionAdd", n, t)
 
+    def grain(strength):
+        """The fresh snow scan's relief without visible tiles: patches of two scales of it, turned differently."""
+
+        def across(v, a, b):  # a v.x + b v.y
+            return g.op("MaterialExpressionDotProduct", v, g.add("MaterialExpressionConstant2Vector", R=a, G=b))
+
+        def pair(x, y):
+            v = g.add("MaterialExpressionAppendVector")
+            g.link(x, "", v, "A")
+            g.link(y, "", v, "B")
+            return v
+
+        def turned(tile_cm, deg):
+            p, c, s = uv(tile_cm), float(np.cos(np.radians(deg))), float(np.sin(np.radians(deg)))
+            e = g.tex(ba.snow_tex("FreshSnow", "Normal"), pair(across(p, c, s), across(p, -s, c)), "SAMPLERTYPE_Normal")
+            xy2 = g.add("MaterialExpressionComponentMask", R=True, G=True, B=False, A=False)
+            g.link(e, "RGB", xy2, "")
+            back = pair(pair(across(xy2, c, -s), across(xy2, s, c)), g.const(1.0))  # its tilt, turned back
+            return add_normal(g.const3(0, 0, 1), g.lerp(back, g.const3(0, 0, 1), far), strength)
+
+        return g.lerp(turned(330.0, -23.0), turned(470.0, 37.0), flow, "", "", "A")
+
     def stored_normal(tex):
         """The tilt stored in a picture's G (north) and B (east), 0.5 = flat."""
         v = g.add("MaterialExpressionAppendVector")
@@ -302,13 +328,13 @@ def step_ground(m: Mcp) -> None:
     r = g.lerp(r, g.const(0.85), msk, "", "", "A")
     g.out(r, "MP_Roughness")
     # powder: the scan's grain, wind ripples a few metres long, and soft drifts tens of metres long
-    n = add_normal(g.const3(0, 0, 1), normal(ba.snow_tex("FreshSnow", "Normal"), 330.0), 0.3)  # soft powder
+    fresh = grain(0.3)
+    n = fresh  # soft powder
     n = add_normal(n, normal(f"{SLB}/Textures/T_Snow_Detail_Normal_02", 1130.0), 0.16)
     n = add_normal(n, normal(f"{SLB}/Textures/T_Snow_Normal", 3700.0), 0.35)
     # the tracks' grooves: their normal is stored, 0.5 = flat
     n = g.op("MaterialExpressionAdd", n, stored_normal(trk))
-    scraped = add_normal(g.const3(0, 0, 1), normal(ba.snow_tex("FreshSnow", "Normal"), 330.0), 0.3)
-    n = g.lerp(n, g.op("MaterialExpressionAdd", scraped, stored_normal(flow)), scour)
+    n = g.lerp(n, g.op("MaterialExpressionAdd", fresh, stored_normal(flow)), scour)
     dn = add_normal(normal(ba.snow_tex("TrampledSnow", "Normal"), 400.0), normal(ba.snow_tex("TrampledSnow", "Normal"), 1500.0), 1.0)
     n = g.lerp(n, dn, msk, "", "", "B")
     n = g.lerp(n, g.tex(ba.PACK_ROCK + "_N", uv(600.0), "SAMPLERTYPE_Normal"), msk, "", "RGB", "A")
@@ -409,6 +435,7 @@ TREE_MATS = {  # (branch, trunk) parents
                 f"{SLB}/Demo/ProTrees/WesternHemlock/Materials/M_Trunk_Branches_Western_Hemlock_01"),
 }
 PILES = {k: f"{SET1}/Mesh/SM_Snow_mount_{k}" for k in (1, 2)}  # the others are ridges with cut ends
+STRAYS = 170  # balls of snow on the track above the debris: about one per 20 m2 next to it, soon none
 PILE_SIZE = {1: (7.5, 5.4, 1.5), 2: (4.9, 4.9, 1.2)}
 BLOCK_MAT = f"/Game/VIVID2/Materials/{NAME}/M_VIVID2_WinterSnowBlock"
 
@@ -482,19 +509,27 @@ def step_debris(m: Mcp) -> None:
     # the fronts where each lobe of debris stopped: the biggest blocks are pushed up there
     lobes = [rg.region_sdf(lay["regions"][k], int(lay["mask"]["size_px"]), ext) for k in ("deposit", "surge", "surge2")]
     front = np.max([np.exp(-((d - 3.0) / 4.0) ** 2) for d in lobes], axis=0).astype(np.float32)
+    trk = rg.fields(lay)["track"]
     t = terrain()
     keep, clear = spots(), float(lay["scatter"]["keep_clear_m"])
     rng = np.random.default_rng(int(lay["scatter"]["seed"]))
     a, b = np.asarray(ba.FLOW[0]), np.asarray(ba.FLOW[1])
     rows, taken = {}, [np.empty((0, 3))]
 
-    def draw(k, lo, hi, weight, gap):
+    def draw(k, lo, hi, weight, gap, stray=False):
         """Up to k spots on the debris: uniform draws thinned by ``weight`` (of the debris there, how far down the
         path, and how near a lobe's front), no two closer than their sizes."""
-        cand = np.column_stack([rng.uniform(-78, 148, 40 * k), rng.uniform(-405, -148, 40 * k)])
+        cand = np.column_stack([rng.uniform(-78, 148, 40 * k), rng.uniform(-405, -60, 40 * k)])
         f = rg.sample(dep, cand[:, 0], cand[:, 1], ext)
-        u = np.clip(((cand - a) @ (b - a)) / ((b - a) @ (b - a)), 0, 1)
-        ok = (f >= 0.6) & (rng.uniform(size=len(cand)) < weight(f, u, rg.sample(front, cand[:, 0], cand[:, 1], ext)))
+        down = ((cand - a) @ (b - a)) / np.hypot(*(b - a))  # m from the break line
+        u = np.clip(down / np.hypot(*(b - a)), 0, 1)
+        # where the debris starts it is thin: few blocks, and nothing pushed up into a front
+        early = np.clip((down - 290.0) / 90.0, 0, 1)
+        w = (0.3 + 0.7 * early) * weight(f, u, early * rg.sample(front, cand[:, 0], cand[:, 1], ext))
+        if stray:  # a few balls of snow that stopped on the track just above
+            d = rg.sample(lobes[0].astype(np.float32), cand[:, 0], cand[:, 1], ext)
+            w = np.where((f < 0.05) & (rg.sample(trk, cand[:, 0], cand[:, 1], ext) > 0.5), np.exp(d / 11.0), 0.0)
+        ok = (stray | (f >= 0.6)) & (rng.uniform(size=len(cand)) < w)
         out = []
         have = np.vstack(taken)
         mine = np.empty((0, 3))
@@ -521,9 +556,10 @@ def step_debris(m: Mcp) -> None:
         pitch, roll = tilt(t, n, e, yaw)
         rows.setdefault(f"SM_Pile_{k}", []).append([n * 100, e * 100, (up(n, e) - 0.30 * PILE_SIZE[k][2] * sz) * 100, pitch, yaw, roll, s, s, sz])
     for kind, count, lo, hi, embed in (("L", 130, 2.0, 3.6, (0.3, 0.5)), ("M", 1300, 0.9, 2.2, (0.25, 0.45)),
-                                       ("S", 3800, 0.4, 1.0, (0.2, 0.4)), ("S", 7500, 0.15, 0.4, (0.1, 0.3))):
+                                       ("S", 3800, 0.4, 1.0, (0.2, 0.4)), ("S", 7500, 0.15, 0.4, (0.1, 0.3)),
+                                       ("S", STRAYS, 0.2, 0.7, (0.2, 0.4))):
         native = ba.ROCKS[kind][1]
-        for n, e, size in draw(count, lo, hi, lambda f, u, k: (0.1 if lo >= 0.9 else 0.3) + 0.2 * u + 0.6 * k, 0.8 if lo >= 0.9 else 0.0):
+        for n, e, size in draw(count, lo, hi, lambda f, u, k: (0.1 if lo >= 0.9 else 0.3) + 0.2 * u + 0.6 * k, 0.8 if lo >= 0.9 else 0.0, count == STRAYS):
             s = size / native
             h = native * s * 0.7
             rows.setdefault(f"SM_Block_{kind}", []).append(

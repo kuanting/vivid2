@@ -81,18 +81,18 @@
  ],
  "layout": {
   "file": "unreal/VIVID2Env/SourceData/AvalancheWinter/layout.json",
-  "sha256": "13ff379773bbc92b568f5c6a7044d6db0479d96c940738d800ad50eb38cf009a"
+  "sha256": "169be26e6485b7c61b81ac8aede56259450818de43aadb288d90741387a1e9c5"
  },
  "terrain": {
-  "post_sha256": "e36daf3e0e04b283bbc4a21dd5b3f018fea31e50bd72d3826ba18e1339591261",
+  "post_sha256": "3572cb6b731a2b2966da8a0ed19431087f64b90ce39d197163f46abb6ec21e49",
   "pre_sha256": "e0968f0d89e7510a615869d46af9f4935774b17a0fe63f8d6c198fede2447bcb"
  },
  "raster": {
   "file": "damage_gt.npz",
-  "sha256": "a7958b62e41934fe470cc77442fbc1d04515d7a881d0c5ad63f5b67e37f4edbb"
+  "sha256": "c6c2ad9e8838ff043f102e5037e654276186ad172c9104371dbf3a713008d208"
  },
  "surface": {
   "file": "surface_dsm.npz",
-  "sha256": "1fbc7f5e95354fecff58c24fd8912f8b59ffc1c4a0491e0de88e828d93d0cbaa"
+  "sha256": "43a933e046d6f4349d76e3f789462ec875293e663fe6fad5e1d97302fcdece35"
  }
 }

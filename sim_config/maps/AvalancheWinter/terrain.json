@@ -1,8 +1,8 @@
 {
   "map": "AvalancheWinter",
   "heightmap": "../../../unreal/VIVID2Env/SourceData/AvalancheWinter/heightmap.png",
-  "heightmap_sha256": "a59b85e330183bdf442647dd11dde4b00e6b790ada5f486f0b3ed5388fcc3482",
-  "terrain_dtm_sha256": "e36daf3e0e04b283bbc4a21dd5b3f018fea31e50bd72d3826ba18e1339591261",
+  "heightmap_sha256": "857241b8aa9e2991c33a2472e843d3f7002c5c0b6f05c55bab53e7f79e801014",
+  "terrain_dtm_sha256": "3572cb6b731a2b2966da8a0ed19431087f64b90ce39d197163f46abb6ec21e49",
   "landscape": {
     "resolution": [
       1009,
@@ -55,7 +55,7 @@
     "layout": {
       "file": "unreal/VIVID2Env/SourceData/AvalancheWinter/layout.json",
       "stage": "post",
-      "sha256": "13ff379773bbc92b568f5c6a7044d6db0479d96c940738d800ad50eb38cf009a",
+      "sha256": "169be26e6485b7c61b81ac8aede56259450818de43aadb288d90741387a1e9c5",
       "edits": [
         {
           "op": "raise",
@@ -107,13 +107,13 @@
         },
         {
           "op": "lower",
-          "changed_vertices": 13892,
-          "cut_m3": 18826.7,
+          "changed_vertices": 12878,
+          "cut_m3": 14102.9,
           "fill_m3": 0.0,
           "bbox_ne": [
             [
               -90.0,
-              54.0
+              62.0
             ],
             [
               56.0,
@@ -123,25 +123,25 @@
         },
         {
           "op": "lower",
-          "changed_vertices": 41745,
-          "cut_m3": 33990.4,
+          "changed_vertices": 51231,
+          "cut_m3": 34653.7,
           "fill_m3": 0.0,
           "bbox_ne": [
             [
               -87.0,
-              -179.0
+              -218.0
             ],
             [
-              104.0,
-              125.0
+              108.0,
+              147.0
             ]
           ]
         },
         {
           "op": "raise",
-          "changed_vertices": 40886,
+          "changed_vertices": 44547,
           "cut_m3": -0.0,
-          "fill_m3": 80994.0,
+          "fill_m3": 83648.5,
           "bbox_ne": [
             [
               -73.0,
@@ -149,7 +149,7 @@
             ],
             [
               141.0,
-              -157.0
+              -106.0
             ]
           ]
         },
@@ -157,7 +157,7 @@
           "op": "raise",
           "changed_vertices": 22159,
           "cut_m3": -0.0,
-          "fill_m3": 31285.4,
+          "fill_m3": 31226.2,
           "bbox_ne": [
             [
               -59.0,
@@ -173,7 +173,7 @@
           "op": "raise",
           "changed_vertices": 8541,
           "cut_m3": -0.0,
-          "fill_m3": 10161.2,
+          "fill_m3": 10105.0,
           "bbox_ne": [
             [
               -35.0,
@@ -187,9 +187,9 @@
         },
         {
           "op": "ridges",
-          "changed_vertices": 40209,
-          "cut_m3": 6258.4,
-          "fill_m3": 6750.0,
+          "changed_vertices": 43595,
+          "cut_m3": 6474.2,
+          "fill_m3": 6914.2,
           "bbox_ne": [
             [
               -73.0,
@@ -197,15 +197,15 @@
             ],
             [
               141.0,
-              -157.0
+              -106.0
             ]
           ]
         },
         {
           "op": "raise",
-          "changed_vertices": 40100,
-          "cut_m3": 3882.4,
-          "fill_m3": 3707.4,
+          "changed_vertices": 43696,
+          "cut_m3": 4241.7,
+          "fill_m3": 4048.9,
           "bbox_ne": [
             [
               -73.0,
@@ -213,15 +213,15 @@
             ],
             [
               141.0,
-              -157.0
+              -106.0
             ]
           ]
         },
         {
           "op": "smooth",
-          "changed_vertices": 939,
-          "cut_m3": 111.1,
-          "fill_m3": 70.9,
+          "changed_vertices": 938,
+          "cut_m3": 108.8,
+          "fill_m3": 71.0,
           "bbox_ne": [
             [
               -36.0,

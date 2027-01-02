@@ -1,6 +1,6 @@
 {
  "map": "AvalancheWinter",
- "about": "The Avalanche map's slope in midwinter, after a storm (tools/build_avalanche_winter.py): the same valley, slab, track and debris outline, under deep, wind-drifted powder, with snow-laden trees on the valley floor and holes in the snow that people have fallen into. The trees are a scene choice, not the real site's (which is above the tree line).",
+ "about": "The Avalanche map's slope in midwinter, after a storm (tools/build_avalanche_winter.py): the same valley and slab, with more debris, under deep, wind-drifted powder, with snow-laden trees on the valley floor and holes in the snow that people have fallen into. The trees are a scene choice, not the real site's (which is above the tree line).",
  "frame": "NED metres from the Unreal origin (north = Unreal X, east = Unreal Y); terrain from Copernicus GLO-30 at 36.5860 N, 137.6102 E.",
  "mask": {
   "size_px": 2048,
@@ -56,7 +56,11 @@
   "track": {
    "polygon_ne": [
     [
-     44,
+     40,
+     145
+    ],
+    [
+     46,
      122
     ],
     [
@@ -72,11 +76,19 @@
      -100
     ],
     [
-     100,
+     104,
      -165
     ],
     [
-     -35,
+     112,
+     -235
+    ],
+    [
+     -48,
+     -240
+    ],
+    [
+     -38,
      -175
     ],
     [
@@ -94,6 +106,10 @@
     [
      -82,
      122
+    ],
+    [
+     -76,
+     145
     ]
    ],
    "edge": {
@@ -106,44 +122,152 @@
   "deposit": {
    "polygon_ne": [
     [
-     100,
-     -160
-    ],
-    [
-     135,
-     -215
-    ],
-    [
-     150,
-     -285
-    ],
-    [
-     130,
-     -350
-    ],
-    [
-     85,
-     -390
-    ],
-    [
-     20,
-     -395
-    ],
-    [
-     -40,
-     -370
+     -65,
+     -240
     ],
     [
      -70,
      -310
     ],
     [
-     -65,
-     -240
+     -40,
+     -370
     ],
     [
-     -35,
-     -180
+     20,
+     -395
+    ],
+    [
+     85,
+     -390
+    ],
+    [
+     130,
+     -350
+    ],
+    [
+     150,
+     -285
+    ],
+    [
+     135,
+     -215
+    ],
+    [
+     118,
+     -188
+    ],
+    [
+     106,
+     -172
+    ],
+    [
+     102,
+     -150
+    ],
+    [
+     97,
+     -136
+    ],
+    [
+     88,
+     -140
+    ],
+    [
+     84,
+     -158
+    ],
+    [
+     78,
+     -170
+    ],
+    [
+     71,
+     -160
+    ],
+    [
+     67,
+     -134
+    ],
+    [
+     61,
+     -112
+    ],
+    [
+     51,
+     -106
+    ],
+    [
+     44,
+     -118
+    ],
+    [
+     42,
+     -142
+    ],
+    [
+     37,
+     -162
+    ],
+    [
+     29,
+     -168
+    ],
+    [
+     22,
+     -157
+    ],
+    [
+     17,
+     -141
+    ],
+    [
+     9,
+     -136
+    ],
+    [
+     2,
+     -148
+    ],
+    [
+     0,
+     -165
+    ],
+    [
+     -6,
+     -160
+    ],
+    [
+     -9,
+     -136
+    ],
+    [
+     -14,
+     -118
+    ],
+    [
+     -23,
+     -113
+    ],
+    [
+     -28,
+     -130
+    ],
+    [
+     -29,
+     -156
+    ],
+    [
+     -34,
+     -172
+    ],
+    [
+     -42,
+     -178
+    ],
+    [
+     -48,
+     -190
     ]
    ],
    "edge": {
@@ -349,14 +473,15 @@
        1
       ],
       [
-       55,
+       45,
        1
       ],
       [
-       112,
+       88,
        0
       ]
-     ]
+     ],
+     "ease_m": 9
     }
    },
    {
@@ -397,18 +522,19 @@
        0
       ],
       [
-       95,
+       88,
        1
       ],
       [
-       330,
+       300,
        1
       ],
       [
-       380,
-       0.3
+       375,
+       0
       ]
-     ]
+     ],
+     "ease_m": 9
     }
    },
    {
@@ -432,8 +558,12 @@
      ],
      "factors": [
       [
+       270,
+       0.5
+      ],
+      [
        330,
-       0.7
+       0.8
       ],
       [
        400,
@@ -455,7 +585,8 @@
        590,
        4.0
       ]
-     ]
+     ],
+     "ease_m": 9
     }
    },
    {
@@ -494,7 +625,8 @@
        500,
        1.2
       ]
-     ]
+     ],
+     "ease_m": 9
     }
    },
    {
@@ -529,7 +661,8 @@
        450,
        1.1
       ]
-     ]
+     ],
+     "ease_m": 9
     }
    },
    {
@@ -578,7 +711,8 @@
        480,
        1
       ]
-     ]
+     ],
+     "ease_m": 9
     }
    },
    {

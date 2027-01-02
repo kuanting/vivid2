@@ -66,6 +66,15 @@ def test_a_deposit_thickens_along_the_flow():
     assert row[100 + 70] < 0.2 and z[100 + 70, 100] == 0.0  # thin where it came from; nothing beside it
 
 
+def test_ease_rounds_the_corners_of_a_profile():
+    prof = {"axis_ne": FLOW, "factors": [[0, 0], [80, 0], [110, 1], [160, 1]]}
+    bend = lambda **kw: np.abs(np.diff(_deposit({"op": "raise", "amount_m": 2.0, "along": {**prof, **kw}})[2][100, 30:170], 2))
+    sharp, eased = bend(), bend(ease_m=9)
+    assert sharp.max() > 0.05 and eased.max() < 0.25 * sharp.max()  # no line across the slope at a corner
+    z = _deposit({"op": "raise", "amount_m": 2.0, "along": {**prof, "ease_m": 9}})[2][100]
+    assert z[150] == pytest.approx(0.0, abs=0.01) and z[40] == pytest.approx(2.0, abs=0.02)  # the same far from them
+
+
 def test_grooves_run_along_the_flow():
     for axis, along, across in (([[0, 0], [0, 50]], (0, 8), (8, 0)), ([[0, 0], [50, 50]], (6, 6), (6, -6)),
                                 ([[0, 0], [50, -50]], (6, -6), (6, 6))):

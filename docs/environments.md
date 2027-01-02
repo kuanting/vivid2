@@ -695,8 +695,8 @@ pre-event DEM comes from the same layout (`--stage post` also writes `pre_event_
 
 ### AvalancheWinter
 
-The Avalanche map's slope in January, the morning after a storm: the same real valley, slab, track and
-debris outline, under deep powder, with holes in the snow that people have fallen into. It is a level of
+The Avalanche map's slope in January, the morning after a storm: the same real valley and
+slab, under deep powder, with holes in the snow that people have fallen into. It is a level of
 its own, so the Avalanche map and its saved runs stay as they are.
 
 - **Why people are stuck the way they are:** deep snow traps people beside trees (a *tree well*: the
@@ -715,8 +715,9 @@ its own, so the Avalanche map and its saved runs stay as they are.
   streaks down the slope, painted as one picture of the path (`flow.png`). The snow piles up at the
   bottom: thin where it arrived, 3 m deep behind a steep front, with two later lobes that stopped
   on top of the first and ridges pushed up across the flow. The biggest blocks lie along the lobes' fronts.
-  It is shaped for the eye: the pile holds more snow than the slab and the track lost. The debris outline,
-  and so the ground truth's area, is Avalanche's. The terrain operations are `along`, `grain` and `ridges`
+  It is shaped for the eye: the pile holds more snow than the slab and the track lost. Uphill the
+  debris ends in ragged tongues and a few stray balls of snow, so its outline, and the ground truth's
+  area, is about 9% larger than Avalanche's (44,800 m², was 41,000). The terrain operations are `along`, `grain` and `ridges`
   in `vivid2.terrain_edit`.
 - **Run from before the reshaping:** the flight in the film "White Silence" was scored on the first version
   of this map (commit `1f0ab5e`). Its map data is kept with the run; `vivid2` refuses to rescore it on this one.
@@ -733,8 +734,9 @@ its own, so the Avalanche map and its saved runs stay as they are.
   check knows the holes (`snow_holes` in `damage_gt.json`): a person in a pit must stand on its floor.
 - **Level:** `tools/build_avalanche_winter.py`, in steps (see its docstring). The heightmap is imported by
   script, and every vertex is read back and compared with the file. Small repeating textures fade out
-  between 110 and 280 m from the camera, where they would show as a grid. The snow is as bright as fresh snow
-  (albedo 0.85; the spring map's is about 0.64). About 520 piles and 12,700 blocks of broken snow lie on
+  between 110 and 280 m from the camera, where they would show as a grid; nearer, the snow's grain mixes
+  two turned copies of its scan in patches smaller than a tile. The snow is as bright as fresh snow
+  (albedo 0.85; the spring map's is about 0.64). About 520 piles and 12,900 blocks of broken snow lie on
   the debris. The 650 snow-laden trees are a choice for the scenario: the real site is above the tree line.
 - **Camera exposure:** automatic exposure makes snow mid-grey, as on a real camera. The scenarios set
   `"exposure_ev": 1.0`, one stop brighter, as photographers do on snow. It applies to every camera of
