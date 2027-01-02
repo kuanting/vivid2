@@ -27,7 +27,8 @@ import numpy as np
 from mathutils import Euler
 
 
-def build_mesh(name: str, verts: np.ndarray, faces: np.ndarray, colour: np.ndarray, uv=None, slot: str = "Backdrop"):
+def build_mesh(name: str, verts: np.ndarray, faces: np.ndarray, colour: np.ndarray, uv=None, slot: str = "Backdrop",
+               normals=None):
     v = np.array(verts, np.float64)
     v[:, 1] *= -1.0  # Unreal east -> Blender -y
     me = bpy.data.meshes.new(name)
@@ -45,6 +46,8 @@ def build_mesh(name: str, verts: np.ndarray, faces: np.ndarray, colour: np.ndarr
         loop_v = np.empty(len(me.loops), np.int64)
         me.loops.foreach_get("vertex_index", loop_v)
         layer.data.foreach_set("uv", np.asarray(uv, np.float32)[loop_v].ravel())
+    if normals is not None:  # per vertex, in the frame of verts: shade it like the landscape it lies in
+        me.normals_split_custom_set_from_vertices((np.asarray(normals, np.float64) * (1.0, -1.0, 1.0)).tolist())
     mat = bpy.data.materials.new(slot)
     me.materials.append(mat)
     ob = bpy.data.objects.new(name, me)
@@ -151,7 +154,7 @@ def main(argv) -> None:
     z = np.load(args.mesh)
     name = os.path.splitext(os.path.basename(args.out))[0]
     ob, mat = build_mesh(name, z["verts"], z["faces"], z["colour"], z["uv"] if "uv" in z else None,
-                         str(z["slot"]) if "slot" in z else "Backdrop")
+                         str(z["slot"]) if "slot" in z else "Backdrop", z["normals"] if "normals" in z else None)
     print(f"{name}: {len(ob.data.vertices)} vertices, {len(ob.data.polygons)} triangles")
     os.makedirs(os.path.dirname(args.out), exist_ok=True)
     export(ob, args.out)

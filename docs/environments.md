@@ -710,10 +710,21 @@ its own, so the Avalanche map and its saved runs stay as they are.
   calmer ground under people and gear (terrain operation `smooth`). Terrain:
   `vivid2 terrain build --map AvalancheWinter --like Avalanche --layout ... --stage post`; the ground
   truth: `vivid2 damage build --map AvalancheWinter`. Scene: `sim_config/scene_avalanche_winter.jsonc`.
+- **The slide** (reshaped 2027-01-02): only the break line under the summit is a sharp step. Below it the
+  slab's bed runs into the track without a lower edge, and the whole path is scraped snow with faint
+  streaks down the slope, painted as one picture of the path (`flow.png`). The snow piles up at the
+  bottom: thin where it arrived, 3 m deep behind a steep front, with two later lobes that stopped
+  on top of the first and ridges pushed up across the flow. The biggest blocks lie along the lobes' fronts.
+  It is shaped for the eye: the pile holds more snow than the slab and the track lost. The debris outline,
+  and so the ground truth's area, is Avalanche's. The terrain operations are `along`, `grain` and `ridges`
+  in `vivid2.terrain_edit`.
+- **Run from before the reshaping:** the flight in the film "White Silence" was scored on the first version
+  of this map (commit `1f0ab5e`). Its map data is kept with the run; `vivid2` refuses to rescore it on this one.
 - **Snow holes** (`src/vivid2/snow_holes.py`): a landscape has one height per metre, too coarse for a hole
   a person fits in. So the heightmap is cut away under each hole, and a mesh with points 6 cm apart
   carries the hole, its rim and the snow round it. The mesh has the landscape's curvature and shading,
-  so the join doesn't show: a visible outline would give the person away. Real holes in snow are pale
+  so the join doesn't show: a visible outline would give the person away. Round the hole the mesh follows
+  the landscape's flat triangles, which in rough debris lie centimetres off a smooth surface. Real holes in snow are pale
   blue, not black, as the walls reflect most of the light. The renderer misses that, so each point of the
   mesh stores the share of daylight it gets from the walls (`bounced_light`), and the material adds it,
   scaled by the sun.
@@ -721,8 +732,9 @@ its own, so the Avalanche map and its saved runs stay as they are.
   Someone at the bottom of a pit is authored at the pit's depth (`ned` down 2.2), and the placement
   check knows the holes (`snow_holes` in `damage_gt.json`): a person in a pit must stand on its floor.
 - **Level:** `tools/build_avalanche_winter.py`, in steps (see its docstring). The heightmap is imported by
-  script, and every vertex is read back and compared with the file. The snow is as bright as fresh snow
-  (albedo 0.85; the spring map's is about 0.64). About 480 piles and 12,200 blocks of broken snow lie on
+  script, and every vertex is read back and compared with the file. Small repeating textures fade out
+  between 110 and 280 m from the camera, where they would show as a grid. The snow is as bright as fresh snow
+  (albedo 0.85; the spring map's is about 0.64). About 520 piles and 12,700 blocks of broken snow lie on
   the debris. The 650 snow-laden trees are a choice for the scenario: the real site is above the tree line.
 - **Camera exposure:** automatic exposure makes snow mid-grey, as on a real camera. The scenarios set
   `"exposure_ev": 1.0`, one stop brighter, as photographers do on snow. It applies to every camera of

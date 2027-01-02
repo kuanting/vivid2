@@ -48,6 +48,44 @@ def test_lower_and_raise_follow_the_region_and_report_volumes():
     assert rep[0]["cut_m3"] > 0 and rep[1]["fill_m3"] > 0 and rep[0]["bbox_ne"][0][0] >= 19
 
 
+FLOW = [[0, 80], [0, -80]]  # from the east to the west
+
+
+def _deposit(*ops):
+    N, E = _grid()
+    layout = {"mask": {"size_px": 256, "extent_m": 256.0},
+              "regions": {"lobe": {"polygon_ne": [[-60, -80], [60, -80], [60, 80], [-60, 80]]}},
+              "terrain": {"post": [{"region": "lobe", "taper_m": 5, **op} for op in ops]}}
+    return N, E, apply_edits(layout, "post", N, E, np.zeros(N.shape))[0]
+
+
+def test_a_deposit_thickens_along_the_flow():
+    N, E, z = _deposit({"op": "raise", "amount_m": 2.0, "along": {"axis_ne": FLOW, "factors": [[0, 0], [80, 0.5], [160, 2]]}})
+    row = z[100]  # the middle, from west to east
+    assert row[100] == pytest.approx(1.0) and row[100 - 60] == pytest.approx(2.0 * (0.5 + 1.5 * 60 / 80))
+    assert row[100 + 70] < 0.2 and z[100 + 70, 100] == 0.0  # thin where it came from; nothing beside it
+
+
+def test_grooves_run_along_the_flow():
+    for axis, along, across in (([[0, 0], [0, 50]], (0, 8), (8, 0)), ([[0, 0], [50, 50]], (6, 6), (6, -6)),
+                                ([[0, 0], [50, -50]], (6, -6), (6, 6))):
+        _, _, z = _deposit({"op": "lower", "amount_m": 0.0, "noise_m": 0.2, "noise_scale_m": 1.5, "seed": 3,
+                            "grain": {"axis_ne": axis, "along_m": 20}})
+        same = lambda d: np.corrcoef(z[60:140, 60:140].ravel(), z[60 + d[0]:140 + d[0], 60 + d[1]:140 + d[1]].ravel())[0, 1]
+        assert same(along) > 0.9 and abs(same(across)) < 0.4
+
+
+def test_pressure_ridges_cross_the_flow_and_are_steeper_ahead():
+    N, E, z = _deposit({"op": "ridges", "axis_ne": FLOW, "height_m": 2.0, "spacing_m": 20, "patchy": 0.0})
+    row = z[100, 40:161]  # the middle, west to east: the flow runs towards lower indices
+    assert row.max() == pytest.approx(1.0, abs=0.05) and row.min() == pytest.approx(-1.0, abs=0.05)
+    assert np.abs(z[80, 40:161] - row).max() < 1e-6  # straight across without a bow
+    step = np.diff(row)
+    assert step.max() > 2 * -step.min()  # the face towards the west climbs faster than the back falls
+    _, _, bowed = _deposit({"op": "ridges", "axis_ne": FLOW, "height_m": 2.0, "spacing_m": 20, "patchy": 0.0, "bow_m": 8})
+    assert np.abs(bowed[60, 40:161] - bowed[100, 40:161]).max() > 0.5
+
+
 def test_flatten_levels_a_polygon_and_blends_outside():
     N, E = _grid()
     z = 0.1 * N + 0.05 * E

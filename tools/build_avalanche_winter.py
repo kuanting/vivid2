@@ -18,7 +18,7 @@ Steps (each can be rerun):
     heightmap  import the heightmap into the landscape by script, and check every vertex against the file
     ground     M_VIVID2_Landscape_AvalancheWinter: fresh powder as bright as real snow (albedo about 0.85; the
                spring map's is 0.64, its debris 0.5), wind ripples at three scales, clean broken snow on the
-               debris, grooved ski and board tracks
+               debris, grooved ski and board tracks, streaks down the avalanche's path
     holes      the snow holes' meshes (vivid2.snow_holes, through Blender) over their cuts in the landscape
     meshes     local copies of pack meshes: Snow Landscape Builder's spruces and hemlocks wearing snow, and
                Snow Set 1's scanned snow piles (Nanite off, LODs, collision, no wind), never committed
@@ -136,9 +136,12 @@ SET1 = "/Game/Snow_set_1"
 TRACK_TEX = f"/Game/VIVID2/Textures/T_VIVID2_{NAME}_Tracks"
 TRACK_PX = 4096
 TRACK_DEPTH_M = 0.16
+FLOW_TEX = f"/Game/VIVID2/Textures/T_VIVID2_{NAME}_Flow"
+FLOW_PX = 2048
+FAR_M = (110.0, 280.0)  # the small repeating textures fade out over this distance: from afar they show as a grid
 ba.ROCK_SLOPE_DEG = (52.0, 60.0)  # deep snow: rock only on the steepest faces
-ALBEDO = {"powder": 0.85, "bed": 0.78, "debris": 0.77}
-TEX_MEAN = {"FreshSnow": (0.686, 0.693, 0.710), "SnowCliff": (0.73, 0.73, 0.73), "TrampledSnow": (0.483, 0.479, 0.479)}
+ALBEDO = {"powder": 0.85, "debris": 0.77}
+TEX_MEAN = {"FreshSnow": (0.686, 0.693, 0.710), "TrampledSnow": (0.483, 0.479, 0.479)}
 
 
 def track_image() -> np.ndarray:
@@ -168,6 +171,22 @@ def track_image() -> np.ndarray:
     return np.dstack([to8(0.5 - 0.5 * np.clip(de, -1, 1)), to8(0.5 - 0.5 * np.clip(dn, -1, 1)), to8(f)])
 
 
+def flow_image() -> np.ndarray:
+    """What the avalanche scraped into the snow it ran over, on the map's grid ([row = east, col = north]) as BGR:
+    R brightness of the streaks (0.5 on average), G and B the grooves' surface normal along north and east
+    (0.5 = flat). One picture of the whole path, so nothing repeats."""
+    from vivid2.terrain_edit import _grained
+
+    px = float(ba.layout()["mask"]["extent_m"]) / FLOW_PX
+    grooves = lambda wide, along, seed: _grained((FLOW_PX, FLOW_PX), wide / px, along / px, ba.FLOW, seed)
+    some = np.clip(0.45 + 0.45 * grooves(9.0, 40.0, 35), 0, 1.3)  # here deeply scored, there almost smooth
+    h = (some * (0.018 * grooves(0.7, 9.0, 31) + 0.045 * grooves(1.9, 18.0, 32))).T  # m, [east, north]
+    de, dn = np.gradient(h, px)
+    tone = (0.5 * some * grooves(0.9, 11.0, 33) + 0.8 * grooves(5.0, 35.0, 34)).T
+    to8 = lambda a: np.clip(np.round(a * 255.0), 0, 255).astype(np.uint8)
+    return np.dstack([to8(0.5 - 0.5 * np.clip(de, -1, 1)), to8(0.5 - 0.5 * np.clip(dn, -1, 1)), to8(0.5 + 0.2 * tone)])
+
+
 def smooth_line(p: np.ndarray, step_m: float = 1.0) -> np.ndarray:
     """A Catmull-Rom curve through the points (linked turns instead of corners)."""
     q = np.vstack([2 * p[0] - p[1], p, 2 * p[-1] - p[-2]])
@@ -185,15 +204,17 @@ def step_ground(m: Mcp) -> None:
 
     lay = ba.layout()
     half_cm = float(lay["mask"]["extent_m"]) * 50.0
-    png, png_t = ba.SOURCE / "ground_mask.png", ba.SOURCE / "tracks.png"
+    png, png_t, png_f = (ba.SOURCE / f for f in ("ground_mask.png", "tracks.png", "flow.png"))
     cv2.imwrite(str(png), ba.ground_mask())
     cv2.imwrite(str(png_t), track_image())
+    cv2.imwrite(str(png_f), flow_image())
     # the landscape and the hole meshes use the material: rebuild it in place, so they keep it
     if not m.tool(A, "exists", {"path": ba.GROUND_MAT}):
         folder, asset = ba.GROUND_MAT.rsplit("/", 1)
         m.tool(ba.MT, "create_material", {"folder_path": folder, "asset_name": asset})
     ed("clear_material", material=ba.GROUND_MAT)
-    for tex, src, comp in ((ba.GROUND_TEX, png, "TC_VectorDisplacementmap"), (TRACK_TEX, png_t, "TC_BC7")):
+    for tex, src, comp in ((ba.GROUND_TEX, png, "TC_VectorDisplacementmap"), (TRACK_TEX, png_t, "TC_BC7"),
+                           (FLOW_TEX, png_f, "TC_BC7")):
         if m.tool(A, "exists", {"path": tex}):
             m.tool(A, "delete", {"path": tex})
         folder, asset = tex.rsplit("/", 1)
@@ -209,6 +230,13 @@ def step_ground(m: Mcp) -> None:
     g.link(shifted, "", muv, "A")
     msk = g.tex(ba.GROUND_TEX, muv, "SAMPLERTYPE_LinearColor", "SSM_Clamp_WorldGroupSettings")
     trk = g.tex(TRACK_TEX, muv, "SAMPLERTYPE_LinearColor", "SSM_Clamp_WorldGroupSettings")
+    flow = g.tex(FLOW_TEX, muv, "SAMPLERTYPE_LinearColor", "SSM_Clamp_WorldGroupSettings")
+    far = g.add("MaterialExpressionSaturate")
+    beyond = g.add("MaterialExpressionSubtract", ConstB=FAR_M[0] * 100)
+    g.link(g.add("MaterialExpressionPixelDepth"), "", beyond, "A")
+    share_far = g.add("MaterialExpressionDivide", ConstB=(FAR_M[1] - FAR_M[0]) * 100)
+    g.link(beyond, "", share_far, "A")
+    g.link(share_far, "", far, "")
 
     def uv(tile_cm):
         d = g.add("MaterialExpressionDivide", ConstB=tile_cm)
@@ -217,15 +245,27 @@ def step_ground(m: Mcp) -> None:
 
     def colour(surface, tile_cm, albedo, tint=(1.0, 1.0, 1.0)):
         k = [albedo * t / v for t, v in zip(tint, TEX_MEAN[surface])]
-        return g.mul(g.tex(ba.snow_tex(surface, "BaseColor"), uv(tile_cm)), g.const3(*k), "RGB")
+        near = g.mul(g.tex(ba.snow_tex(surface, "BaseColor"), uv(tile_cm)), g.const3(*k), "RGB")
+        return g.lerp(near, g.const3(*(albedo * t for t in tint)), far)
 
     def normal(tex, tile_cm):
-        return g.tex(tex, uv(tile_cm), "SAMPLERTYPE_Normal")
+        e = g.tex(tex, uv(tile_cm), "SAMPLERTYPE_Normal")
+        return g.lerp(e, g.const3(0, 0, 1), far if tile_cm < 2000 else g.const(0.0), "RGB")
 
-    def add_normal(n, other, strength, n_out=""):
+    def add_normal(n, other, strength):
         """n + strength * other's tilt (its x and y)."""
-        t = g.mul(g.op("MaterialExpressionSubtract", other, g.const3(0, 0, 1), "RGB"), g.const3(strength, strength, 0))
-        return g.op("MaterialExpressionAdd", n, t, n_out)
+        t = g.mul(g.op("MaterialExpressionSubtract", other, g.const3(0, 0, 1)), g.const3(strength, strength, 0))
+        return g.op("MaterialExpressionAdd", n, t)
+
+    def stored_normal(tex):
+        """The tilt stored in a picture's G (north) and B (east), 0.5 = flat."""
+        v = g.add("MaterialExpressionAppendVector")
+        g.link(tex, "G", v, "A")
+        g.link(tex, "B", v, "B")
+        v3 = g.add("MaterialExpressionAppendVector")
+        g.link(g.mul(g.op("MaterialExpressionSubtract", v, g.const(0.5)), g.const(2.0)), "", v3, "A")
+        g.link(g.const(0.0), "", v3, "B")
+        return v3
 
     def macro(tile_cm, lo, hi):
         e = g.add("MaterialExpressionLinearInterpolate", ConstA=lo, ConstB=hi)
@@ -233,11 +273,15 @@ def step_ground(m: Mcp) -> None:
         return e
 
     powder = g.mul(colour("FreshSnow", 330.0, ALBEDO["powder"]), macro(2900.0, 0.95, 1.02))
-    bed = colour("SnowCliff", 250.0, ALBEDO["bed"], (0.96, 0.98, 1.0))
+    # the avalanche's path, from under the slab down to the debris: scraped, firmer snow, streaked down the slope
+    scour = g.op("MaterialExpressionMax", msk, msk, "R", "G")
+    streaks = g.add("MaterialExpressionLinearInterpolate", ConstA=0.87, ConstB=1.0)
+    g.link(flow, "R", streaks, "Alpha")
+    path = g.mul(g.mul(powder, streaks), g.const3(0.965, 0.985, 1.0))
     debris = g.mul(colour("TrampledSnow", 400.0, ALBEDO["debris"], (0.985, 0.99, 1.0)), macro(2300.0, 0.94, 1.02))
     rock = g.mul(g.tex(ba.PACK_ROCK + "_D", uv(600.0)), g.const3(0.6, 0.6, 0.62), "RGB")
     col = g.lerp(powder, g.mul(powder, g.const3(0.80, 0.83, 0.88)), trk, "", "", "R")
-    col = g.lerp(col, bed, msk, "", "", "R")
+    col = g.lerp(col, path, scour)
     col = g.lerp(col, debris, msk, "", "", "B")
     col = g.lerp(col, rock, msk, "", "", "A")
     g.out(col, "MP_BaseColor")
@@ -253,7 +297,7 @@ def step_ground(m: Mcp) -> None:
     share = g.mul(g.add("MaterialExpressionVertexColor"), glow, "R", "")
     blue = g.mul(col, g.const3(0.80, 0.95, 1.12))  # snow takes a little red at every bounce
     g.out(g.mul(g.mul(day, share), blue), "MP_EmissiveColor")
-    r = g.lerp(g.const(0.68), g.const(0.5), msk, "", "", "R")
+    r = g.lerp(g.const(0.68), g.const(0.55), scour)
     r = g.lerp(r, g.const(0.8), msk, "", "", "B")
     r = g.lerp(r, g.const(0.85), msk, "", "", "A")
     g.out(r, "MP_Roughness")
@@ -262,15 +306,10 @@ def step_ground(m: Mcp) -> None:
     n = add_normal(n, normal(f"{SLB}/Textures/T_Snow_Detail_Normal_02", 1130.0), 0.16)
     n = add_normal(n, normal(f"{SLB}/Textures/T_Snow_Normal", 3700.0), 0.35)
     # the tracks' grooves: their normal is stored, 0.5 = flat
-    groove = g.add("MaterialExpressionAppendVector")
-    g.link(trk, "G", groove, "A")
-    g.link(trk, "B", groove, "B")
-    groove3 = g.add("MaterialExpressionAppendVector")
-    g.link(g.mul(g.op("MaterialExpressionSubtract", groove, g.const(0.5)), g.const(2.0)), "", groove3, "A")
-    g.link(g.const(0.0), "", groove3, "B")
-    n = g.op("MaterialExpressionAdd", n, groove3)
-    n = g.lerp(n, normal(ba.snow_tex("SnowCliff", "Normal"), 250.0), msk, "", "RGB", "R")
-    dn = add_normal(normal(ba.snow_tex("TrampledSnow", "Normal"), 400.0), normal(ba.snow_tex("TrampledSnow", "Normal"), 1500.0), 1.0, "RGB")
+    n = g.op("MaterialExpressionAdd", n, stored_normal(trk))
+    scraped = add_normal(g.const3(0, 0, 1), normal(ba.snow_tex("FreshSnow", "Normal"), 330.0), 0.3)
+    n = g.lerp(n, g.op("MaterialExpressionAdd", scraped, stored_normal(flow)), scour)
+    dn = add_normal(normal(ba.snow_tex("TrampledSnow", "Normal"), 400.0), normal(ba.snow_tex("TrampledSnow", "Normal"), 1500.0), 1.0)
     n = g.lerp(n, dn, msk, "", "", "B")
     n = g.lerp(n, g.tex(ba.PACK_ROCK + "_N", uv(600.0), "SAMPLERTYPE_Normal"), msk, "", "RGB", "A")
     # Tilt the surface's own normal along the world's axes, not along tangents: the hole meshes' tangents
@@ -317,16 +356,16 @@ def step_holes(m: Mcp) -> None:
 
     from vivid2 import snow_holes as sh
 
-    up = sh.smooth_surface(terrain())
+    up, land = sh.smooth_surface(terrain()), sh.facets(terrain())
     WORK.mkdir(parents=True, exist_ok=True)
     jobs, sets = [], []
     for h in sh.holes(ba.layout()):
         name = f"SM_VIVID2_SnowHole_{h['id']}"
-        p = sh.patch(h, up)
+        p = sh.patch(h, up, land=land)
         v = p["verts"]
         # Unreal flips v on import: store -east so that its v grows eastwards, like the landscape's
         colour = np.column_stack([p["bounce"]] * 3 + [np.ones(len(v))]).astype(np.float32)
-        np.savez(WORK / f"{name}.npz", verts=v, faces=p["faces"], colour=colour,
+        np.savez(WORK / f"{name}.npz", verts=v, faces=p["faces"], colour=colour, normals=p["normals"],
                  uv=np.column_stack([v[:, 0], -v[:, 1]]) / 3.3, slot="Snow")
         jobs.append((name, subprocess.Popen(
             [str(BLENDER), "--background", "--factory-startup", "--python", str(ROOT / "tools/backdrop_blender.py"), "--",
@@ -345,11 +384,11 @@ def step_holes(m: Mcp) -> None:
         path = f"{HOLE_DIR}/{name}"
         if m.tool(A, "exists", {"path": path}):
             m.tool(A, "delete", {"path": path})
-        with bb.fbx_vertex_colours(m):  # their bounced light
+        with bb.fbx_vertex_colours(m, normals=True):  # their bounced light, and the landscape's shading
             m.tool(ba.SM, "import_file", {"folder_path": HOLE_DIR, "asset_name": name, "source_file": str(WORK / f"{name}.fbx"),
                                           "import_materials": False, "import_textures": False, "combine_meshes": True})
         r = ed("hole_mesh", path=path, material=HOLE_MAT)
-        print(f"{path}: {r['tris']} triangles, x {r['min'][0]:.0f}..{r['max'][0]:.0f} y {r['min'][1]:.0f}..{r['max'][1]:.0f} "
+        print(f"{path}: {r['tris']} triangles, own normals {r['own_normals']}, x {r['min'][0]:.0f}..{r['max'][0]:.0f} y {r['min'][1]:.0f}..{r['max'][1]:.0f} "
               f"z {r['min'][2]:.0f}..{r['max'][2]:.0f} cm")
     r = ed("place", tag=HOLE_TAG, sets=sets)
     ed("save")
@@ -440,6 +479,9 @@ def step_debris(m: Mcp) -> None:
     lay = ba.layout()
     ext = float(lay["mask"]["extent_m"])
     dep = rg.fields(lay)["deposit"]
+    # the fronts where each lobe of debris stopped: the biggest blocks are pushed up there
+    lobes = [rg.region_sdf(lay["regions"][k], int(lay["mask"]["size_px"]), ext) for k in ("deposit", "surge", "surge2")]
+    front = np.max([np.exp(-((d - 3.0) / 4.0) ** 2) for d in lobes], axis=0).astype(np.float32)
     t = terrain()
     keep, clear = spots(), float(lay["scatter"]["keep_clear_m"])
     rng = np.random.default_rng(int(lay["scatter"]["seed"]))
@@ -447,11 +489,12 @@ def step_debris(m: Mcp) -> None:
     rows, taken = {}, [np.empty((0, 3))]
 
     def draw(k, lo, hi, weight, gap):
-        """Up to k spots on the debris: uniform draws thinned by ``weight``, no two closer than their sizes."""
+        """Up to k spots on the debris: uniform draws thinned by ``weight`` (of the debris there, how far down the
+        path, and how near a lobe's front), no two closer than their sizes."""
         cand = np.column_stack([rng.uniform(-78, 148, 40 * k), rng.uniform(-405, -148, 40 * k)])
         f = rg.sample(dep, cand[:, 0], cand[:, 1], ext)
         u = np.clip(((cand - a) @ (b - a)) / ((b - a) @ (b - a)), 0, 1)
-        ok = (f >= 0.6) & (rng.uniform(size=len(cand)) < weight(f, u))
+        ok = (f >= 0.6) & (rng.uniform(size=len(cand)) < weight(f, u, rg.sample(front, cand[:, 0], cand[:, 1], ext)))
         out = []
         have = np.vstack(taken)
         mine = np.empty((0, 3))
@@ -469,19 +512,18 @@ def step_debris(m: Mcp) -> None:
         taken.append(mine)
         return out
 
-    edge = lambda f, lo=0.5: np.where(f < 0.9, 1.0, lo)
     up = lambda n, e: -float(t.down_at(n, e))
-    for n, e, size in draw(480, 2.6, 7.0, lambda f, u: (0.5 + 0.5 * u) * edge(f, 0.7), 0.6):  # scanned snow piles
+    for n, e, size in draw(520, 2.6, 7.0, lambda f, u, k: 0.15 + 0.25 * u + 0.6 * k, 0.6):  # scanned snow piles
         k = (1, 2)[rng.integers(2)]
         yaw = rng.uniform(0, 360)
         s = size / max(PILE_SIZE[k][:2])
         sz = s * rng.uniform(0.9, 1.5)
         pitch, roll = tilt(t, n, e, yaw)
         rows.setdefault(f"SM_Pile_{k}", []).append([n * 100, e * 100, (up(n, e) - 0.30 * PILE_SIZE[k][2] * sz) * 100, pitch, yaw, roll, s, s, sz])
-    for kind, count, lo, hi, embed in (("L", 60, 2.0, 3.4, (0.35, 0.5)), ("M", 850, 0.9, 2.2, (0.25, 0.45)),
+    for kind, count, lo, hi, embed in (("L", 130, 2.0, 3.6, (0.3, 0.5)), ("M", 1300, 0.9, 2.2, (0.25, 0.45)),
                                        ("S", 3800, 0.4, 1.0, (0.2, 0.4)), ("S", 7500, 0.15, 0.4, (0.1, 0.3))):
         native = ba.ROCKS[kind][1]
-        for n, e, size in draw(count, lo, hi, lambda f, u: (0.35 + 0.65 * u) * edge(f, 0.7), 0.8 if lo >= 0.9 else 0.0):
+        for n, e, size in draw(count, lo, hi, lambda f, u, k: (0.1 if lo >= 0.9 else 0.3) + 0.2 * u + 0.6 * k, 0.8 if lo >= 0.9 else 0.0):
             s = size / native
             h = native * s * 0.7
             rows.setdefault(f"SM_Block_{kind}", []).append(

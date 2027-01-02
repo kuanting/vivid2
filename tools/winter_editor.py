@@ -192,7 +192,8 @@ def op_hole_mesh(a):
     sm.set_material(0, unreal.load_asset(a["material"]))
     EAL.save_asset(a["path"], False)
     b = sm.get_bounding_box()
-    return {"tris": sm.get_num_triangles(0), "min": [b.min.x, b.min.y, b.min.z], "max": [b.max.x, b.max.y, b.max.z]}
+    own = not SMS.get_lod_build_settings(sm, 0).get_editor_property("recompute_normals")
+    return {"own_normals": own, "tris": sm.get_num_triangles(0), "min": [b.min.x, b.min.y, b.min.z], "max": [b.max.x, b.max.y, b.max.z]}
 
 
 def op_bones(a):

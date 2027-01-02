@@ -184,17 +184,19 @@ def set_look(m: Mcp, site: str) -> None:
 
 
 @contextmanager
-def fbx_vertex_colours(m: Mcp):
+def fbx_vertex_colours(m: Mcp, normals: bool = False):
     """StaticMeshTools.import_file has no vertex-colour option and the FBX importer's default ignores them,
     so switch the importer's defaults (its class default objects, in memory only) to keep them while
-    importing, then put them back."""
+    importing, then put them back. ``normals``: also keep the file's normals instead of computing them."""
     for p in FBX_IMPORT_DEFAULTS:
-        setp(m, {"refPath": p}, VertexColorImportOption="Replace")
+        setp(m, {"refPath": p}, VertexColorImportOption="Replace", **(
+            {"NormalImportMethod": "FBXNIM_ImportNormals"} if normals else {}))
     try:
         yield
     finally:
         for p in FBX_IMPORT_DEFAULTS:
-            setp(m, {"refPath": p}, VertexColorImportOption="Ignore")
+            setp(m, {"refPath": p}, VertexColorImportOption="Ignore", **(
+                {"NormalImportMethod": "FBXNIM_ComputeNormals"} if normals else {}))
 
 
 def step_assets(m: Mcp, sites) -> None:

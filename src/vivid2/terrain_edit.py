@@ -18,7 +18,14 @@ Operations (regions are the layout's ``regions``, vivid2.damage.regions):
     {"op": "lower" | "raise", "region": name, "amount_m", "taper_m" (20), "noise_m" (0),
      "noise_scale_m" (15), "seed" (0)}
         ground lowered (a slide scar) or raised (a deposit) by amount_m, tapering to 0 over
-        taper_m inside the region's (noisy) edge, with optional lumpy noise
+        taper_m inside the region's (noisy) edge, with optional lumpy noise. Two options for what
+        flowed: "along" {"axis_ne": [[n, e], [n, e]], "factors": [[m, k], ...]} scales the amount and
+        the noise by k at m metres along the axis (a deposit that thickens towards its toe), and
+        "grain" {"axis_ne": ..., "along_m"} stretches the noise along the axis (grooves down a slide path)
+    {"op": "ridges", "region": name, "axis_ne": [[n, e], [n, e]], "height_m", "spacing_m", "taper_m" (6),
+     "bow_m" (0), "half_width_m" (50), "wander_m" (0), "wander_scale_m" (25), "patchy" (0.5), "along", "seed"}
+        pressure ridges across a flow: gentle on the side they came from, steep on the side they moved
+        to, bowed bow_m forward in the middle, and uneven (patchy 0..1: how far some parts fade)
     {"op": "flatten", "region": name | "polygon_ne": [...], "level": "median" | "min" | "max" | metres,
      "blend_m" (10)}
         ground set to one level inside, blending over blend_m outside (a town's plain)
@@ -141,6 +148,51 @@ def _noise(shape, scale_cells: float, seed: int) -> np.ndarray:
     return n / max(float(n.std()), 1e-6)
 
 
+def _axis(axis_ne, N, E) -> Tuple[np.ndarray, np.ndarray]:
+    """Metres along an axis from its first point, and across it."""
+    a, b = (np.asarray(p, float) for p in axis_ne)
+    u = (b - a) / np.linalg.norm(b - a)
+    return (N - a[0]) * u[0] + (E - a[1]) * u[1], -(N - a[0]) * u[1] + (E - a[1]) * u[0]
+
+
+def _along(spec, N, E) -> np.ndarray:
+    """The factor an operation's "along" gives at the vertices (1 without one)."""
+    if not spec:
+        return np.ones(N.shape)
+    k = np.asarray(spec["factors"], float)
+    return np.interp(_axis(spec["axis_ne"], N, E)[0], k[:, 0], k[:, 1])
+
+
+def _grained(shape, scale_cells: float, along_cells: float, axis_ne, seed: int) -> np.ndarray:
+    """Noise stretched along an axis: ``scale_cells`` wide, ``along_cells`` long."""
+    import cv2
+
+    a, b = (np.asarray(p, float) for p in axis_ne)
+    deg = float(np.degrees(np.arctan2(b[1] - a[1], b[0] - a[0])))  # from north (rows) towards east (columns)
+    size = int(np.ceil(np.hypot(*shape))) + 2
+    n = np.random.default_rng(int(seed)).standard_normal((size, size)).astype(np.float32)
+    n = cv2.GaussianBlur(n, (0, 0), sigmaX=max(scale_cells, 0.5), sigmaY=max(along_cells, 0.5))  # long down the rows
+    c = (size - 1) / 2.0
+    m = cv2.getRotationMatrix2D((c, c), deg, 1.0)  # cv2 turns counter-clockwise: rows (down) towards columns (right)
+    m[:, 2] -= [c - (shape[1] - 1) / 2.0, c - (shape[0] - 1) / 2.0]
+    n = cv2.warpAffine(n, m, (shape[1], shape[0]), flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_REFLECT)
+    return n / max(float(n.std()), 1e-6)
+
+
+def ridges(N: np.ndarray, E: np.ndarray, op: Dict[str, Any]) -> np.ndarray:
+    """Pressure ridges across a flow (the "ridges" operation), in metres, about zero on average."""
+    cell = float(N[1, 0] - N[0, 0])
+    seed = int(op.get("seed", 0))
+    s, t = _axis(op["axis_ne"], N, E)
+    s = s + float(op.get("bow_m", 0.0)) * (t / float(op.get("half_width_m", 50.0))) ** 2  # the middle runs ahead
+    if float(op.get("wander_m", 0.0)) > 0:
+        s = s + float(op["wander_m"]) * _noise(N.shape, float(op.get("wander_scale_m", 25.0)) / cell, seed)
+    p = np.mod(s / float(op["spacing_m"]), 1.0)
+    wave = np.where(p < 0.72, _smoothstep(p / 0.72), _smoothstep((1.0 - p) / 0.28)) - 0.5
+    fade = float(op.get("patchy", 0.5)) * np.clip(0.5 + 0.6 * _noise(N.shape, 0.9 * float(op["spacing_m"]) / cell, seed + 1), 0, 1)
+    return float(op["height_m"]) * wave * (1.0 - fade)
+
+
 def apply_edits(layout: Dict[str, Any], stage: str, N: np.ndarray, E: np.ndarray,
                 z: np.ndarray) -> Tuple[np.ndarray, List[Dict[str, Any]]]:
     """The layout's terrain operations for ``stage`` ("pre", or "post" = pre then post) applied to ``z``."""
@@ -162,11 +214,18 @@ def apply_edits(layout: Dict[str, Any], stage: str, N: np.ndarray, E: np.ndarray
                               float(op.get("smooth_m", 20.0)))
         elif kind in ("lower", "raise"):
             shape = _region_shape(layout, op["region"], float(op.get("taper_m", 20.0)), N, E)
+            if op.get("along"):
+                shape = shape * _along(op["along"], N, E)
             amount = float(op["amount_m"]) * shape
             if float(op.get("noise_m", 0.0)) > 0:
-                amount = amount + float(op["noise_m"]) * shape * _noise(z.shape, float(op.get("noise_scale_m", 15.0)) / cell,
-                                                                        int(op.get("seed", 0)))
+                scale, seed, grain = float(op.get("noise_scale_m", 15.0)) / cell, int(op.get("seed", 0)), op.get("grain")
+                noise = (_grained(z.shape, scale, float(grain["along_m"]) / cell, grain["axis_ne"], seed) if grain
+                         else _noise(z.shape, scale, seed))
+                amount = amount + float(op["noise_m"]) * shape * noise
             z = z - amount if kind == "lower" else z + amount
+        elif kind == "ridges":
+            shape = _region_shape(layout, op["region"], float(op.get("taper_m", 6.0)), N, E) * _along(op.get("along"), N, E)
+            z = z + shape * ridges(N, E, op)
         elif kind == "flatten":
             shape = layout["regions"][op["region"]] if "region" in op else {"polygon_ne": op["polygon_ne"]}
             sd = _sdf_at(layout, shape, N, E)

@@ -8,8 +8,10 @@ A landscape has one height per metre, too coarse for a hole a person fits in. So
   snow round it, at ``STEP_M`` spacing (coarser towards its edge, which tucks just under the landscape).
 
 The join must not show, or a model could learn the patch's outline instead of the person. So the patch
-has the landscape's own curvature (``smooth_surface``) and reaches past every landscape vertex whose
-shading the cut tilts.
+is shaded like the landscape (``smooth_surface``) and reaches past every landscape vertex whose shading
+the cut tilts. Its shape follows the landscape's flat triangles (``facets``), first just above, then just
+below them: in rough snow they differ from the smooth surface by centimetres, and low sun would draw a
+line wherever one sticks out of the other.
 
 The terrain model (terrain_dtm.npz) keeps the snow surface *without* the holes: what the drone's map
 knows, and the height scenarios are authored from. Someone at the bottom of a pit is authored at the
@@ -134,6 +136,24 @@ def smooth_surface(terrain) -> Callable[[np.ndarray, np.ndarray], np.ndarray]:
     return at
 
 
+def facets(terrain) -> Callable[[np.ndarray, np.ndarray], Tuple[np.ndarray, np.ndarray]]:
+    """The height (up) at (n, e) of the landscape's triangles: the lower and the higher of the two ways to
+    split each cell."""
+    up, n0, e0, cell = -np.asarray(terrain.down, float), terrain.n0, terrain.e0, terrain.cell_m
+
+    def at(n, e):
+        fi, fj = (np.asarray(n, float) - n0) / cell, (np.asarray(e, float) - e0) / cell
+        i = np.clip(np.floor(fi).astype(int), 0, up.shape[0] - 2)
+        j = np.clip(np.floor(fj).astype(int), 0, up.shape[1] - 2)
+        a, b = fi - i, fj - j
+        z00, z10, z01, z11 = up[i, j], up[i + 1, j], up[i, j + 1], up[i + 1, j + 1]
+        one = z00 + np.where(a >= b, a * (z10 - z00) + b * (z11 - z10), b * (z01 - z00) + a * (z11 - z01))
+        two = np.where(a + b <= 1, z00 + a * (z10 - z00) + b * (z01 - z00), z11 + (1 - a) * (z01 - z11) + (1 - b) * (z10 - z11))
+        return np.minimum(one, two), np.maximum(one, two)
+
+    return at
+
+
 def bounced_light(hole: Dict[str, Any], rel: np.ndarray, step: float = STEP_M) -> np.ndarray:
     """Light each point of the hole gets from its own snow walls, as a share of the daylight on open snow.
 
@@ -172,10 +192,11 @@ def _axis(r0: float, step: float) -> np.ndarray:
 
 
 def patch(hole: Dict[str, Any], surface: Callable[[np.ndarray, np.ndarray], np.ndarray],
-          step: float = STEP_M) -> Dict[str, np.ndarray]:
+          step: float = STEP_M, land: Optional[Callable] = None) -> Dict[str, np.ndarray]:
     """The hole's mesh: ``verts`` (n, e, up; metres from the hole's centre at the snow surface there),
-    ``bounce`` (each one's ``bounced_light``) and ``faces``, counter-clockwise from above in a right-handed (n, -e, up) frame as
-    tools/backdrop_blender.py wants them. ``surface(n, e)``: the snow's height (``smooth_surface``)."""
+    ``bounce`` (each one's ``bounced_light``), ``normals`` (n, e, up) and ``faces``, counter-clockwise from above in a right-handed (n, -e, up) frame as
+    tools/backdrop_blender.py wants them. ``surface(n, e)``: the snow's height (``smooth_surface``);
+    ``land``: the landscape's triangles round the hole (``facets``; default: the surface itself)."""
     import cv2
 
     r0 = float(hole["radius_m"])
@@ -193,8 +214,16 @@ def patch(hole: Dict[str, Any], surface: Callable[[np.ndarray, np.ndarray], np.n
     rel, light = (cv2.remap(x.astype(np.float32), *np.meshgrid(at, at), cv2.INTER_LINEAR, borderMode=cv2.BORDER_CONSTANT,
                             borderValue=0) for x in (rel, light))
     fade = 1.0 - _smooth((d - (r0 + FADE_M[0])) / FADE_M[1])
-    tuck = LIFT_M - (LIFT_M + TUCK_M) * _smooth((d - (R - TUCK_OVER_M)) / TUCK_OVER_M)
+    edge = _smooth((d - (R - TUCK_OVER_M)) / TUCK_OVER_M)
+    tuck = LIFT_M - (LIFT_M + TUCK_M) * edge
+    shaded = base + rel * fade  # what the light sees: no facets, so no creases
+    if land is not None:
+        low, high = (x.reshape(dn.shape) - z0 for x in land((n0 + dn).ravel(), (e0 + de).ravel()))
+        over = base + (1.0 - fade) * (np.maximum(base, high) - base)
+        base = over + edge * (low - over)
     z = base + rel * fade + tuck
+    normals = np.dstack([-np.gradient(shaded, ax, axis=0), -np.gradient(shaded, ax, axis=1), np.ones_like(shaded)])
+    normals /= np.linalg.norm(normals, axis=2, keepdims=True)
     idx = np.full(dn.shape, -1)
     inside = d <= R
     idx[inside] = np.arange(int(inside.sum()))
@@ -206,7 +235,8 @@ def patch(hole: Dict[str, Any], surface: Callable[[np.ndarray, np.ndarray], np.n
     p = verts[faces[0]] * np.array([1, -1, 1])
     if np.cross(p[1] - p[0], p[2] - p[0])[2] < 0:
         faces = faces[:, ::-1]
-    return {"verts": verts, "faces": faces, "bounce": (light * fade)[inside], "origin": np.array([n0, e0, z0])}
+    return {"verts": verts, "faces": faces, "bounce": (light * fade)[inside], "normals": normals[inside],
+            "origin": np.array([n0, e0, z0])}
 
 
 def _relief_grid(hole: Dict[str, Any]) -> Tuple[np.ndarray, np.ndarray]:

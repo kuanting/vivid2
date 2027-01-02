@@ -56,6 +56,29 @@ def test_the_patch_covers_the_cut_and_meets_the_snow(snow, hole):
     assert np.cross(tri[:, 1] - tri[:, 0], tri[:, 2] - tri[:, 0])[:, 2].min() > 0  # every triangle faces up
 
 
+@pytest.mark.parametrize("hole", HOLES, ids=lambda h: h["id"])
+def test_no_edge_sticks_out_of_rough_snow(snow, hole):
+    N, E, up, _ = snow
+    up = up + np.random.default_rng(5).normal(0, 0.12, up.shape)  # avalanche debris
+    terrain = TerrainModel(-up, -40.0, -40.0, 1.0)
+    def edge_above_the_landscape(**kw):
+        p = sh.patch(hole, sh.smooth_surface(terrain), **kw)
+        v, (n0, e0, z0) = p["verts"], p["origin"]
+        d = np.hypot(v[:, 0], v[:, 1])
+        v = v[d > d.max() - 0.15]  # the outermost ring
+        return (v[:, 2] + z0 - sh.facets(terrain)(n0 + v[:, 0], e0 + v[:, 1])[0]).max()
+    assert edge_above_the_landscape() > 0.02  # the smooth surface alone is not the landscape's triangles
+    assert edge_above_the_landscape(land=sh.facets(terrain)) < -0.008
+
+    # and round the cut, where the landscape comes back up, it stays under the patch
+    land = TerrainModel(-sh.cut({"snow_holes": {"holes": [hole]}}, N, E, up), -40.0, -40.0, 1.0)
+    p = sh.patch(hole, sh.smooth_surface(terrain), land=sh.facets(terrain))
+    v, (n0, e0, z0) = p["verts"], p["origin"]
+    on_top = np.hypot(v[:, 0], v[:, 1]) < hole["radius_m"] + sh.RIM_M - sh.TUCK_OVER_M
+    assert (v[:, 2] + z0 - sh.facets(land)(n0 + v[:, 0], e0 + v[:, 1])[1])[on_top].min() > 0.005
+    assert np.linalg.norm(p["normals"], axis=1) == pytest.approx(1.0) and p["normals"][:, 2].min() > 0
+
+
 def test_light_bounced_between_the_walls_reaches_the_floor_of_a_pit(snow):
     """A hole in snow is pale: its floor gets a good third of the daylight from the walls, open snow none."""
     p = sh.patch(HOLES[0], sh.smooth_surface(snow[3]))

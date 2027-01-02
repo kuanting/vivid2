@@ -247,6 +247,10 @@ How the pieces differ from "The Golden Hour":
 
 ### "White Silence" in deep powder
 
+The film shows the first version of the `AvalancheWinter` map, as flown. The map's slide was reshaped later on
+2027-01-02 ([environments](environments.md#avalanchewinter)), so rendering the shots again would put the run's real photos
+next to different snow: fly a new run first.
+
 `winter_plan.py` (story shots) and `winter_edit.py` (the cut, about 145 s) make the version on the
 `AvalancheWinter` map. What differs from the other disaster films:
 
